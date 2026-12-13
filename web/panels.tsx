@@ -198,7 +198,7 @@ export function MCP({
       p.id +
       '). Use o nome de agente ' +
       (who || 'que foi atribuído a você') +
-      '. Consulte get_context antes de agir. Use claim_next para assumir ou retomar a tarefa. Envie o ID real da sessão em clientSessionId se estiver disponível. Leia get_task e as etapas. Persista decisões e próximo passo em handoff, análises em add_note e avanço em update_task. Inclua a chave da tarefa no commit e no PR. Ao interromper, use release_session. Não publique sem autorização.'
+      '. Use get_brief, depois accept_handoff ou claim_next. Prefira compact: true em escritas compatíveis. Envie model e clientSessionId reais quando disponíveis. Leia get_task só se faltar contexto. Registre progresso e próximo passo em update_task. Inclua a chave no commit e no PR. Transfira ou devolva com handoff_task. Para pausar, use release_session. Não publique sem autorização.'
   return (
     <Overlay title="Conectar agentes por MCP" close={close} kind="wizard">
       <div className="flow">

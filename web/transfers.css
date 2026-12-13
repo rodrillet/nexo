@@ -1,0 +1,182 @@
+.transfer-box {
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  background: var(--card);
+  border-radius: 11px;
+}
+.trail-link,
+.transfer-route,
+.audit-by,
+.pending-transfer,
+.audit-changes {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.trail-link {
+  min-width: 0;
+  color: var(--accent);
+  font-weight: 510;
+  font-size: 12px;
+  text-align: left;
+}
+.trail-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trail-link svg,
+.transfer-route svg {
+  flex: none;
+}
+.trail-link:hover {
+  color: var(--ink);
+}
+.transfer-box small,
+.audit-entry small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.transfer-route {
+  flex-wrap: wrap;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin: 7px 0;
+}
+.transfer-wait {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin-top: 10px;
+  border-top: 1px solid var(--edge);
+  padding-top: 12px;
+  color: var(--yellow);
+}
+.transfer-wait .btn {
+  margin-top: 5px;
+}
+.pending-transfer {
+  font-size: 10px;
+  gap: 3px;
+  color: var(--yellow);
+  background: color-mix(in srgb, var(--yellow) 12%, transparent);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+.detail .tabs {
+  scroll-margin-top: 65px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.detail .tabs button {
+  white-space: nowrap;
+}
+.audit-trail {
+  padding-top: 1px;
+}
+.audit-trail .switch {
+  font-size: 12px;
+}
+.audit-trail > p {
+  margin-top: 22px;
+  color: var(--muted);
+}
+.audit-event h4 {
+  margin: 23px 0 12px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 550;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.audit-event h4:after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--edge);
+}
+.audit-line {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 13px;
+  position: relative;
+}
+.audit-event:not(:last-child) .audit-line:before {
+  content: '';
+  width: 1px;
+  position: absolute;
+  background: var(--border);
+  top: 28px;
+  bottom: 0;
+  left: 14px;
+}
+.audit-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  background: color-mix(in srgb, currentColor 10%, var(--side));
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--edge));
+}
+.audit-entry {
+  padding: 3px 0 21px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.audit-by time {
+  font:
+    11px 'Geist Mono',
+    monospace;
+  color: var(--muted);
+}
+.audit-entry p {
+  margin-top: 6px;
+  color: var(--text);
+}
+.audit-entry blockquote {
+  white-space: pre-wrap;
+  max-height: 190px;
+  overflow: auto;
+  margin: 9px 0 6px;
+  padding: 10px 13px;
+  border-radius: 0 8px 8px 0;
+  background: var(--card);
+  border-left: 2px solid var(--accent);
+  line-height: 1.55;
+  color: var(--text);
+}
+.audit-entry details {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.audit-entry summary {
+  cursor: pointer;
+}
+.audit-entry summary:hover {
+  color: var(--ink);
+}
+.audit-entry code {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+}
+.audit-changes {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+.audit-changes span {
+  color: var(--text);
+  background: var(--hover);
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 5px;
+}

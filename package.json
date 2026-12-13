@@ -1,6 +1,6 @@
 {
   "name": "nexo-desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,9 @@
     "release": "bash macos/release.sh",
     "test:installer": "node scripts/build.mjs && bash scripts/test-installer.sh",
     "test:vps": "node scripts/build.mjs && bash scripts/test-vps.sh",
+    "test:native": "bash scripts/test-native.sh",
+    "test:install": "bash scripts/test-install.sh",
+    "test:workspace": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --workspace",
     "test:management": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full --manage"
   },
   "dependencies": {
@@ -40,5 +43,5 @@
     "tsx": "^4.23.16",
     "typescript": "5.9"
   },
-  "license": "SEE LICENSE IN LICENSE"
+  "license": "MIT"
 }

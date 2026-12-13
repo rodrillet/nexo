@@ -1,3 +1,4 @@
+import { TaskAudit, Transfers } from './transfers'
 import { GitLinks } from './github'
 import { TaskTools } from './management'
 import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
@@ -190,15 +191,24 @@ export function TaskView({
     [confirm, setConfirm] = useState(''),
     [tab, setTab] = useState(sessionsFirst ? 'sessions' : 'notes')
   useEffect(() => {
-    if (tab === 'sessions') document.querySelector('.detail .tabs')?.scrollIntoView({ block: 'start' })
+    if (tab === 'sessions' || tab === 'history')
+      document.querySelector('.detail .tabs')?.scrollIntoView({ block: 'start' })
   }, [tab])
   const [events, setEvents] = useState<Activity[]>([])
   useEffect(() => {
+    let stale = false
     if (tab === 'history' && t)
       void call<{ activity: Activity[] }>('get_task', { taskId: t.id })
-        .then((data) => setEvents(data.activity))
-        .catch(() => setEvents(history))
-  }, [tab, t?.version, history.length])
+        .then((data) => {
+          if (!stale) setEvents(data.activity)
+        })
+        .catch(() => {
+          if (!stale) setEvents(history)
+        })
+    return () => {
+      stale = true
+    }
+  }, [tab, t?.version, history[0]?.id])
   if (!t || editing)
     return (
       <Overlay
@@ -292,18 +302,13 @@ export function TaskView({
             {sessions.some((s) => s.taskId === t.id && s.active) ? 'Sessão ativa' : 'Ver sessões'}
           </button>
         </div>
-        {history.some((a) => a.sessionId) && (
-          <button
-            className="agent-history"
-            onClick={() => {
-              setTab('history')
-              document.querySelector('.detail .tabs')?.scrollIntoView({ block: 'start' })
-            }}
-          >
-            <History size={14} /> {history.find((a) => a.sessionId)?.actor} ·{' '}
-            {history.find((a) => a.sessionId)?.action}
-          </button>
-        )}
+        <Transfers
+          {...{ p, t, actor, run }}
+          audit={() => {
+            setTab('history')
+            document.querySelector('.detail .tabs')?.scrollIntoView({ block: 'start' })
+          }}
+        />
         <Plan t={t} run={run} actor={actor} />
         <h3>Descrição</h3>
         <p>{t.description || 'Sem descrição.'}</p>
@@ -405,12 +410,7 @@ export function TaskView({
             ))}
           </>
         ) : (
-          events.map((e) => (
-            <article key={e.id}>
-              <strong>{e.actor}</strong> {e.action} <small>{time(e.createdAt)}</small>
-              {e.previousHandoff && <p>Contexto anterior · {e.previousHandoff}</p>}
-            </article>
-          ))
+          <TaskAudit events={events.length ? events : history} />
         )}
         <small>
           Versão {t.version} · Atualizada em {time(t.updatedAt)}

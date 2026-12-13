@@ -165,6 +165,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private func setupView() {
         let host = window.contentView!
         let controller = WKUserContentController()
+        controller.add(self, name: "nexoFolder")
         controller.add(self, name: "nexoCopy")
         controller.add(self, name: "nexoStatus")
         controller.add(self, name: "nexoNotify")
@@ -462,6 +463,21 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             guard let event = mouseDown, event.window == window else { return }
             if event.clickCount == 2 { window.performZoom(nil) }
             else { window.performDrag(with: event) }
+        case "nexoFolder":
+            guard window.isVisible, window.attachedSheet == nil, !isQuitting, !restarting else { return }
+            let picker = NSOpenPanel()
+            picker.title = "Selecionar repositório Git"
+            picker.prompt = "Selecionar"
+            picker.canChooseDirectories = true
+            picker.canChooseFiles = false
+            picker.allowsMultipleSelection = false
+            picker.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .OK, let url = picker.url, self.trusted(self.view.url) else { return }
+                self.view.callAsyncJavaScript(
+                    "window.dispatchEvent(new CustomEvent('nexo-folder', {detail: path}))",
+                    arguments: ["path": url.path], in: nil, in: .page, completionHandler: nil
+                )
+            }
         case "nexoCopy":
             guard let text = message.body as? String, text.utf8.count <= 1_000_000 else { return }
             NSPasteboard.general.clearContents()

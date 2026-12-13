@@ -4,17 +4,17 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.3.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.3.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.4.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.4.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
 ## O que acontece quando a sessão termina?
 
-Imagine que o agente Atlas começou a corrigir `APP-08`. Ele já reproduziu o erro e escreveu um teste. Antes de sair, marca as etapas concluídas, salva o **Próximo passo** e libera a sessão.
+Imagine que Vega, no Codex, começou a corrigir `APP-08`. Já reproduziu o erro e escreveu um teste. Antes de sair, marca as etapas concluídas e transfere o cartão para Lua, no Claude Code, com um resumo.
 
 > O teste reproduz a duplicação ao importar a mesma issue duas vezes. Falta corrigir a busca pelo número da issue, repetir a importação e conferir o histórico.
 
-Na próxima sessão, Atlas consulta o contexto e retoma `APP-08`. Enquanto isso, outro agente pode assumir o primeiro cartão livre da fila. A reserva acontece em uma transação no PostgreSQL, o que evita que dois agentes assumam o mesmo cartão ao mesmo tempo.
+Ao abrir a sessão no Claude, Lua consulta `get_brief`, aceita a transferência e retoma `APP-08`. O histórico registra quem iniciou, entregou, aceitou e devolveu a tarefa, com sessão e modelo quando disponíveis. A reserva no PostgreSQL impede que duas sessões assumam o mesmo cartão ao mesmo tempo. Veja o [exemplo de handoff entre agentes](docs/HANDOFF.md).
 
 O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conversas privadas permanecem nos clientes. Para preservar o contexto ao longo do trabalho, salve cada avanço relevante.
 
@@ -25,11 +25,16 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 | **Atividade** | Buscar ações por dia, conferir quem alterou uma tarefa e voltar ao cartão pelo histórico. |
 | **Métricas** | Comparar criações e entregas em 7, 14 ou 30 dias, ver atrasos, ciclo médio, distribuição por responsável e eventos do GitHub. |
 | **Sistema** | Acompanhar a conexão com o banco e os serviços e configurar avisos sonoros de novas tarefas, mudanças de etapa e pedidos de intervenção. |
+| **Espaço no Mac** | Criar worktrees, medir caches, proteger itens e conferir sugestões de limpeza dos agentes antes de liberar espaço. |
 
 <details>
 <summary>Ver a tarefa, o histórico e os gráficos do projeto de exemplo</summary>
 
 ![Detalhes de uma tarefa, com progresso e contexto registrado](docs/task.png)
+
+![Exemplo de transferência, aceite e devolução entre agentes com histórico por modelo](docs/audit-transfers.png)
+
+![Menu de contexto de um projeto na barra lateral](docs/side-menu.png)
 
 ![Atividade recente do projeto agrupada por dia](docs/activity.png)
 
@@ -39,10 +44,28 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 ## Instalar no macOS
 
-O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo inclui Node.js, as fontes Geist e Geist Mono da Vercel e os serviços locais. Se já tiver um PostgreSQL, você pode conectá-lo diretamente.
+O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo inclui Node.js, as fontes Geist e Geist Mono da Vercel e os serviços locais. **Cada pessoa usa o próprio banco.** O pacote vem sem credenciais do desenvolvedor.
 
-1. Baixe `Nexo-0.3.0-arm64.zip` e `Nexo-0.3.0-arm64.zip.sha256` na [página da versão 0.3.0](https://github.com/rodrillet/nexo/releases/tag/v0.3.0).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.3.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+### Instalação rápida pelo Terminal
+
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.4.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+
+```bash
+(
+  set -eu
+  cd "$(mktemp -d)"
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.4.0/install.sh
+  echo 'f7123d4cf3d9ed439d3b7cf59ee7511a34992546d85d553323549eb2c1716022  install.sh' | shasum -a 256 -c -
+  bash install.sh local --install-postgres
+)
+```
+
+Para uma **VPS por SSH**, substitua a última linha de comando por `bash install.sh ssh minha-vps`. Use um alias SSH já verificado e Docker Compose v2 no servidor. Em Ubuntu ou Debian com root, `bash install.sh ssh minha-vps --install-docker` permite preparar o Docker também. Para Docker no próprio Mac, use `bash install.sh local --docker`. Confira os [pré-requisitos e opções de instalação](docs/INSTALACAO.md).
+
+### Instalação manual ou atualização
+
+1. Baixe `Nexo-0.4.0-arm64.zip` e `Nexo-0.4.0-arm64.zip.sha256` na [página da versão 0.4.0](https://github.com/rodrillet/nexo/releases/tag/v0.4.0).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.4.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
@@ -53,7 +76,8 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 | Opção no assistente | Quando escolher | O que preparar |
 | --- | --- | --- |
-| **Neste Mac** | Criar um banco local para começar | Docker Desktop ou Colima em execução, com o comando `docker` disponível. |
+| **Neste Mac → Nativo** | Criar um banco local na porta 55437 | PostgreSQL 15 a 18 ou Homebrew para instalar o PostgreSQL 17. |
+| **Neste Mac → Docker** | Isolar o banco em um contêiner na porta 55438 | Docker Desktop ou Colima em execução, com o comando `docker` disponível. |
 | **Túnel SSH** | Usar um banco já instalado em outro computador | Acesso SSH por chave, porta do banco no servidor e credenciais do PostgreSQL. |
 | **PostgreSQL ou VPN** | Usar um banco acessível por IP ou domínio | Rota de rede, VPN já configurada se necessária e credenciais. Mantenha a verificação TLS ativa. |
 | **Nova VPS** | Atender convidados e agentes mesmo com o Mac desligado | Servidor Linux com SSH e Docker Compose v2. A instalação inclui PostgreSQL, Redis, MCP e portal. Consulte o [guia da VPS](docs/VPS.md). |
@@ -63,9 +87,15 @@ Para um banco existente, use **PostgreSQL 13 ou posterior** e uma conta dedicada
 Em **Configurações → Conexão**, você pode trocar de perfil. Cada banco conserva seus próprios dados. Reinicie os clientes MCP stdio após a troca.
 
 <details>
-<summary>Instalar pelo Terminal em vez de usar o assistente</summary>
+<summary>Configurar o banco pelo Terminal se o app já estiver instalado</summary>
 
 Execute no Mac apenas a opção desejada. Ajuste o caminho se instalou o Nexo em `~/Applications`.
+
+**PostgreSQL nativo** em `127.0.0.1:55437`, com credenciais próprias e ativação automática pelo perfil do app ou do MCP.
+
+```bash
+bash /Applications/Nexo.app/Contents/Resources/public/install-db.sh --native --install-postgres
+```
 
 **PostgreSQL local** com Docker em execução.
 
@@ -92,6 +122,12 @@ A instalação na VPS usa as portas de loopback `55439` para o PostgreSQL e `478
 3. Em **Ordenar → Fila manual**, arraste os cartões na ordem em que os agentes devem trabalhar. Ordenar por prioridade, prazo ou criação altera a visualização. A fila manual continua definindo a ordem de execução.
 4. Em **Opções do projeto → Configurar etapas**, ajuste as colunas. Cada coluna corresponde a uma das quatro fases internas, `todo`, `doing`, `review` ou `done`. Tarefas bloqueadas, com intervenção pendente ou dependências incompletas ficam fora da seleção automática.
 
+Clique com o botão direito em um projeto na barra lateral. **Ocultar neste Mac** muda apenas a lista local. **Arquivar projeto** encerra sessões, pausa cronômetros e impede alterações para todos que usam o mesmo banco até o projeto ser desarquivado.
+
+### Worktrees e caches
+
+Abra **Espaço no Mac** na barra lateral e escolha o repositório local do projeto. Confira os tamanhos, ajuste o tempo de cache do inventário, crie worktrees e proteja os itens que quer manter. Os agentes podem sugerir uma limpeza pelo MCP pessoal. Revise a sugestão no app antes de confirmar. A remoção conserva a branch da worktree e envia caches para a Lixeira do Mac. Consulte os [critérios de limpeza e proteções](docs/ESPACO.md).
+
 ## Conectar agentes
 
 Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex e Claude Code, JSON para outros clientes e uma opção HTTP. Em **Orquestração**, cadastre o agente, copie a instrução do projeto e abra uma nova sessão no cliente. Use um nome estável por agente e nomes diferentes para agentes que trabalham em paralelo.
@@ -108,18 +144,18 @@ Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex e
 <details>
 <summary>Comandos de configuração para Codex e Claude Code</summary>
 
-Execute uma vez o comando do cliente escolhido. Se o Nexo estiver em outra pasta, copie o comando diretamente do assistente para obter o caminho correto.
+Execute uma vez o comando do cliente escolhido. Os exemplos usam a pasta padrão do instalador rápido. Se o Nexo estiver em outra pasta, copie o comando diretamente do assistente para obter o caminho correto.
 
 **Codex**
 
 ```bash
-codex mcp add nexo -- /Applications/Nexo.app/Contents/MacOS/node /Applications/Nexo.app/Contents/Resources/mcp.cjs
+codex mcp add nexo -- "$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/Applications/Nexo.app/Contents/Resources/mcp.cjs"
 ```
 
 **Claude Code**
 
 ```bash
-claude mcp add --scope user nexo -- /Applications/Nexo.app/Contents/MacOS/node /Applications/Nexo.app/Contents/Resources/mcp.cjs
+claude mcp add --scope user nexo -- "$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/Applications/Nexo.app/Contents/Resources/mcp.cjs"
 ```
 
 Abra uma sessão e peça ao agente para listar os projetos do servidor `nexo`. A primeira ferramenta abre a conexão com o banco. Se mover o aplicativo, atualize o caminho no cliente.
@@ -128,11 +164,14 @@ Abra uma sessão e peça ao agente para listar os projetos do servidor `nexo`. A
 
 ### Retomar o trabalho em outra sessão
 
-1. **Localizar.** Consulte `list_projects` e `list_agents`. Chame `get_context` com `projectId` e `agent` para ler a tarefa atual, a fila e a atividade. Inclua `taskId` quando precisar consultar um cartão específico.
-2. **Assumir.** Use `claim_next` com o mesmo projeto e nome. A operação retoma a tarefa elegível em andamento ou assume a primeira disponível em `todo`, livre ou atribuída ao agente. Se retornar `null`, não há trabalho elegível.
+1. **Localizar.** Consulte `list_projects` e `list_agents`. Chame `get_brief` com `projectId` e `agent` para obter a próxima ação e um resumo curto. Inclua `taskId` para um cartão específico. Use `get_context` quando precisar da fila e da atividade.
+2. **Assumir.** Use `accept_handoff` com tarefa, versão e nome para aceitar uma transferência específica. Para seguir a fila, `claim_next` prioriza a execução em andamento do agente, depois as transferências destinadas a ele e então as tarefas disponíveis. Se retornar `null`, não há trabalho elegível.
 3. **Atualizar.** Leia `get_task` e envie a `version` mais recente em `update_task`. Ao alterar `steps`, envie o checklist inteiro. Salve decisões, evidências e o próximo passo em `handoff`. Para análises, use `add_note` com `kind` igual a `analysis`. Em conflito, releia e concilie as mudanças.
 4. **Pedir ajuda.** Se faltar uma decisão, registre o motivo em `intervention`. A pessoa responsável resolve o pedido no aplicativo após registrar a decisão. Para consultar pedidos pendentes, use `list_tasks` com `needsIntervention` igual a `true`.
-5. **Encerrar.** Envie `review` ou `done` em `status` conforme o resultado. Para interromper e retomar depois, salve o contexto, pare o cronômetro se estiver contando tempo e use `release_session` na mesma conexão. Liberar a sessão por si só mantém o cronômetro em andamento.
+5. **Transferir.** Na sessão ativa, chame `handoff_task` com `taskId`, `version`, `agent`, `toAgent` e `handoff`. O cronômetro pausa e o responsável de destino precisa aceitar. Para devolver, use `handoffFrom` como destino.
+6. **Encerrar.** Envie `review` ou `done` em `status` conforme o resultado. Para interromper e retomar depois, salve o contexto, pare o cronômetro se estiver contando tempo e use `release_session` na mesma conexão. Liberar a sessão por si só mantém o cronômetro em andamento.
+
+Para economizar tokens quando o agente já conhece a tarefa, envie `compact: true` em `claim_next`, `create_task`, `update_task`, `handoff_task` ou `accept_handoff`. A resposta mantém o identificador, a versão e o estado do cartão. Confira o ID recebido antes de agir, pois a fila pode mudar entre a consulta e a reserva.
 
 <details>
 <summary>Como identificar sessões, presença e transferências</summary>
@@ -141,19 +180,24 @@ Na aba **Sessões** do cartão, `processId` identifica a conexão MCP, `id` iden
 
 O sinal de presença é renovado a cada 20 segundos. A reserva expira após 75 segundos sem sinal. Em HTTP, dois minutos sem requisições interrompem a renovação. A presença indica uma conexão recente. A tarefa e o histórico permanecem no banco depois que a conexão termina.
 
+Use o identificador real em `model` quando disponível. Em stdio, `NEXO_MODEL` define o padrão do processo. Se mudar de modelo, informe o novo valor na próxima ação. Consulte o [guia de sessões e handoff](docs/HANDOFF.md).
+
 Para transferir uma execução ainda ativa com autorização explícita, use o MCP pessoal. Consulte `list_sessions`, confira o `id` da execução e passe esse valor em `replaceSessionId` ao chamar `claim_next` com o mesmo agente. Convites não permitem substituir outra sessão.
 
 </details>
 
-### As 34 ferramentas MCP
+### As 42 ferramentas MCP
 
-O [catálogo do servidor](server/actions.ts) registra 34 ferramentas. Um agente com convite pode usar as **15** indicadas na coluna do meio, somente no projeto autorizado. O MCP pessoal também pode usar as ferramentas da última coluna. Bloqueios, convites e permissões dos agentes são administrados pelo aplicativo.
+O [catálogo do servidor](server/actions.ts) registra **42 ferramentas** no MCP pessoal. Um agente com convite pode usar as **18** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
 
 | Finalidade | Agente convidado e MCP pessoal | Somente MCP pessoal |
 | --- | --- | --- |
 | Projetos | `list_projects` | `create_project`, `update_project` |
 | Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent` |
-| Contexto e fila | `get_context`, `claim_next` | — |
+| Contexto e fila | `get_brief`, `get_context`, `claim_next` | — |
+| Transferências | `handoff_task`, `accept_handoff` | — |
+| Espaço no Mac | — | `storage_inventory`, `storage_create`, `storage_suggest` |
+| Sistema e acessos | — | `system_health`, `manage_access` |
 | Tarefas | `list_tasks`, `get_task`, `create_task`, `update_task` | — |
 | Notas e métricas | `add_note`, `metrics` | — |
 | Cronômetro | `start_timer`, `stop_timer` | — |
@@ -190,6 +234,8 @@ No cabeçalho, abra **Compartilhar projeto → Acessos**. Escolha o papel, defin
 
 O portal atualiza o quadro a cada dez segundos e oculta análises internas. O aplicativo recebe atualizações ao vivo do PostgreSQL. Em **Auditoria**, confira os 250 eventos de acesso mais recentes. Em **Acessos**, revogue um convite a qualquer momento.
 
+Para autorizar clientes pessoais deste Mac a administrar um projeto, ative **Permissões dos agentes → Administração via MCP**. A opção fica desligada por padrão e vale para o perfil e projeto atuais. A ferramenta `manage_access` lista acessos, consulta auditoria, propõe convites e revoga um acesso por ID com `confirm: true`. Para um convite proposto, revise os dados em **Acessos** e clique em **Gerar convite privado**. A chave aparece apenas no app. A mesma autorização permite gerenciar bloqueios, arquivamento e políticas com `update_project`.
+
 Endereços `127.0.0.1` funcionam no próprio computador. Para acesso de outros dispositivos, configure um túnel privado ou [publique o serviço em uma VPS com HTTPS](docs/VPS.md). Preserve as credenciais do banco e o token pessoal do Mac.
 
 <details>
@@ -219,6 +265,8 @@ O PostgreSQL guarda projetos, tarefas, histórico, notas, sessões, convites e v
 
 No Mac, proteja `~/Library/Application Support/Nexo/`. A pasta contém `config.env`, os perfis em `profiles/`, as preferências em `preferences.json` e o token HTTP em `mcp-token`. Arquivos de conexão contêm credenciais.
 
+No modo nativo, o PostgreSQL usa um cluster próprio em `~/.local/share/nexo-postgres/`. Consulte o [procedimento de backup e troca de computador](docs/INSTALACAO.md#backup-e-troca-de-computador). O banco permanece disponível para processos MCP independentes após encerrar o app.
+
 <details>
 <summary>Variáveis de conexão e cópia do banco Docker local</summary>
 
@@ -231,7 +279,7 @@ No Mac, proteja `~/Library/Application Support/Nexo/`. A pasta contém `config.e
 | `NEXO_PROFILE` em `config.env` | Nome exibido para a conexão. |
 | `NEXO_MCP_PORT` | Porta HTTP local, por padrão `47831`. |
 
-Para o banco criado em **Neste Mac**, execute no host Docker. O comando cria uma cópia em formato personalizado e verifica se o índice pode ser lido.
+Para o banco criado em **Neste Mac → Docker**, execute no host Docker. O comando cria uma cópia em formato personalizado e verifica se o índice pode ser lido.
 
 ```bash
 umask 077
@@ -258,13 +306,17 @@ npm run build
 npm test
 npm run test:ui
 npm run test:management
+npm run test:native -- --ui
+npm run test:install
 node tests/github-ui.mjs
 npm run desktop
 ```
 
-O pacote fica em `build/Nexo.app`. As suítes de banco criam instâncias temporárias com sockets privados. A interface usa Chrome em segundo plano e grava capturas em `build/check/`. Com Docker local, execute `npm run test:installer` e `npm run test:vps`. Para gerar ZIP e SHA-256, use `npm run release`.
+O pacote fica em `build/Nexo.app`. As suítes de banco criam instâncias temporárias com sockets privados ou uma porta local descartável. A interface usa Chrome em segundo plano e grava capturas em `build/check/`. Com Docker local, execute `npm run test:installer` e `npm run test:vps`. Para gerar ZIP e SHA-256, use `npm run release`.
 
 ### Documentação
+
+[Instalação local e por SSH](docs/INSTALACAO.md) · [Handoff entre agentes](docs/HANDOFF.md) · [Espaço no Mac](docs/ESPACO.md)
 
 [Guia de recursos](docs/RECURSOS.md) · [Arquitetura e dados](docs/ARQUITETURA.md) · [Integração GitHub](docs/GITHUB.md) · [VPS e HTTPS](docs/VPS.md) · [Distribuição para macOS](macos/RELEASE.md) · [Contribuições](CONTRIBUTING.md)
 
@@ -272,4 +324,4 @@ O pacote fica em `build/Nexo.app`. As suítes de banco criam instâncias tempor�
 
 Criado por **Rodrigues ([@rodrillet](https://github.com/rodrillet))** e colaboradores do Nexo.
 
-A [Licença de Uso Próprio e Compartilhamento Gratuito 1.0](LICENSE) permite uso pessoal, educacional e interno, inclusive profissional. A redistribuição gratuita exige preservar a licença e os créditos. Versões modificadas devem identificar as mudanças e oferecer o código-fonte gratuitamente sob os mesmos termos. Venda, assinatura, inclusão em pacote pago ou cobrança pelo acesso exigem autorização prévia por escrito. Componentes de terceiros seguem suas próprias licenças.
+A [licença MIT](LICENSE) permite usar, modificar, distribuir e vender cópias do Nexo. Inclua o aviso de direitos autorais e o texto da licença em todas as cópias ou porções substanciais do software. Componentes de terceiros seguem suas próprias licenças.

@@ -589,7 +589,9 @@ export function Runs({ t }: { t: Task }) {
           <div className="row">
             <Logo name={s.agent} />
             <strong>{s.agent}</strong>
-            <small>{s.client}</small>
+            <small>
+              {s.client} · {s.model || 'Modelo não informado'}
+            </small>
             <span className={'run-state end ' + (s.active ? 'done' : '')}>
               {s.active ? 'Em execução' : 'Inativa'}
             </span>
@@ -605,8 +607,8 @@ export function Runs({ t }: { t: Task }) {
             <details>
               <summary>Transferir execução</summary>
               <p>
-                Para uma transferência no MCP, use o ID da execução em <code>replaceSessionId</code> ao chamar{' '}
-                <code>claim_next</code>.
+                Peça ao agente ativo para enviar o próximo passo com <code>handoff_task</code>. Na outra
+                sessão, use <code>get_brief</code> e <code>accept_handoff</code>.
               </p>
               <SessionKey label="Execução" value={s.id} />
             </details>

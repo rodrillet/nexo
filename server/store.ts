@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { z } from 'zod'
+import { isDeepStrictEqual } from 'node:util'
+import { adminEnabled } from './admin-permissions.js'
 import { schema } from './schema.js'
 import {
   boardFields,
@@ -72,9 +74,13 @@ const newProject = projectFields.extend({
   color: projectFields.shape.color.default('#6366f1'),
   repo: projectFields.shape.repo.default(null),
 })
-const projectPatch = projectFields
-  .partial()
-  .extend({ projectId: uuid, actor, version: positive.optional(), locked: z.boolean().optional() })
+const projectPatch = projectFields.partial().extend({
+  projectId: uuid,
+  actor,
+  version: positive.optional(),
+  locked: z.boolean().optional(),
+  archived: z.boolean().optional(),
+})
 const taskFields = z.object({
   ...taskOptions,
   color: projectFields.shape.color.nullable(),
@@ -147,8 +153,20 @@ type ClientIdentity = {
   operation?: string
   actor?: string
   authenticated?: boolean
+  model?: string
 }
 const mcp = new AsyncLocalStorage<ClientIdentity>()
+function canAdmin(projectId: string, pool: Pool) {
+  const client = mcp.getStore()
+  return !client || (!client.authenticated && adminEnabled(projectId, pool))
+}
+function requireAccepted(task: Task) {
+  if (task.handoffPending && mcp.getStore())
+    fail(409, 'Aceite a transferência com accept_handoff antes de editar.')
+}
+const receive = z.object({ taskId: uuid, version: positive, agent: person })
+const transfer = receive.extend({ actor, toAgent: person, handoff: z.string().trim().min(1).max(4000) })
+const briefInput = z.object({ projectId: uuid, agent: person, taskId: uuid.optional() })
 function mcpActor(actor: string) {
   const identity = mcp.getStore()
   if (!identity || identity.authenticated || actor !== 'Você') return actor
@@ -209,7 +227,8 @@ async function checkBoard(
   options: { trash?: boolean; unlock?: boolean } = {},
 ) {
   if (!!p.deletedAt !== !!options.trash) fail(409, 'O projeto não está disponível nesta área.')
-  if (p.locked && !options.unlock) fail(409, 'O projeto está bloqueado.')
+  if (p.locked && !options.unlock)
+    fail(409, p.archived ? 'O projeto está arquivado.' : 'O projeto está bloqueado.')
   const identity = mcp.getStore()
   if (!identity || !restricted(p)) return
   const args = ref as { actor?: string; agent?: string; author?: string; taskId?: string }
@@ -308,14 +327,34 @@ async function record(
   taskId: string | null = null,
   previous: string | null = null,
   sessionId: string | null = null,
+  event: Pick<Activity, 'eventKind' | 'fromAgent' | 'toAgent' | 'changes' | 'summary'> = {},
 ) {
+  const identity = mcp.getStore()
+  const model = identity?.operation?.startsWith('github_') ? null : identity?.model
   await c.query(
-    `WITH event AS (
-    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId") VALUES ($1,$2,$3,$4,$6) RETURNING id
+    `WITH reported AS (
+    UPDATE nexo_sessions SET model=$10 WHERE id=$6 AND $10::text IS NOT NULL AND model IS DISTINCT FROM $10
+  ), event AS (
+    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId","eventKind","fromAgent","toAgent",model,changes,summary)
+    VALUES ($1,$2,$3,$4,$6,$7,$8,$9,COALESCE($10,(SELECT model FROM nexo_sessions WHERE id=$6)),$11,$12)
+    RETURNING id
   ), archive AS (
     INSERT INTO nexo_handoffs ("activityId",body) SELECT id,$5 FROM event WHERE NULLIF($5::text,'') IS NOT NULL
   ) SELECT pg_notify('nexo_change',$1::uuid::text)`,
-    [projectId, taskId, actor, action, previous, sessionId],
+    [
+      projectId,
+      taskId,
+      actor,
+      action,
+      previous,
+      sessionId,
+      event.eventKind,
+      event.fromAgent,
+      event.toAgent,
+      model,
+      event.changes ?? [],
+      event.summary,
+    ],
   )
 }
 
@@ -338,7 +377,40 @@ type QueueItem = Pick<
   | 'locked'
   | 'intervention'
   | 'dependsOn'
+  | 'handoffFrom'
+  | 'handoffPending'
 >
+const nextEligible = `
+  FROM nexo_tasks t
+  WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
+    OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
+  ORDER BY (status='doing') DESC,"handoffPending",${columnOrder},position LIMIT 1`
+type Brief = {
+  task:
+    | (Pick<
+        Task,
+        | 'id'
+        | 'version'
+        | 'title'
+        | 'status'
+        | 'assignee'
+        | 'handoffFrom'
+        | 'handoffPending'
+        | 'intervention'
+        | 'locked'
+      > & {
+        key: string
+        context: string
+        truncated: boolean
+        stepsDone: number
+        stepsTotal: number
+        nextStep: string | null
+        activeAgent: string | null
+      })
+    | null
+  projectLocked: boolean
+  nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
+}
 type Context = {
   project: Project
   current: Task | null
@@ -417,6 +489,7 @@ export class Store implements Storage {
         operation: z.string().optional(),
         actor: person.optional(),
         authenticated: z.boolean().optional(),
+        model: person.regex(/^[^\x00-\x1f\x7f]+$/).optional(),
         externalId: z.string().trim().min(1).max(256).nullable(),
       }),
       identity,
@@ -501,9 +574,29 @@ export class Store implements Storage {
   async releaseSession(input: { taskId: string }) {
     const { taskId } = parse(z.object({ taskId: uuid }), input)
     const client = mcp.getStore() ?? fail(400, 'A liberação exige a própria conexão MCP.')
-    if (!(await this.endSessions(client.processId, taskId)))
-      fail(409, 'A tarefa não está em execução nesta conexão.')
-    return { released: true }
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, { taskId })
+      const { rows } = await c.query<{ id: string; agent: string; number: number }>(
+        `UPDATE nexo_sessions s SET "endedAt"=statement_timestamp(),"lastSeenAt"=statement_timestamp(),
+          "externalId"=COALESCE("externalId",$3)
+         FROM nexo_tasks t WHERE t.id=s."taskId" AND s."taskId"=$1 AND s."processId"=$2 AND ${sessionActive}
+         RETURNING s.id,s.agent,t.number`,
+        [taskId, client.processId, client.externalId],
+      )
+      const session = rows[0] ?? fail(409, 'A tarefa não está em execução nesta conexão.')
+      checkInvitedAgent(session.agent)
+      await record(
+        c,
+        p.id,
+        session.agent,
+        'liberou a sessão de ' + p.key + '-' + session.number,
+        taskId,
+        null,
+        session.id,
+        { eventKind: 'release' },
+      )
+      return { released: true }
+    })
   }
 
   // Called only with the project's write lock. Task changes and session
@@ -594,10 +687,10 @@ export class Store implements Storage {
         await one<{ id: string }>(
           c,
           `INSERT INTO nexo_sessions
-        ("processId","taskId",agent,client,"externalId","startedAt","lastSeenAt","endedAt")
-        VALUES ($1,$2,$3,$4,$5,statement_timestamp(),statement_timestamp(),
+        ("processId","taskId",agent,client,"externalId",model,"startedAt","lastSeenAt","endedAt")
+        VALUES ($1,$2,$3,$4,$5,$7,statement_timestamp(),statement_timestamp(),
           CASE WHEN $6::boolean THEN NULL ELSE statement_timestamp() END) RETURNING id`,
-          [processId, taskId, actor, client, externalId, running && operation !== 'note'],
+          [processId, taskId, actor, client, externalId, running && operation !== 'note', identity.model],
         )
       ).id
     }
@@ -729,7 +822,7 @@ export class Store implements Storage {
     >(
       `
       SELECT id,number,title,status,position,assignee,priority,version,to_char("dueDate",'YYYY-MM-DD') AS "dueDate"
-      ,"columnId",intervention,locked,"dependsOn","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
+      ,"columnId",intervention,locked,"dependsOn","handoffFrom","handoffPending","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
       FROM nexo_tasks t WHERE "projectId"=$1 AND "deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)
       AND ($2::text IS NULL OR status=$2) AND ($3::text IS NULL OR assignee=$3)
       AND ($4::boolean IS NULL OR (intervention IS NOT NULL)=$4)
@@ -790,24 +883,19 @@ export class Store implements Storage {
     const data = parse(projectPatch, input)
     return this.transaction(async (c) => {
       const policy = data.allowedAgents !== undefined || data.allowedProviders !== undefined
-      if ((policy || data.locked !== undefined) && mcp.getStore())
+      const stateChange = data.archived !== undefined || data.locked !== undefined
+      if ((policy || stateChange) && !canAdmin(data.projectId, this.pool))
         fail(403, 'O proprietário controla bloqueios e permissões no aplicativo.')
-      const old = await lockProject(c, data, { unlock: data.locked === false })
-      if (
-        data.version !== undefined ||
-        data.columns ||
-        data.labelColors ||
-        policy ||
-        data.locked !== undefined
-      )
+      const field = data.archived !== undefined ? 'archived' : 'locked'
+      if (stateChange && Object.keys(data).some((k) => !['projectId', 'version', field, 'actor'].includes(k)))
+        fail(400, 'Altere o bloqueio ou arquivamento separadamente.')
+      const old = await lockProject(c, data, { unlock: data.locked === false || data.archived === false })
+      if (data.version !== undefined || data.columns || data.labelColors || policy || stateChange)
         checkVersion(old.version, data.version)
-      if (
-        data.locked !== undefined &&
-        Object.keys(data).some((k) => !['projectId', 'version', 'locked', 'actor'].includes(k))
-      )
-        fail(400, 'Altere o bloqueio separadamente.')
-      const p = { ...old, ...data }
-      if (data.locked !== undefined || policy) await lockIntegrations(c, p.id)
+      if (old.archived && data.locked === false) fail(409, 'Desarquive o projeto para voltar a editá-lo.')
+      if (!old.archived && data.archived === false) fail(409, 'O projeto não está arquivado.')
+      const p = { ...old, ...data, locked: data.archived ?? data.locked ?? old.locked }
+      if (stateChange || policy) await lockIntegrations(c, p.id)
       if (policy && p.allowedAgents.length) {
         const selected = await c.query(
           `SELECT provider FROM nexo_agents WHERE "projectId"=$1 AND name=ANY($2::text[])`,
@@ -844,7 +932,7 @@ export class Store implements Storage {
         c,
         `UPDATE nexo_projects p
         SET name=$2,description=$3,color=$4,repo=$5,"updatedAt"=clock_timestamp(),version=version+1,
-          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10 WHERE id=$1
+          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11 WHERE id=$1
         RETURNING to_jsonb(p) AS project`,
         [
           old.id,
@@ -857,18 +945,23 @@ export class Store implements Storage {
           p.allowedProviders,
           JSON.stringify(p.labelColors),
           p.locked,
+          p.archived,
         ],
       )
       const action =
-        data.locked !== undefined
-          ? p.locked
-            ? 'bloqueou o projeto '
-            : 'desbloqueou o projeto '
-          : policy
-            ? 'alterou as permissões de '
-            : data.columns
-              ? 'atualizou as etapas de '
-              : 'atualizou o projeto '
+        data.archived !== undefined
+          ? p.archived
+            ? 'arquivou o projeto '
+            : 'desarquivou o projeto '
+          : data.locked !== undefined
+            ? p.locked
+              ? 'bloqueou o projeto '
+              : 'desbloqueou o projeto '
+            : policy
+              ? 'alterou as permissões de '
+              : data.columns
+                ? 'atualizou as etapas de '
+                : 'atualizou o projeto '
       await record(c, old.id, mcpActor(data.actor), action + project.name)
       return project
     })
@@ -1003,6 +1096,7 @@ export class Store implements Storage {
       )
       checkInvitedAgent(x.actor, old)
       requireEditable(old)
+      requireAccepted(old)
       checkVersion(old.version, x.version)
       await requireLease(c, old.id)
       const start = action === 'start'
@@ -1038,6 +1132,7 @@ export class Store implements Storage {
         old.id,
         null,
         live?.id,
+        { eventKind: 'timer', changes: ['timerStartedAt', 'elapsedSeconds'] },
       )
       return task
     })
@@ -1105,6 +1200,7 @@ export class Store implements Storage {
         task.id,
         null,
         trace.sessionId,
+        { eventKind: 'create', toAgent: task.assignee },
       )
       return task
     })
@@ -1120,7 +1216,7 @@ export class Store implements Storage {
       checkInvitedAgent(data.actor, old, data)
       requireEditable(old, data.locked === false)
       if (data.locked !== undefined) {
-        if (mcp.getStore()) fail(403, 'O proprietário controla bloqueios no aplicativo.')
+        if (!canAdmin(p.id, this.pool)) fail(403, 'O proprietário controla bloqueios no aplicativo.')
         if (Object.keys(data).some((k) => !['taskId', 'version', 'locked', 'actor'].includes(k)))
           fail(400, 'Altere o bloqueio separadamente.')
         checkVersion(old.version, data.version)
@@ -1135,12 +1231,16 @@ export class Store implements Storage {
         await record(
           c,
           p.id,
-          data.actor,
+          mcpActor(data.actor),
           (data.locked ? 'bloqueou ' : 'desbloqueou ') + p.key + '-' + task.number,
           task.id,
+          null,
+          null,
+          { eventKind: 'update', changes: ['locked'] },
         )
         return task
       }
+      requireAccepted(old)
       return this.edit(c, p, old, data)
     })
   }
@@ -1212,6 +1312,8 @@ export class Store implements Storage {
       SET title=$2,description=$3,status=$4,priority=$5,labels=$6,assignee=$7,position=$8,handoff=$9,
         "dueDate"=$10,"githubIssue"=$11,"githubHash"=$12,color=$13,steps=$14,version=version+1,"updatedAt"=clock_timestamp(),
         "columnId"=$15,"dependsOn"=$16,intervention=$17,
+        "handoffPending"="handoffPending" AND $4='doing' AND assignee IS NOT DISTINCT FROM $7,
+        "handoffFrom"=CASE WHEN $4='doing' AND assignee IS NOT DISTINCT FROM $7 THEN "handoffFrom" END,
         "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL THEN ${timerTotal} ELSE "elapsedSeconds" END,
         "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL THEN "timerStartedAt" END,
         "startedAt"=CASE WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
@@ -1239,10 +1341,31 @@ export class Store implements Storage {
     )
     const trace = await this.track(c, task, t.actor, claim ? 'claim' : 'edit', old, replaceSessionId)
     const key = p.key + '-' + task.number
+    const fields = [
+      'title',
+      'description',
+      'status',
+      'columnId',
+      'priority',
+      'labels',
+      'assignee',
+      'position',
+      'handoff',
+      'dueDate',
+      'githubIssue',
+      'githubHash',
+      'color',
+      'steps',
+      'dependsOn',
+      'intervention',
+      'handoffPending',
+    ] as const
+    const changes = fields.filter((field) => !isDeepStrictEqual(old[field], task[field]))
+    const reassigned = changes.includes('assignee')
     const action =
       t.intervention !== old.intervention
         ? (t.intervention ? 'solicitou intervenção em ' : 'resolveu a intervenção em ') + key
-        : JSON.stringify(t.dependsOn) !== JSON.stringify(old.dependsOn)
+        : changes.includes('dependsOn')
           ? 'atualizou as dependências de ' + key
           : claim
             ? 'assumiu ' + key
@@ -1256,7 +1379,7 @@ export class Store implements Storage {
                     ? t.assignee
                       ? 'atribuiu ' + key + ' a ' + t.assignee
                       : 'removeu o responsável de ' + key
-                    : JSON.stringify(t.steps) !== JSON.stringify(old.steps)
+                    : changes.includes('steps')
                       ? 'atualizou o checklist de ' +
                         key +
                         ' (' +
@@ -1273,8 +1396,130 @@ export class Store implements Storage {
       t.id,
       t.handoff !== old.handoff ? old.handoff : null,
       trace.sessionId,
+      {
+        eventKind: claim ? 'claim' : reassigned ? 'assign' : 'update',
+        fromAgent: reassigned ? old.assignee : null,
+        toAgent: reassigned || claim ? task.assignee : null,
+        changes,
+      },
     )
     return task
+  }
+
+  async handoffTask(input: z.input<typeof transfer>) {
+    const data = parse(transfer, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, data)
+      const { old } = await one<{ old: Task }>(c, `SELECT ${taskJson} AS old FROM nexo_tasks t WHERE id=$1`, [
+        data.taskId,
+      ])
+      requireEditable(old)
+      checkInvitedAgent(data.agent, old)
+      checkVersion(old.version, data.version)
+      if (old.status !== 'doing' || old.intervention || old.handoffPending)
+        fail(409, 'Use uma tarefa em andamento sem intervenção ou transferência pendente.')
+      if (old.assignee !== data.agent) fail(409, 'A tarefa pertence a outro responsável.')
+      if (data.toAgent === data.agent) fail(400, 'Escolha outro agente para receber a tarefa.')
+      if (
+        !(await c.query('SELECT FROM nexo_agents WHERE "projectId"=$1 AND name=$2', [p.id, data.toAgent]))
+          .rowCount
+      )
+        fail(400, 'Cadastre o agente de destino neste projeto primeiro.')
+      await authorize(c, p, data.toAgent)
+
+      // The desktop can route idle work, but cannot impersonate an MCP lease.
+      const client = mcp.getStore()
+      const { rows } = await c.query<Pick<Session, 'id' | 'agent' | 'processId'>>(
+        `SELECT id,agent,"processId" FROM nexo_sessions s WHERE "taskId"=$1 AND ${sessionActive} FOR UPDATE`,
+        [old.id],
+      )
+      const live = rows[0]
+      if (client && (!live || live.processId !== client.processId || live.agent !== data.agent))
+        fail(409, 'A transferência exige a execução do agente nesta conexão MCP.')
+      if (live) {
+        if (!client) fail(409, 'Libere a sessão ativa pelo MCP antes de transferir no aplicativo.')
+        await c.query(
+          `UPDATE nexo_sessions SET "endedAt"=statement_timestamp(),"lastSeenAt"=statement_timestamp(),
+          "externalId"=COALESCE("externalId",$2) WHERE id=$1`,
+          [live.id, client.externalId],
+        )
+      }
+      const { task } = await one<{ task: Task }>(
+        c,
+        `UPDATE nexo_tasks t SET
+        assignee=$2,"handoffFrom"=$3,"handoffPending"=true,handoff=$4,version=version+1,
+        "updatedAt"=statement_timestamp(),"elapsedSeconds"=${timerTotal},"timerStartedAt"=NULL,
+        "lastAgent"=CASE WHEN $5 THEN $3 ELSE "lastAgent" END
+        WHERE id=$1 RETURNING ${taskJson} AS task`,
+        [old.id, data.toAgent, data.agent, data.handoff, !!client],
+      )
+      const returning = old.handoffFrom === data.toAgent
+      await record(
+        c,
+        p.id,
+        client ? data.agent : data.actor,
+        (returning ? 'devolveu ' : 'transferiu ') + p.key + '-' + task.number + ' para ' + data.toAgent,
+        old.id,
+        old.handoff === data.handoff ? null : old.handoff,
+        live?.id,
+        {
+          eventKind: returning ? 'return' : 'handoff',
+          fromAgent: data.agent,
+          toAgent: data.toAgent,
+          summary: data.handoff,
+          changes: [
+            'assignee',
+            'handoffPending',
+            ...(old.handoff !== data.handoff ? ['handoff'] : []),
+            ...(old.timerStartedAt ? ['timerStartedAt', 'elapsedSeconds'] : []),
+          ],
+        },
+      )
+      return task
+    })
+  }
+
+  private async receiveTask(c: PoolClient, p: Project, old: Task, agent: string) {
+    if (!mcp.getStore()) fail(400, 'O aceite exige a conexão MCP do agente de destino.')
+    if (!old.handoffPending || old.status !== 'doing' || old.assignee !== agent || old.intervention)
+      fail(409, 'Não há transferência disponível para este agente nesta tarefa.')
+    await authorize(c, p, agent)
+    const { task } = await one<{ task: Task }>(
+      c,
+      `UPDATE nexo_tasks t SET
+       "handoffPending"=false,"updatedAt"=statement_timestamp(),version=version+1
+       WHERE id=$1 RETURNING ${taskJson} AS task`,
+      [old.id],
+    )
+    const trace = await this.track(c, task, agent, 'claim', old)
+    await record(
+      c,
+      p.id,
+      agent,
+      'aceitou ' + p.key + '-' + task.number + ' de ' + old.handoffFrom,
+      old.id,
+      null,
+      trace.sessionId,
+      { eventKind: 'accept', fromAgent: old.handoffFrom, toAgent: agent, changes: ['handoffPending'] },
+    )
+    return task
+  }
+
+  async acceptHandoff(input: z.input<typeof receive>) {
+    const data = parse(receive, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, data)
+      const { old, ready } = await one<{ old: Task; ready: boolean }>(
+        c,
+        `SELECT ${taskJson} AS old,(${eligible}) AS ready FROM nexo_tasks t WHERE id=$1`,
+        [data.taskId],
+      )
+      requireEditable(old)
+      checkInvitedAgent(data.agent, old)
+      checkVersion(old.version, data.version)
+      if (!ready) fail(409, 'Resolva as pendências antes de assumir a tarefa.')
+      return this.receiveTask(c, p, old, data.agent)
+    })
   }
 
   async claimNext(input: { projectId: string; agent: string; replaceSessionId?: string }) {
@@ -1282,17 +1527,18 @@ export class Store implements Storage {
     return this.transaction(async (c) => {
       const p = await lockProject(c, data)
       checkInvitedAgent(data.agent)
-      const { rows } = await c.query<{ task: Task }>(
-        `SELECT ${taskJson} AS task FROM nexo_tasks t
-        WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
-          OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
-        ORDER BY (status='doing') DESC,${columnOrder},position LIMIT 1`,
-        [p.id, data.agent],
-      )
+      const { rows } = await c.query<{ task: Task }>(`SELECT ${taskJson} AS task ${nextEligible}`, [
+        p.id,
+        data.agent,
+      ])
       const task = rows[0]?.task
       if (data.replaceSessionId && task?.status !== 'doing') fail(409, 'A tarefa em execução mudou.')
       if (!task) return null
       if (task.status === 'doing') {
+        if (task.handoffPending) {
+          if (data.replaceSessionId) fail(409, 'A tarefa aguarda aceite e não possui sessão a substituir.')
+          return this.receiveTask(c, p, task, data.agent)
+        }
         const trace = await this.track(c, task, data.agent, 'claim', task, data.replaceSessionId)
         if (trace.sessionId)
           await record(
@@ -1303,6 +1549,7 @@ export class Store implements Storage {
             task.id,
             null,
             trace.sessionId,
+            { eventKind: 'resume', toAgent: data.agent },
           )
         return task
       }
@@ -1340,7 +1587,9 @@ export class Store implements Storage {
       )
       const action = n.kind === 'analysis' ? 'adicionou uma análise em ' : 'comentou em '
       const trace = await this.track(c, t, n.author, 'note', t)
-      await record(c, p.id, n.author, action + p.key + '-' + t.number, n.taskId, null, trace.sessionId)
+      await record(c, p.id, n.author, action + p.key + '-' + t.number, n.taskId, null, trace.sessionId, {
+        eventKind: 'note',
+      })
       return note
     })
   }
@@ -1369,6 +1618,38 @@ export class Store implements Storage {
     })
   }
 
+  // Reuse claim_next ordering and limit text before it crosses the database
+  // connection. Notes and full activity are only loaded on explicit request.
+  async brief(input: z.input<typeof briefInput>): Promise<Brief> {
+    const { projectId, agent, taskId } = parse(briefInput, input)
+    const { rows } = await this.pool.query<Brief>(
+      `WITH candidate AS (SELECT id ${nextEligible})
+      SELECT p.locked AS "projectLocked", CASE WHEN t.id IS NOT NULL THEN json_build_object(
+        'id',t.id,'key',p.key || '-' || t.number,'version',t.version,'title',t.title,'status',t.status,
+        'assignee',t.assignee,'handoffFrom',t."handoffFrom",'handoffPending',t."handoffPending",
+        'locked',t.locked,'intervention',left(t.intervention,240),
+        'context',left(coalesce(nullif(t.handoff,''),t.description),800),
+        'truncated',length(coalesce(nullif(t.handoff,''),t.description))>800 OR coalesce(length(t.intervention)>240,false),
+        'stepsDone',(SELECT count(*) FROM jsonb_array_elements(t.steps) step WHERE step->>'done'='true'),
+        'stepsTotal',jsonb_array_length(t.steps),
+        'nextStep',(SELECT step->>'title' FROM jsonb_array_elements(t.steps) step WHERE step->>'done'='false' LIMIT 1),
+        'activeAgent',(SELECT agent FROM nexo_sessions s WHERE s."taskId"=t.id AND ${sessionActive})
+      ) END AS task,
+      CASE WHEN t.id IS NULL THEN NULL
+        WHEN p.locked OR NOT (${eligible}) THEN 'get_task'
+        WHEN t."handoffPending" AND t.assignee=$2 THEN 'accept_handoff'
+        WHEN t.id=(SELECT id FROM candidate) THEN 'claim_next'
+        ELSE 'get_task' END AS "nextAction"
+      FROM nexo_projects p LEFT JOIN nexo_tasks t
+        ON t.id=coalesce($3::uuid,(SELECT id FROM candidate)) AND t."projectId"=p.id AND t."deletedAt" IS NULL
+      WHERE p.id=$1 AND p."deletedAt" IS NULL`,
+      [projectId, agent, taskId],
+    )
+    const brief = rows[0] ?? fail(404, 'Projeto não encontrado.')
+    if (taskId && !brief.task) fail(404, 'Tarefa não encontrada neste projeto.')
+    return brief
+  }
+
   async context(input: { projectId: string; agent?: string; taskId?: string }): Promise<Context> {
     const { projectId, agent, taskId } = parse(
       z.object({ projectId: uuid, agent: person.optional(), taskId: uuid.optional() }),
@@ -1378,8 +1659,8 @@ export class Store implements Storage {
       `
       WITH current_task AS (
         SELECT * FROM nexo_tasks t WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND
-          CASE WHEN $3::uuid IS NOT NULL THEN id=$3
-            ELSE status='doing' AND ($2::text IS NULL OR assignee=$2) END
+          CASE WHEN $3::uuid IS NOT NULL THEN id=$3 AND (NOT "handoffPending" OR $2::text IS NULL OR assignee=$2)
+            ELSE status='doing' AND NOT "handoffPending" AND ($2::text IS NULL OR assignee=$2) END
         ORDER BY ${columnOrder},position LIMIT 1
       )
       SELECT to_jsonb(p) AS project,
@@ -1387,12 +1668,12 @@ export class Store implements Storage {
         COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
           FROM nexo_sessions s JOIN current_task t ON t.id=s."taskId"),'[]') AS sessions,
         (SELECT ${taskJson} FROM current_task t) AS current,
-        (SELECT ${taskJson} FROM nexo_tasks t WHERE "projectId"=$1 AND status='todo' AND t."deletedAt" IS NULL AND ${eligible} AND NOT p.locked
-          AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY ${columnOrder},position LIMIT 1) AS next,
+        (SELECT ${taskJson} FROM nexo_tasks t WHERE "projectId"=$1 AND (status='todo' OR "handoffPending") AND t."deletedAt" IS NULL AND ${eligible} AND NOT p.locked
+          AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY "handoffPending" DESC,${columnOrder},position LIMIT 1) AS next,
         COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
           FROM nexo_notes n JOIN current_task t ON t.id=n."taskId"),'[]') AS notes,
         COALESCE((SELECT json_agg(q) FROM (
-          SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention FROM nexo_tasks t
+          SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention,"handoffPending","handoffFrom" FROM nexo_tasks t
           WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL
           ORDER BY ${columnOrder},position
         ) q),'[]') AS queue,

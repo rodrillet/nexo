@@ -23,7 +23,7 @@ import { Overlay, Logo, call, type Init, type Prefs } from './ui'
 import { native, Select } from './controls'
 import type { Project } from '../server/types'
 const methods = [
-  { id: 'docker', label: 'Neste Mac', icon: Monitor, sub: 'Criar banco local com Docker' },
+  { id: 'native', label: 'Neste Mac', icon: Monitor, sub: 'PostgreSQL nativo ou Docker' },
   { id: 'vps', label: 'Nova VPS', icon: Cloud, sub: 'PostgreSQL, Redis e MCP' },
   { id: 'ssh', label: 'Túnel SSH', icon: Server, sub: 'Usar um banco no servidor' },
   { id: 'direct', label: 'PostgreSQL ou VPN', icon: Globe, sub: 'Conectar por IP ou domínio' },
@@ -53,9 +53,10 @@ export function Setup({
   const [tls, setTls] = useState(true),
     [publish, publishDomain] = useState(false),
     [bootstrap, B] = useState(false)
-  const install = ['vps', 'docker'].includes(mode)
+  const local = mode === 'native' || mode === 'docker'
+  const install = local || mode === 'vps'
   const ssh = mode === 'ssh' || mode === 'vps'
-  const method = methods.find((x) => x.id === mode)
+  const method = methods.find((x) => x.id === (local ? 'native' : mode))
   const submit = async (save: boolean) => {
     if (!form.current?.reportValidity()) return
     const fields = Object.fromEntries(new FormData(form.current)) as Record<string, string>
@@ -77,7 +78,7 @@ export function Setup({
         port: fields.port ? Number(fields.port) : undefined,
         saved: saved || undefined,
         tls,
-        bootstrap: mode === 'vps' && bootstrap,
+        bootstrap: (mode === 'vps' || mode === 'native') && bootstrap,
         save,
       })
       if (save) {
@@ -212,6 +213,46 @@ export function Setup({
               <input name="ssh" required disabled={busy} placeholder="meu-servidor ou usuario@host" />
               <small>Use uma chave e um host já verificados no Terminal deste Mac.</small>
             </label>
+          )}
+          {local && (
+            <div className="field">
+              Banco local
+              <div className="switch" role="group" aria-label="Banco local">
+                {(['native', 'docker'] as const).map((id) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className={mode === id ? 'chosen' : ''}
+                    disabled={busy}
+                    aria-pressed={mode === id}
+                    onClick={() => {
+                      setMode(id)
+                      B(false)
+                      E('')
+                      S('')
+                    }}
+                  >
+                    {id === 'native' ? <Database /> : <Server />}
+                    {id === 'native' ? 'Nativo' : 'Docker'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {mode === 'native' && (
+            <>
+              <small>
+                O Nexo usa o PostgreSQL 15 a 18 para criar um banco separado neste Mac. O app e os agentes MCP
+                iniciam o banco na porta local 55437.
+              </small>
+              <Toggle
+                value={bootstrap}
+                change={B}
+                disabled={busy}
+                text="Instalar PostgreSQL se necessário"
+                help="Usa o Homebrew deste Mac para instalar o PostgreSQL 17."
+              />
+            </>
           )}
           {mode === 'docker' && (
             <p>
@@ -568,7 +609,7 @@ export function Settings({
             </>
           )}
           <footer>
-            <small>Nexo 0.3.0</small>
+            <small>Nexo 0.4.0</small>
             <div className="spacer" />
             <button className="btn primary" disabled={locked || !name.trim()}>
               Salvar

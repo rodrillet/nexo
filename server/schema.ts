@@ -156,6 +156,35 @@ BEGIN
     ) s WHERE s."taskId"=t.id;
   END IF;
 END $board$;
+
+-- A pending handoff is an assignment, never an execution lease. Older
+-- activity rows remain readable without guessing a model or an event type.
+DO $handoff$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='nexo_tasks'::regclass AND attname='handoffPending' AND NOT attisdropped) THEN
+    ALTER TABLE nexo_tasks
+      ADD COLUMN "handoffFrom" text,
+      ADD COLUMN "handoffPending" boolean NOT NULL DEFAULT false,
+      ADD CONSTRAINT nexo_valid_handoff CHECK (NOT "handoffPending" OR
+        (status='doing' AND "handoffFrom" IS NOT NULL AND assignee IS NOT NULL AND "handoffFrom"<>assignee));
+    ALTER TABLE nexo_sessions ADD COLUMN model text;
+    ALTER TABLE nexo_activity
+      ADD COLUMN "eventKind" text,
+      ADD COLUMN "fromAgent" text,
+      ADD COLUMN "toAgent" text,
+      ADD COLUMN model text,
+      ADD COLUMN summary text,
+      ADD COLUMN changes text[] NOT NULL DEFAULT '{}';
+  END IF;
+END $handoff$;
+DO $archive$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='nexo_projects'::regclass AND attname='archived' AND NOT attisdropped) THEN
+    ALTER TABLE nexo_projects
+      ADD COLUMN archived boolean NOT NULL DEFAULT false,
+      ADD CONSTRAINT nexo_archive_locked CHECK (NOT archived OR locked);
+  END IF;
+END $archive$;
 CREATE INDEX IF NOT EXISTS nexo_dependencies ON nexo_tasks USING gin ("dependsOn");
 CREATE TABLE IF NOT EXISTS nexo_task_sequences (
   "projectId" uuid PRIMARY KEY REFERENCES nexo_projects(id) ON DELETE CASCADE,

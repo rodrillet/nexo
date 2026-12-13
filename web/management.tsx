@@ -13,6 +13,7 @@ import {
 import { call, Logo, Overlay, ProjectIcon, stageNames, time, type Run, type Prefs, type Init } from './ui'
 import { Select, Colors, native, useWorkspace, palette } from './controls'
 import {
+  Archive,
   Activity,
   ArrowLeft,
   ArrowRight,
@@ -132,7 +133,8 @@ export function Library({
       .catch((e) => E(e.message))
   }
   useEffect(reload, [])
-  const hidden = projects.filter((p) => prefs.hidden?.includes(p.id))
+  const archived = projects.filter((p) => p.archived)
+  const hidden = projects.filter((p) => !p.archived && prefs.hidden?.includes(p.id))
   const restore = async (x: Row) => {
     const proj = 'key' in x
     const r = await run(
@@ -148,6 +150,32 @@ export function Library({
   return (
     <Overlay title="Projetos ocultos e lixeira" kind="admin" close={close}>
       <div className="form">
+        <h3>Arquivados para a equipe</h3>
+        {!archived.length && <small>Nenhum projeto arquivado.</small>}
+        {archived.map((p) => (
+          <div className="row entry" key={p.id}>
+            <Archive />
+            {p.name}
+            <button
+              className="btn end"
+              onClick={async () => {
+                const restored = await run<Project>(
+                  'update_project',
+                  { projectId: p.id, version: p.version, actor, archived: false },
+                  'Projeto desarquivado',
+                )
+                if (
+                  restored &&
+                  (!prefs.hidden?.includes(p.id) ||
+                    (await save({ hidden: prefs.hidden.filter((id) => id !== p.id) })))
+                )
+                  select(restored)
+              }}
+            >
+              Desarquivar
+            </button>
+          </div>
+        ))}
         <h3>Ocultos neste Mac</h3>
         {!hidden.length && <small>Nenhum projeto oculto.</small>}
         {hidden.map((p) => (
@@ -598,6 +626,7 @@ export function Admin({
                 Lista vazia libera todos naquela categoria. Com as duas listas preenchidas, o agente precisa
                 atender aos dois critérios. Alterar a política pausa execuções e timers.
               </p>
+              <AdminPermission projectId={p.id} />
               <h3>Provedores permitidos</h3>
               <div className="provider-grid">
                 {providers.map((v) => (
@@ -649,6 +678,45 @@ export function Admin({
     </Overlay>
   )
 }
+type Draft = { name: string; role: Access['role']; days: number }
+function AdminPermission({ projectId }: { projectId: string }) {
+  const [enabled, setEnabled] = useState<boolean>()
+  const [error, setError] = useState('')
+  const change = async (value?: boolean) => {
+    setError('')
+    setEnabled(undefined)
+    try {
+      setEnabled((await call<{ enabled: boolean }>('app_permissions', { projectId, enabled: value })).enabled)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  useEffect(() => {
+    void change()
+  }, [projectId])
+  return (
+    <div className="row toggle-row">
+      <div>
+        <strong>Administração via MCP</strong>
+        <small>
+          Permite aos clientes pessoais deste Mac alterar bloqueios e políticas, ler a auditoria, propor
+          convites e revogar acessos neste projeto. A mudança é imediata.
+        </small>
+        {error && <p className="warning">{error}</p>}
+      </div>
+      <button
+        className="toggle"
+        role="switch"
+        aria-label="Administração via MCP"
+        aria-checked={!!enabled}
+        disabled={enabled === undefined}
+        onClick={() => change(!enabled)}
+      >
+        <i />
+      </button>
+    </div>
+  )
+}
 type Audit = {
   id: string
   memberId: string
@@ -693,6 +761,12 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
     [filter, F] = useState(''),
     [busy, W] = useState(false)
   const [remote, H] = useState('')
+  const [draft, setDraft] = useState<Draft>()
+  function clearDraft() {
+    void call('app_permissions', { projectId: p.id, dismiss: true })
+      .then(() => setDraft(undefined))
+      .catch((e) => E(e.message))
+  }
   const reload = () => {
     void call<{ members: Access[]; audit: Audit[] }>('members', { projectId: p.id })
       .then(L)
@@ -700,6 +774,9 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
   }
   useEffect(() => {
     reload()
+    void call<{ invitation?: Draft }>('app_permissions', { projectId: p.id })
+      .then((x) => setDraft(x.invitation))
+      .catch((e) => E(e.message))
     void call<Health>('health')
       .then((x) => H(x.remote?.url || ''))
       .catch(() => {})
@@ -726,6 +803,8 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
   }
   const verbs: Record<string, string> = {
     invite: 'Convite criado',
+    handoff_task: 'Transferiu tarefa',
+    accept_handoff: 'Aceitou transferência',
     revoke: 'Acesso revogado',
     login: 'Entrou',
     update_task: 'Atualizou tarefa',
@@ -807,6 +886,30 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
             </>
           ) : (
             <>
+              {draft && (
+                <div className="entry row">
+                  <div>
+                    <strong>Convite sugerido pelo MCP</strong>
+                    <small>
+                      {draft.name} · {roles[draft.role]} · {draft.days} dias
+                    </small>
+                  </div>
+                  <button
+                    className="btn end"
+                    onClick={() => {
+                      N(draft.name)
+                      R(draft.role)
+                      D(String(draft.days))
+                      clearDraft()
+                    }}
+                  >
+                    Preencher
+                  </button>
+                  <button className="icon" title="Descartar proposta" onClick={clearDraft}>
+                    <X />
+                  </button>
+                </div>
+              )}
               <p>
                 O leitor visualiza o quadro. O editor também cria, renomeia, move, conclui etapas e comenta.
                 Agentes recebem uma chave MCP vinculada ao nome cadastrado.
@@ -830,7 +933,7 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
                     label="Expira em"
                     value={days}
                     onChange={D}
-                    items={['1', '7', '30', '90', '365'].map((value) => ({
+                    items={[...new Set(['1', '7', '30', '90', '365', days])].map((value) => ({
                       label: value + (value === '1' ? ' dia' : ' dias'),
                       value,
                     }))}

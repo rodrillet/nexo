@@ -1,5 +1,7 @@
 import { migrateAccess } from './access.js'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { bindAdmin } from './admin-permissions.js'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { promisify } from 'node:util'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +14,12 @@ import { Store } from './store.js'
 export const home = process.env.NEXO_HOME || join(homedir(), 'Library/Application Support/Nexo')
 // An MCP client may pass an unrelated repository's DATABASE_URL through its environment.
 const file = join(home, 'config.env')
-export type Config = { DATABASE_URL: string; NEXO_SSH_HOST?: string; NEXO_PROFILE?: string }
+export type Config = {
+  DATABASE_URL: string
+  NEXO_SSH_HOST?: string
+  NEXO_PROFILE?: string
+  NEXO_LOCAL?: 'native'
+}
 export function readConfig(): Config | undefined {
   return process.env.NEXO_DATABASE_URL
     ? { DATABASE_URL: process.env.NEXO_DATABASE_URL, NEXO_SSH_HOST: process.env.NEXO_SSH_HOST }
@@ -32,6 +39,17 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
     throw Error('Endereço PostgreSQL inválido.')
   }
   const endpoint = dbConfig?.NEXO_SSH_HOST
+  if (dbConfig?.NEXO_LOCAL === 'native') {
+    if (endpoint || !/^postgresql:\/\/nexo_app:[a-f0-9]{64}@127\.0\.0\.1:55437\/nexo$/.test(uri))
+      throw Error('Perfil local inválido. Verifique a conexão em Configurações.')
+    try {
+      await promisify(execFile)('/bin/bash', [join(__dirname, 'public/install-db.sh'), '--start-native'], {
+        timeout: 60000,
+      })
+    } catch {
+      throw Error('Falha ao iniciar o PostgreSQL local. Confira a versão instalada e a porta 55437.')
+    }
+  }
   let dir: string | undefined, ssh: ChildProcess | undefined, timer: NodeJS.Timeout | undefined
   let started: (() => void) | undefined
   let closed = false
@@ -112,6 +130,7 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
     })
   } else options.connectionString = uri
   const pool = new pg.Pool(options)
+  bindAdmin(pool, dbConfig!, home)
   pool.on('error', () => {}) // discarded idle connection, e.g. macOS sleep
   const store = new Store(pool)
   const close = async () => {

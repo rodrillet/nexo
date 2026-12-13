@@ -233,12 +233,15 @@ test(
             assert.ok(transport.sessionId)
             const { tools } = await client.listTools()
             assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+              'accept_handoff',
               'add_note',
               'claim_next',
               'create_task',
+              'get_brief',
               'get_context',
               'get_task',
               'github_events',
+              'handoff_task',
               'list_agents',
               'list_projects',
               'list_sessions',

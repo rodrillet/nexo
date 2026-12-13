@@ -13,7 +13,13 @@ async function start() {
     return connection
   }
   const externalId = process.env.NEXO_CLIENT_SESSION_ID?.trim() || process.env.CODEX_THREAD_ID?.trim()
-  const { server, dispose } = createMcpServer(connect, externalId)
+  const { server, dispose } = createMcpServer(
+    connect,
+    externalId,
+    undefined,
+    undefined,
+    process.env.NEXO_MODEL?.trim() || undefined,
+  )
   let stopped = false
   const stop = async () => {
     if (stopped) return

@@ -1,10 +1,13 @@
+import { ContextMenu, type Anchor } from './context-menu'
 import { Admin, MonitorPanel, Library, Confirm, type ProjectTab } from './management'
-import { LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
+import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
+import { StoragePanel } from './storage'
 import { Hints } from './hints'
 import { useState, useRef, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
+  HardDrive,
   Search,
   PanelLeft,
   SquareKanban,
@@ -35,6 +38,7 @@ import {
   Pop,
   Option,
   Empty,
+  Overlay,
   call,
   github,
   sample,
@@ -55,11 +59,14 @@ import { Board, needs } from './board'
 import './style.css'
 import './workspace.css'
 import './v3.css'
+import './depth.css'
 
 type Dialog =
   | 'admin'
   | 'trash'
   | 'library'
+  | 'archive'
+  | 'storage'
   | 'health'
   | 'project'
   | 'edit'
@@ -114,7 +121,12 @@ function App() {
     chosen = useRef(''),
     ready = useRef(false),
     live = useRef(false)
-  const projects = data?.projects.filter((p) => !prefs.hidden?.includes(p.id)) || []
+  const [menu, setMenu] = useState<
+    Anchor & { project?: Project; lane?: string; person?: string; aside: boolean }
+  >()
+  const [target, setTarget] = useState<Project>()
+  const [archiving, setArchiving] = useState(false)
+  const projects = data?.projects.filter((p) => !p.archived && !prefs.hidden?.includes(p.id)) || []
   const p = projects.find((p) => p.id === current),
     tasks = data?.tasks || [],
     done = tasks.filter((t) => t.status === 'done').length
@@ -124,6 +136,9 @@ function App() {
       ...tasks.map((t) => t.assignee).filter((x): x is string => !!x),
     ]),
   ].sort((a, b) => (a === 'Codex' ? -1 : b === 'Codex' ? 1 : a.localeCompare(b)))
+  useEffect(() => {
+    if (data && !p && projects.length && current === chosen.current) switchTo(projects[0])
+  }, [data, p, prefs.hidden])
   const actor = prefs.name || 'Você'
   const previous = useRef<{ id: string; tasks: Task[] } | null>(null)
   useEffect(() => {
@@ -244,7 +259,7 @@ function App() {
   const run: Run = async <T,>(op: Parameters<Run>[0], input: object = {}, text?: string) => {
     try {
       const value = await call<T>(op, input)
-      if (op === 'trash_project') {
+      if (op === 'trash_project' && (input as { projectId: string }).projectId === current) {
         chosen.current = projects.find((x) => x.id !== current)?.id || ''
         void save({ last: chosen.current || undefined })
       }
@@ -267,6 +282,8 @@ function App() {
     }
   }
   function switchTo(next: Project) {
+    setMenu(undefined)
+    setTarget(undefined)
     chosen.current = next.id
     save({ last: next.id })
     setAgent('')
@@ -276,8 +293,78 @@ function App() {
     void refresh()
   }
   function close() {
+    setTarget(undefined)
+    setMenu(undefined)
     focusSessions(false)
     show('')
+  }
+  async function hideProject(project: Project) {
+    if (!(await save({ hidden: [...new Set([...(prefs.hidden || []), project.id])] }))) return
+    if (project.id === current) {
+      const next = projects.find((x) => x.id !== project.id)
+      if (next) switchTo(next)
+    }
+    message('Projeto oculto neste Mac. Restaure em Ocultos e lixeira.')
+  }
+  function projectAction(project: Project, action: 'archive' | 'trash' | 'edit') {
+    setDrawer(false)
+    setTarget(project)
+    show(action)
+  }
+  function projectOptions(project: Project) {
+    return (
+      <>
+        <button
+          className="option"
+          onClick={() =>
+            void run('update_project', {
+              projectId: project.id,
+              version: project.version,
+              actor,
+              locked: !project.locked,
+            })
+          }
+        >
+          <LockKeyhole />
+          {project.locked ? 'Desbloquear' : 'Bloquear'} projeto
+        </button>
+        <button
+          className="option"
+          onClick={() => void hideProject(project)}
+          title="Remover só desta barra lateral. O projeto continua ativo para a equipe."
+        >
+          <EyeOff />
+          Ocultar projeto
+        </button>
+        <button
+          className="option"
+          disabled={project.locked}
+          onClick={() => projectAction(project, 'archive')}
+          title="Pausar o trabalho de todos e guardar o projeto com o histórico"
+        >
+          <Archive />
+          Arquivar projeto
+        </button>
+        <hr />
+        <button
+          className="option danger"
+          disabled={project.locked}
+          onClick={() => projectAction(project, 'trash')}
+        >
+          <Trash2 />
+          Excluir projeto
+        </button>
+      </>
+    )
+  }
+  const lane = p?.columns.find((c) => c.id === menu?.lane)
+  async function copyText(value: string) {
+    try {
+      if (!native('nexoCopy', value)) await navigator.clipboard.writeText(value)
+      message('Copiado')
+    } catch {
+      message('Não foi possível copiar.', true)
+    }
   }
   function create(s: Stage = 'todo', lane?: string) {
     if (p?.locked) {
@@ -414,10 +501,188 @@ function App() {
       }}
     >
       <div
+        onContextMenu={(event) => {
+          const el = event.target as Element
+          if (
+            el.closest('input,textarea,[contenteditable=true],a[href]') ||
+            window.getSelection()?.toString()
+          )
+            return
+          event.preventDefault()
+          const projectId = el.closest<HTMLElement>('[data-project]')?.dataset.project
+          setMenu({
+            x: event.clientX,
+            y: event.clientY,
+            dialog: el.closest('dialog'),
+            aside: !!el.closest('aside'),
+            project: projects.find((x) => x.id === projectId),
+            lane: el.closest<HTMLElement>('[data-lane]')?.dataset.lane,
+            person: el.closest<HTMLElement>('[data-agent]')?.dataset.agent,
+          })
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return
+          const el = e.target as HTMLElement
+          if (el.closest('input,textarea,[contenteditable=true]')) return
+          e.preventDefault()
+          const r = el.getBoundingClientRect()
+          el.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: r.left + 16,
+              clientY: r.bottom + 3,
+            }),
+          )
+        }}
         data-density={prefs.density || 'normal'}
         className={'app ' + (init.desktop ? 'desktop ' : '') + (sidebar ? '' : 'collapsed')}
         data-theme={prefs.theme || 'dark'}
       >
+        {menu && (
+          <ContextMenu anchor={menu} close={() => setMenu(undefined)}>
+            {menu.dialog ? (
+              <>
+                <b>{menu.dialog.getAttribute('aria-label')}</b>
+                {active && p && dialog === 'task' && (
+                  <>
+                    <button
+                      className="option"
+                      onClick={() => void copyText(titleKey(p, active) + ' · ' + active.title)}
+                    >
+                      <Copy />
+                      Copiar título e chave
+                    </button>
+                    <button
+                      className="option"
+                      onClick={() => void copyText(active.handoff || active.description || active.title)}
+                    >
+                      <Copy />
+                      Copiar contexto
+                    </button>
+                    <hr />
+                  </>
+                )}
+                <button
+                  className="option"
+                  onClick={() =>
+                    menu.dialog
+                      ?.querySelector<HTMLButtonElement>('header button[aria-label="Fechar"]')
+                      ?.click()
+                  }
+                >
+                  <X />
+                  Fechar painel<kbd>Esc</kbd>
+                </button>
+              </>
+            ) : menu.project ? (
+              <>
+                <b>
+                  <ProjectIcon p={menu.project} />
+                  {menu.project.name}
+                </b>
+                <button
+                  className="option"
+                  onClick={() => {
+                    switchTo(menu.project!)
+                    setDrawer(false)
+                  }}
+                >
+                  <FolderKanban />
+                  Abrir projeto
+                </button>
+                <button
+                  className="option"
+                  disabled={menu.project.locked}
+                  onClick={() => projectAction(menu.project!, 'edit')}
+                >
+                  <Pencil />
+                  Editar projeto
+                </button>
+                <button className="option" onClick={() => void copyText(menu.project!.key)}>
+                  <Copy />
+                  Copiar chave
+                </button>
+                <hr />
+                {projectOptions(menu.project)}
+              </>
+            ) : menu.person ? (
+              <>
+                <b>
+                  <Logo name={menu.person} size={17} />
+                  {menu.person}
+                </b>
+                <button
+                  className="option"
+                  onClick={() => {
+                    setAgent(menu.person!)
+                    mineOnly(false)
+                    go('Tarefas')
+                    setDrawer(false)
+                  }}
+                >
+                  <SquareKanban />
+                  Ver tarefas
+                </button>
+                <button className="option" onClick={() => void copyText(menu.person!)}>
+                  <Copy />
+                  Copiar nome
+                </button>
+                <button className="option" onClick={() => manage('policy')}>
+                  <UsersRound />
+                  Permissões dos agentes
+                </button>
+              </>
+            ) : (
+              <>
+                <b>{lane?.name || (menu.aside ? 'Projetos' : p?.name || 'Nexo')}</b>
+                {p && !menu.aside && (
+                  <>
+                    <button
+                      className="option"
+                      disabled={p.locked}
+                      onClick={() => create(lane?.status, lane?.id)}
+                    >
+                      <Plus />
+                      {lane ? 'Adicionar nesta etapa' : 'Nova tarefa'}
+                      {!lane && <kbd>⌘ N</kbd>}
+                    </button>
+                    <button className="option" onClick={() => show('search')}>
+                      <Search />
+                      Buscar tarefas<kbd>⌘ K</kbd>
+                    </button>
+                    <button className="option" onClick={() => manage('columns')}>
+                      <Columns3 />
+                      Configurar etapas
+                    </button>
+                    <button className="option" onClick={() => show('storage')}>
+                      <HardDrive />
+                      Worktrees e caches
+                    </button>
+                    <hr />
+                  </>
+                )}
+                <button className="option" onClick={() => show('project')}>
+                  <Folder />
+                  Novo projeto
+                </button>
+                <button className="option" onClick={() => show('library')}>
+                  <Archive />
+                  Arquivo e lixeira<kbd>⇧ ⌘ L</kbd>
+                </button>
+                <hr />
+                <button className="option" onClick={() => void refresh()}>
+                  <RefreshCw />
+                  Atualizar dados
+                </button>
+                <button className="option" onClick={() => show('settings')}>
+                  <Settings />
+                  Configurações<kbd>⌘ ,</kbd>
+                </button>
+              </>
+            )}
+          </ContextMenu>
+        )}
         <Hints />
         {sidebar && (
           <aside
@@ -494,12 +759,18 @@ function App() {
               {projects.map((x) => (
                 <button
                   key={x.id}
+                  data-project={x.id}
+                  data-hint="Clique direito para editar, ocultar, arquivar ou excluir"
                   className={'nav-item project ' + (x.id === current ? 'current' : '')}
                   onClick={() => switchTo(x)}
                 >
                   <ProjectIcon p={x} />
                   <span>{x.name}</span>
-                  {x.id === current && <span className="dot" />}
+                  {x.locked ? (
+                    <LockKeyhole size={12} className="end" />
+                  ) : (
+                    x.id === current && <span className="dot" />
+                  )}
                 </button>
               ))}
               <button className="nav-item muted" onClick={() => show('project')}>
@@ -509,7 +780,7 @@ function App() {
               <button
                 className="nav-item muted"
                 onClick={() => show('library')}
-                title="Ver projetos ocultos, restaurar ou excluir itens para sempre"
+                title="Ver projetos arquivados e ocultos, restaurar ou excluir itens para sempre"
               >
                 <Trash2 />
                 Ocultos e lixeira
@@ -536,6 +807,7 @@ function App() {
                   {agents.map((a) => (
                     <button
                       key={a}
+                      data-agent={a}
                       className={'nav-item ' + (agent === a ? 'current' : '')}
                       onClick={() => {
                         setAgent(a === agent ? '' : a)
@@ -556,6 +828,16 @@ function App() {
               )}
             </nav>
             <div className="aside-bottom">
+              {p && (
+                <button
+                  className="nav-item"
+                  onClick={() => show('storage')}
+                  title="Worktrees, caches e sugestões de limpeza deste projeto"
+                >
+                  <HardDrive />
+                  Espaço no Mac
+                </button>
+              )}
               <button className="nav-item" onClick={() => show('health')}>
                 <Radio />
                 Sistema
@@ -653,13 +935,17 @@ function App() {
             )}
             {p && (
               <Pop title="Opções do projeto" className="icon" button={<Ellipsis />}>
-                <button className="option" onClick={() => show('edit')}>
+                <button className="option" disabled={p.locked} onClick={() => projectAction(p, 'edit')}>
                   <Pencil />
                   Editar projeto
                 </button>
                 <button className="option" onClick={() => show('mcp')}>
                   <Cable />
                   Conectar agentes
+                </button>
+                <button className="option" onClick={() => show('storage')}>
+                  <HardDrive />
+                  Worktrees e caches
                 </button>
                 <button className="option" onClick={() => manage('columns')}>
                   <Columns3 />
@@ -678,31 +964,7 @@ function App() {
                   Auditoria de acessos
                 </button>
                 <hr />
-                <button
-                  className="option"
-                  onClick={() =>
-                    run('update_project', { projectId: p.id, version: p.version, actor, locked: !p.locked })
-                  }
-                >
-                  <LockKeyhole />
-                  {p.locked ? 'Desbloquear' : 'Bloquear'} projeto
-                </button>
-                <button
-                  className="option"
-                  onClick={async () => {
-                    if (!(await save({ hidden: [...(prefs.hidden || []), p.id] }))) return
-                    const next = projects.find((x) => x.id !== p.id)
-                    if (next) switchTo(next)
-                    message('Projeto oculto neste Mac. Restaure em Ocultos e lixeira.')
-                  }}
-                >
-                  <EyeOff />
-                  Ocultar projeto
-                </button>
-                <button className="option danger" disabled={p.locked} onClick={() => show('trash')}>
-                  <Trash2 />
-                  Excluir projeto
-                </button>
+                {projectOptions(p)}
               </Pop>
             )}
           </div>
@@ -863,9 +1125,30 @@ function App() {
                 <Plus />
                 Novo projeto
               </button>
+              {data.projects.length > 0 && (
+                <button className="btn" onClick={() => show('library')}>
+                  <Archive />
+                  Ver projetos arquivados e ocultos
+                </button>
+              )}
             </Empty>
           )}
         </main>
+        {p && dialog === 'storage' && (
+          <StoragePanel
+            key={p.id}
+            p={p}
+            signal={
+              data.activity.find(
+                (a) =>
+                  a.actor !== 'Você' &&
+                  (a.action.startsWith('sugeriu a limpeza') || a.action.startsWith('criou a worktree')),
+              )?.id
+            }
+            desktop={init.desktop}
+            close={close}
+          />
+        )}
         {dialog === 'health' && (
           <MonitorPanel init={init} close={close} sound={prefs.sound !== false} save={save} />
         )}
@@ -873,10 +1156,43 @@ function App() {
           <Library projects={data.projects} select={switchTo} {...{ prefs, save, close, run, actor }} />
         )}
         {p && dialog === 'admin' && <Admin {...{ p, initial, actor, run, close, init }} />}
-        {p && dialog === 'trash' && <Confirm target={p} {...{ close, run, actor }} />}
+        {target && dialog === 'trash' && <Confirm target={target} {...{ close, run, actor }} />}
+        {target && dialog === 'archive' && (
+          <Overlay title="Arquivar projeto?" locked={archiving} close={close}>
+            <div className="form">
+              <p>
+                <strong>{target.name}</strong> sairá da lista de projetos ativos de toda a equipe. As sessões
+                e os cronômetros serão interrompidos.
+              </p>
+              <p>As tarefas e o histórico serão preservados. Desarquive em Ocultos e lixeira para retomar.</p>
+              <footer>
+                <button className="btn" disabled={archiving} onClick={close}>
+                  Cancelar
+                </button>
+                <button
+                  className="btn primary"
+                  disabled={archiving}
+                  onClick={async () => {
+                    setArchiving(true)
+                    const r = await run(
+                      'update_project',
+                      { projectId: target.id, version: target.version, actor, archived: true },
+                      'Projeto arquivado',
+                    )
+                    setArchiving(false)
+                    if (r) close()
+                  }}
+                >
+                  <Archive />
+                  Arquivar projeto
+                </button>
+              </footer>
+            </div>
+          </Overlay>
+        )}
         {(dialog === 'project' || dialog === 'edit') && (
           <ProjectForm
-            p={dialog === 'edit' ? p : undefined}
+            p={dialog === 'edit' ? target || p : undefined}
             select={switchTo}
             {...{ gh, run, actor, close }}
           />

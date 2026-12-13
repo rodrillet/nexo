@@ -38,7 +38,7 @@ function remoteUrl(cfg: ManagedConfig) {
 }
 const input = z
   .object({
-    mode: z.enum(['ssh', 'direct', 'docker', 'vps', 'saved']),
+    mode: z.enum(['ssh', 'direct', 'docker', 'native', 'vps', 'saved']),
     name: z
       .string()
       .trim()
@@ -67,7 +67,8 @@ function describe(cfg?: ManagedConfig) {
     const url = new URL(cfg.DATABASE_URL)
     return {
       id: id(cfg),
-      name: cfg.NEXO_PROFILE || cfg.NEXO_SSH_HOST || url.hostname,
+      name:
+        cfg.NEXO_PROFILE || cfg.NEXO_SSH_HOST || (cfg.NEXO_LOCAL === 'native' ? 'Neste Mac' : url.hostname),
       ssh: cfg.NEXO_SSH_HOST || '',
       host: url.hostname,
       db: decodeURIComponent(url.pathname.slice(1)),
@@ -108,28 +109,34 @@ export async function configure(raw: unknown) {
     if (data.mode === 'saved') {
       if (!data.saved) return reject('Selecione uma conexão salva.')
       cfg = parse(readFileSync(join(dir, data.saved + '.env'))) as Config
-    } else if (data.mode === 'vps' || data.mode === 'docker') {
+    } else if (data.mode === 'vps' || data.mode === 'docker' || data.mode === 'native') {
       if (!data.save) return reject('Selecione Instalar para continuar.')
       if (data.mode === 'vps' && !data.ssh) return reject('Informe o alias SSH.')
       const temp = mkdtempSync(join(tmpdir(), 'nexo-setup-'))
       try {
         const vps = data.mode === 'vps'
+        const native = data.mode === 'native'
         await promisify(execFile)(
           '/bin/bash',
           [
             join(__dirname, vps ? 'public/install-vps.sh' : 'public/install-db.sh'),
-            vps ? data.ssh! : '--local',
+            vps ? data.ssh! : native ? '--native' : '--local',
+            ...(native && data.bootstrap ? ['--install-postgres'] : []),
             ...(vps && data.bootstrap ? ['--install-docker'] : []),
             ...(vps && data.domain ? ['--domain', data.domain] : []),
           ],
           {
             env: { ...process.env, NEXO_HOME: temp },
-            timeout: vps ? 900000 : 300000,
+            timeout: vps || native ? 900000 : 300000,
             maxBuffer: 8 * 1024 * 1024,
           },
         )
         cfg = parse(readFileSync(join(temp, 'config.env'))) as Config
       } catch {
+        if (data.mode === 'native')
+          return reject(
+            'Confira se o PostgreSQL 15 a 18 está instalado e a porta 55437 está livre. Se necessário, instale com Homebrew ou escolha Docker.',
+          )
         return reject(
           data.mode === 'vps'
             ? 'Falha ao instalar na VPS. Confira o SSH, o Docker Compose e as portas 55439 e 47832. Use install-vps.sh no Terminal para ver o diagnóstico.'
@@ -180,6 +187,7 @@ export async function configure(raw: unknown) {
         '\nNEXO_PROFILE=' +
         (cfg.NEXO_PROFILE || '') +
         '\n' +
+        (cfg.NEXO_LOCAL === 'native' ? 'NEXO_LOCAL=native\n' : '') +
         (remoteUrl(cfg) ? 'NEXO_REMOTE_URL=' + remoteUrl(cfg) + '\n' : '')
       atomic(file, fresh)
       const pref = join(home, 'preferences.json')

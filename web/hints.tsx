@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 const help: Record<string, string> = {
   Buscar: 'Localizar título, código, responsável ou descrição · ⌘ K',
-  'Opções do projeto': 'Editar, bloquear, ocultar, excluir e personalizar o quadro',
+  'Opções do projeto': 'Editar, arquivar, ocultar, excluir e configurar o projeto',
   Responsável: 'Mostrar tarefas de uma pessoa ou agente',
   Ordenar: 'Ordenar a visualização. A fila manual define a ordem no MCP.',
   'Atalhos do teclado': 'Consultar atalhos, incluindo ⌘ N para criar e ⌘ Enter para salvar',

@@ -1,8 +1,17 @@
-# Nexo 0.3.0 · Guia de recursos
+# Nexo 0.4.0 · Guia de recursos
 
 O quadro abre no último projeto escolhido no Mac. Para começar um projeto, escolha uma sigla curta e cadastre os agentes pelo nome. Para que um agente retome o trabalho em outra sessão, peça que ele atualize o checklist e registre as decisões e o próximo passo na própria tarefa.
 
 [Instalação](../README.md#instalar-no-macos) · [Fluxo MCP](ARQUITETURA.md#ciclo-de-trabalho-por-mcp) · [GitHub](GITHUB.md) · [Outro computador ou VPS](VPS.md)
+
+## Novidades da versão 0.4.0
+
+- **Menu de contexto**. Clique com o botão direito ou use Shift + F10 no item focado. A lateral oferece ações específicas para cada projeto e agente. O quadro oferece ações do cartão, da etapa ou da área livre. Navegue com as setas, confirme com Enter e saia com Esc.
+- **Arquivar**. No menu do projeto, arquive para toda a equipe. O Nexo interrompe sessões e cronômetros e bloqueia alterações. Use **Ocultos e lixeira → Desarquivar** para voltar. Ocultar muda apenas a barra lateral deste Mac.
+- **Transferir**. Abra uma tarefa atribuída e em andamento. Defina o agente de destino e o próximo passo. Se houver uma sessão ativa, copie o pedido para o agente atual. O destinatário recebe uma instrução de aceite. Em **Histórico → Transferências**, confira a origem, o destino, o resumo, as sessões e os modelos declarados. Veja o [guia de handoff](HANDOFF.md).
+- **Espaço no Mac**. Vincule uma pasta Git e escolha a validade do inventário. Crie worktrees, reveja sugestões e confirme a limpeza de cada item na prévia. Veja o [guia de espaço](ESPACO.md).
+- **Administração via MCP**. Abra **Opções do projeto → Permissões dos agentes**. A autorização de administração é local e vale para todos os clientes pessoais daquele projeto e perfil. A alteração tem efeito imediato. O agente pode preparar um convite. Em **Acessos**, escolha **Preencher**, revise e gere a credencial.
+- **Instalação**. Configure o PostgreSQL nativo no Mac, use Docker ou instale em servidor próprio com SSH. Veja o [guia de instalação](INSTALACAO.md).
 
 ## Como operar o quadro
 

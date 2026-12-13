@@ -23,9 +23,14 @@ Execute os comandos na raiz do projeto.
 npm run build
 npm test
 npm run test:ui
+npm run test:management
+npm run test:native -- --ui
+npm run test:install
 ```
 
-As suítes criam instâncias temporárias do PostgreSQL com socket privado e removem os dados ao terminar. A suíte de interface usa o Chrome em segundo plano e grava capturas em `build/check/`. Se o Nexo já estiver aberto, use uma porta MCP temporária.
+As suítes criam instâncias temporárias do PostgreSQL com socket privado ou porta de loopback descartável e removem os dados ao terminar. A suíte de interface usa o Chrome em segundo plano e grava capturas em `build/check/`. O teste nativo inclui a conexão MCP stdio e a reabertura do banco pelo app. O teste de instalação simula o download e os parâmetros SSH. Com Docker local, valide os contêineres com `npm run test:installer` e `npm run test:vps`.
+
+Para abrir o Nexo em desenvolvimento, use um perfil e uma porta MCP temporários.
 
 ```bash
 export NEXO_MCP_PORT=0
@@ -34,7 +39,7 @@ unset NEXO_DATABASE_URL DATABASE_URL NEXO_SSH_HOST
 npm run dev
 ```
 
-Abra o endereço local impresso pelo processo. A URL contém um segredo de sessão. Use um banco exclusivo de desenvolvimento, pois conectar pela primeira vez pode criar tabelas. Encerre o serviço com Control+C. Para validar o aplicativo nativo com o mesmo perfil isolado, use outra execução na mesma sessão do Terminal.
+Abra o endereço local impresso pelo processo. A URL contém um segredo de sessão. Use um banco exclusivo de desenvolvimento, pois conectar pela primeira vez pode criar tabelas. A variável `NEXO_HOME` separa as configurações. Os bancos criados por **Neste Mac** pertencem ao usuário do sistema e podem já conter projetos reais. Escolha um banco de teste em **PostgreSQL ou VPN**. Encerre o serviço com Control+C. Para validar o aplicativo nativo com o mesmo perfil isolado, use outra execução na mesma sessão do Terminal.
 
 ```bash
 npm run desktop
@@ -54,6 +59,8 @@ Em mudanças na interface, confira os temas claro e escuro, a janela mínima de 
 
 Inclua um teste que reproduza a alteração. Descreva o comportamento observado e o esperado, os comandos executados e o impacto em projetos salvos. Em mudanças de banco, explique como preservar tarefas e históricos existentes. Para empacotar e validar uma versão, consulte [a distribuição para macOS](macos/RELEASE.md).
 
+Ao modificar as ferramentas MCP, confira os perfis pessoal e convidado separadamente. A versão 0.4.0 expõe 42 ferramentas pessoais e 18 para agentes convidados. Verifique a retomada entre sessões, a atribuição de modelo e os limites de acesso ao sistema de arquivos local. Consulte os guias de [handoff](docs/HANDOFF.md), [worktrees e caches](docs/ESPACO.md) e [instalação](docs/INSTALACAO.md).
+
 ## Licença de contribuição
 
-Ao enviar código ou documentação, confirme que você tem os direitos necessários e concorda com a [licença do Nexo](LICENSE). Preserve os créditos e identifique modificações nas suas versões distribuídas. A licença permite uso próprio e redistribuição gratuita com o código-fonte. A venda e a oferta de acesso pago exigem autorização prévia por escrito.
+Ao enviar código ou documentação, confirme que você tem os direitos necessários e concorda com a [licença MIT](LICENSE). Preserve o aviso de direitos autorais de **Rodrigues ([@rodrillet](https://github.com/rodrillet))** e dos colaboradores e o texto da licença em todas as cópias ou porções substanciais do software. A MIT permite uso comercial, modificação e redistribuição.

@@ -1,3 +1,5 @@
+import { storageRequest } from './storage.js'
+import { appPermissions } from './admin-permissions.js'
 import { manageAccess } from './access.js'
 import { health } from './health.js'
 import { createServer, type ServerResponse } from 'node:http'
@@ -128,7 +130,7 @@ async function start() {
       const projects = await source.store.listProjects()
       for (const p of projects) {
         if (closing || db !== source) break
-        if (!p.repo) continue
+        if (!p.repo || p.locked) continue
         try {
           await actions.github_sync.run(db.store, { projectId: p.id })
           syncErrors.delete(p.id)
@@ -238,6 +240,8 @@ async function start() {
         return end(200, prefs)
       }
       if (!db) return end(503, { message: 'Configure a conexão com o PostgreSQL.' })
+      if (op === 'app_permissions') return end(200, appPermissions(db.pool, data))
+      if (op.startsWith('storage_')) return end(200, await storageRequest(db.store, op, data))
       if (op === 'health') return end(200, await health(db, mcp?.url))
       if (['members', 'invite', 'revoke'].includes(op)) return end(200, await manageAccess(db, op, data))
       if (op === 'board') {

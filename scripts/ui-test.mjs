@@ -1,3 +1,4 @@
+import { workspaceTest } from './workspace-test.mjs'
 import { manageTest } from './management-test.mjs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -6,12 +7,18 @@ import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { strict as assert } from 'node:assert'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 if (!process.env.NEXO_HOME?.startsWith('/tmp/nexo-tests.'))
   throw Error('Use npm run test:ui em ambiente descartável.')
+mkdirSync(process.env.NEXO_HOME, { recursive: true })
 mkdirSync('build/check', { recursive: true })
 const server = spawn(process.execPath, ['dist/server.cjs'], {
-  env: { ...process.env, NEXO_DISABLE_GITHUB: '1', NEXO_MCP_PORT: '0' },
+  env: {
+    ...process.env,
+    HOME: realpathSync(process.env.NEXO_HOME),
+    NEXO_DISABLE_GITHUB: '1',
+    NEXO_MCP_PORT: '0',
+  },
   stdio: ['pipe', 'pipe', 'inherit'],
 })
 let browser
@@ -206,6 +213,7 @@ try {
       await pgClient.end()
     }
   }
+  if (process.argv.includes('--workspace')) await workspaceTest(page, shot)
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()

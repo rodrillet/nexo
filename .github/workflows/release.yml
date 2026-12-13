@@ -54,6 +54,9 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:management
+      - run: npm run test:workspace
+      - run: npm run test:native -- --ui
+      - run: npm run test:install
       - run: node tests/github-ui.mjs
 
       - name: Compilar a janela nativa e montar o ZIP

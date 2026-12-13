@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { strict as assert } from 'node:assert'
 const app = process.argv.slice(2).find((x) => !x.startsWith('--')) || join(homedir(), 'Applications/Nexo.app')
-const client = new Client({ name: 'nexo-diagnostics', version: '0.3.0' })
+const client = new Client({ name: 'nexo-diagnostics', version: '0.4.0' })
 const transport = new StdioClientTransport({
   command: join(app, 'Contents/MacOS/node'),
   args: [join(app, 'Contents/Resources/mcp.cjs')],
@@ -16,11 +16,22 @@ const start = Date.now()
 try {
   await client.connect(transport)
   const version = client.getServerVersion()?.version
-  assert.equal(version, '0.3.0')
+  assert.equal(version, '0.4.0')
   console.log('MCP', version, 'pronto em', Date.now() - start, 'ms')
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 34)
+  assert.equal(tools.length, 42)
   console.log(tools.length, 'ferramentas')
+  for (const name of [
+    'get_brief',
+    'handoff_task',
+    'accept_handoff',
+    'storage_inventory',
+    'storage_create',
+    'storage_suggest',
+    'manage_access',
+    'system_health',
+  ])
+    assert.ok(tools.some((t) => t.name === name))
   if (process.argv.includes('--http')) {
     const url = new URL('http://127.0.0.1:' + (process.env.NEXO_MCP_PORT || 47831) + '/mcp')
     assert.equal((await fetch(url, { method: 'POST' })).status, 401)
@@ -31,7 +42,7 @@ try {
     const http = new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: 'Bearer ' + token } },
     })
-    const local = new Client({ name: 'nexo-diagnostics', version: '0.3.0' })
+    const local = new Client({ name: 'nexo-diagnostics', version: '0.4.0' })
     try {
       await local.connect(http)
       assert.equal(local.getServerVersion()?.version, version)
@@ -52,11 +63,14 @@ try {
     if (result.isError) throw Error(result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
+  assert.equal((await call('system_health')).postgres.online, true)
   const projects = await call('list_projects')
   console.log('Projetos no PostgreSQL', projects.length)
   if (projects[0]) {
     const projectId = projects[0].id
-    const ctx = await call('get_context', { projectId, agent: 'Codex' })
+    const agent = (await call('list_agents', { projectId }))[0]?.name || 'Codex'
+    await call('get_brief', { projectId, agent })
+    const ctx = await call('get_context', { projectId, agent })
     assert.equal(ctx.project.id, projectId)
     const stats = await call('metrics', { projectId })
     const tasks = await call('list_tasks', { projectId })

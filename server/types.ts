@@ -19,6 +19,7 @@ export type Session = {
   taskId: string
   agent: string
   client: string
+  model?: string | null
   externalId: string | null
   startedAt: string
   lastSeenAt: string
@@ -34,6 +35,7 @@ export const defaultColumns: Column[] = [
   { id: 'done', name: 'Concluído', status: 'done', color: '#39b984' },
 ]
 export type Project = {
+  archived: boolean
   version: number
   locked: boolean
   deletedAt: string | null
@@ -72,6 +74,8 @@ export type Task = {
   position: number
   version: number
   handoff: string
+  handoffFrom?: string | null
+  handoffPending?: boolean
   dueDate: string | null
   githubHash: string | null
   githubIssue: number | null
@@ -102,6 +106,24 @@ export type Activity = {
   action: string
   sessionId?: string | null
   previousHandoff?: string | null
+  eventKind?:
+    | 'handoff'
+    | 'accept'
+    | 'return'
+    | 'claim'
+    | 'resume'
+    | 'release'
+    | 'create'
+    | 'update'
+    | 'note'
+    | 'timer'
+    | 'assign'
+    | null
+  fromAgent?: string | null
+  toAgent?: string | null
+  model?: string | null
+  changes?: string[]
+  summary?: string | null
   createdAt: string
 }
 export type Snapshot = {
@@ -122,6 +144,7 @@ export type CreateProject = Pick<Project, 'name' | 'key'> &
 export type UpdateProject = Partial<Omit<CreateProject, 'key'>> & {
   projectId: string
   version?: number
+  archived?: boolean
   locked?: boolean
 }
 export type CreateTask = Pick<Task, 'projectId' | 'title'> &

@@ -1,5 +1,7 @@
+import { ContextMenu } from './context-menu'
 import { useState, useRef, useEffect, type CSSProperties } from 'react'
 import {
+  ArrowRightLeft,
   Bookmark,
   Plus,
   List,
@@ -83,6 +85,7 @@ const toggles = [
   'GitHub',
   'Sem etiquetas',
   'Favoritas',
+  'Aguardando aceite',
 ]
 export function Board({
   p,
@@ -152,6 +155,7 @@ export function Board({
       !!(counts.get(t.id) || t.githubIssue),
       !t.labels.length,
       !!prefs.bookmarks?.includes(t.id),
+      !!t.handoffPending,
     ][toggles.indexOf(k)]
   const filtered = tasks.filter(
     (t) =>
@@ -228,7 +232,7 @@ export function Board({
     })
   }
   useEffect(() => {
-    if (!menu && !filter) return
+    if (!filter) return
     function dismiss(e: Event) {
       if (e.target instanceof Element && e.target.closest('.ctx,.filter-box')) return
       H(false)
@@ -246,12 +250,12 @@ export function Board({
       window.removeEventListener('pointerdown', dismiss)
       window.removeEventListener('keydown', key)
     }
-  }, [menu, filter])
+  }, [filter])
   const show = (t: Task, x: number, y: number) => {
     A({
       task: t,
-      x: Math.max(12, Math.min(x, innerWidth - 254)),
-      y: Math.max(12, Math.min(y, innerHeight - 412)),
+      x,
+      y,
     })
   }
   return (
@@ -442,6 +446,7 @@ export function Board({
             return (
               <section
                 key={c.id}
+                data-lane={c.id}
                 className={'lane ' + (hover === c.id ? 'append' : '')}
                 style={{ '--lane': c.color } as CSSProperties}
                 onDragOver={(e) => {
@@ -502,6 +507,7 @@ export function Board({
                             }}
                             onContextMenu={(e) => {
                               e.preventDefault()
+                              e.stopPropagation()
                               show(t, e.clientX, e.clientY)
                             }}
                             onClick={() => open(t)}
@@ -515,6 +521,17 @@ export function Board({
                           >
                             <div className="task-top">
                               <code>{key}</code>
+                              {t.handoffPending && (
+                                <span
+                                  className="pending-transfer"
+                                  title={
+                                    'Aguardando aceite de ' + t.assignee + ' · Enviada por ' + t.handoffFrom
+                                  }
+                                >
+                                  <ArrowRightLeft size={13} />
+                                  {!isList && 'Aceite'}
+                                </span>
+                              )}
                               {bookmarks.includes(t.id) && <Bookmark size={12} className="attention" />}
                               {t.locked && <LockKeyhole size={12} />}
                               {!isList && t.intervention && (
@@ -644,8 +661,10 @@ export function Board({
         </div>
       )}
       {menu && (
-        <div className="ctx menu" style={{ left: menu.x, top: menu.y }}>
-          <b>{titleKey(p, menu.task)}</b>
+        <ContextMenu anchor={menu} close={() => A(undefined)}>
+          <b>
+            {titleKey(p, menu.task)} · {menu.task.title}
+          </b>
           <button
             className="option"
             onClick={() => {
@@ -694,13 +713,14 @@ export function Board({
             <Copy />
             Copiar resumo em Markdown
           </button>
+          <hr />
           <TaskActions
             t={menu.task}
             {...{ run, p, actor }}
             close={() => A(undefined)}
             remove={() => R(menu.task)}
           />
-        </div>
+        </ContextMenu>
       )}
       {remove && <Confirm target={remove} run={run} actor={actor} close={() => R(undefined)} />}
     </>

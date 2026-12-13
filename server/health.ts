@@ -11,7 +11,7 @@ export type Health = {
 }
 
 // A única origem de horário para a validade do sinal é o próprio PostgreSQL.
-export async function health(db?: DB, mcpUrl?: string): Promise<Health> {
+export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<Health> {
   const result: Health = {
     checkedAt: new Date().toISOString(),
     uptimeSeconds: Math.floor(process.uptime()),

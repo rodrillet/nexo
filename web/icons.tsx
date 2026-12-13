@@ -8,6 +8,11 @@ const tick = 'M7.8 12.2l3 3 5.7-6.3'
 const cal = 'M5.5 5.5h13q2.5 0 2.5 2.5v10q0 3-3 3H6q-3 0-3-3V8q0-2.5 2.5-2.5ZM8 3v5m8-5v5M3 10.4h18'
 const head = 'M10 3.1a3.9 3.9 0 1 1-.01 0Z'
 const paths = {
+  HardDrive:
+    'M3 13 5.5 5q.4-1.4 2-1.4h9q1.6 0 2 1.4L21 13M5.5 12h13Q21 12 21 15v3q0 2-2.5 2h-13Q3 20 3 18v-3q0-3 2.5-3ZM7.5 16h.3m3 0h.3',
+  Archive: 'M3 4h18v5H3ZM5 9v9q0 2 2 2h10q2 0 2-2V9M10 13h4',
+  Undo: 'M9 4 3 10l6 6M4 10h11a6 6 0 0 1 6 6v3',
+  Shield: 'M12 2 3.8 5v6q0 6 8.2 11 8.2-5 8.2-11V5Z' + tick,
   Bookmark: 'M5 5q0-2 2-2h10q2 0 2 2v16l-7-4-7 4Z',
   CircleSlash: ring + 'M6 18 18 6',
   CircleX: ring + 'M8 8l8 8m0-8-8 8',
@@ -224,3 +229,8 @@ export const Milestone = icon('Milestone')
 export const X = icon('X')
 
 export const Bookmark = icon('Bookmark')
+
+export const Archive = icon('Archive')
+export const HardDrive = icon('HardDrive')
+export const Undo = icon('Undo')
+export const Shield = icon('Shield')

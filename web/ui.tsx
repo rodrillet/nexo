@@ -242,6 +242,7 @@ export function Overlay({
       className={kind}
       ref={ref}
       onCancel={(e) => {
+        e.stopPropagation()
         e.preventDefault()
         if (!locked) close()
       }}
