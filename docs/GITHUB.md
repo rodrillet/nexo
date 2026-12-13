@@ -37,6 +37,10 @@ O app busca eventos periodicamente quando a sincronização está ativa. Os deta
 
 ## Cobertura da API REST
 
+O [inventário das 1.295 operações REST do GitHub.com](github-rest.csv) compara as versões de contrato `2022-11-28` e `2026-03-10`. A coluna **Uso no Nexo 0.3** indica a função associada em cada uma das 22 operações utilizadas, com 19 leituras e três escritas. As demais estão marcadas como fora da integração. O arquivo inclui o método, o caminho e o link para a referência. Uma operação pode alimentar várias telas. O inventário não inclui GraphQL, eventos de webhooks ou APIs específicas do GitHub Enterprise Server.
+
+A origem é a [especificação OpenAPI publicada pelo GitHub](https://github.com/github/rest-api-description/tree/0c949b6ae5e662b4f8bbb697f0a73bb543e400fc/descriptions/api.github.com), na revisão de 11 de dezembro de 2026, com [licença MIT do GitHub](github-rest-LICENSE.md). Para reproduzir o CSV, execute `node docs/mapear-github.mjs` com Node 24. O [gerador](mapear-github.mjs) baixa apenas as descrições públicas e as compara com a lista revisada do cliente. A presença de uma rota em duas versões não garante compatibilidade dos campos. O aplicativo valida as respostas com esquemas locais.
+
 O cliente usa `https://api.github.com` e a versão estável `2022-11-28`. A documentação oficial informa suporte a esta versão até 10 de março de 2028 e lista `2026-03-10` como sucessora. A atualização exige conferir o contrato de respostas dos endpoints usados. Todas as rotas abaixo são relativas a `/repos/{owner}/{repo}`, exceto as consultas de usuário.
 
 | Fonte oficial | Endpoints utilizados | Cobertura e limites |

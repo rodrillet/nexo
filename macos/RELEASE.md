@@ -88,7 +88,7 @@ Cada nova execução bem-sucedida substitui o ZIP e o SHA-256 da mesma versão e
 
 ## GitHub Actions e Releases
 
-O [workflow de distribuição](../.github/workflows/release.yml) é acionado por tags `v*`, como `v0.3.0`. Ele verifica a versão, prepara macOS em Apple Silicon com Node.js 24, compila e executa `npm test` e `npm run test:ui`. A etapa final monta o pacote com assinatura local, verifica o SHA-256 e guarda os dois arquivos nos artefatos do Actions.
+O [workflow de distribuição](../.github/workflows/release.yml) é acionado manualmente, por alterações de código na branch principal e por tags `v*`, como `v0.3.0`. Ele verifica a versão, prepara macOS em Apple Silicon com Node.js 24, compila e executa `npm test`, `npm run test:management` e `node tests/github-ui.mjs`. A etapa final monta o pacote com assinatura local, verifica o SHA-256 e guarda os dois arquivos nos artefatos do Actions.
 
 O workflow tem permissão de leitura no repositório. A assinatura Developer ID, a notarização e a criação da página em GitHub Releases são etapas separadas. Ao publicar, anexe o arquivo `.zip` e seu `.zip.sha256` da mesma execução e informe a arquitetura, a versão mínima do macOS, o tipo de assinatura e o estado da notarização. Registre alterações de banco e oriente o usuário a [fazer backup](../README.md#dados-e-backup) antes de atualizar.
 

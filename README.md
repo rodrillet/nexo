@@ -176,7 +176,7 @@ Vincule um repositório de `github.com` ao projeto. Para repositórios privados 
 - **Importar.** A importação cria ou atualiza tarefas a partir de issues abertas e fechadas, além de trazer comentários. Pull requests aparecem como eventos. Exclusões remotas preservam os registros locais.
 - **Publicar.** Após autorização explícita, envie título, descrição e estado da tarefa para a issue principal. A publicação de um comentário é uma ação separada. Análises e próximos passos ficam no Nexo. Se a rede cair durante o envio, confira o estado remoto antes de repetir.
 
-A busca automática de eventos ocorre a cada cinco minutos enquanto o app está em execução e pode ser desligada em **Configurações → Preferências**. A busca cobre até 30 dias e lê até 300 registros por rota. Consulte o [mapa da API do GitHub](docs/GITHUB.md) para conhecer os limites, permissões e tratamento de conflitos.
+A busca automática de eventos ocorre a cada cinco minutos enquanto o app está em execução e pode ser desligada em **Configurações → Preferências**. A busca cobre até 30 dias e lê até 300 registros por rota. Veja o [inventário das 1.295 operações REST](docs/github-rest.csv) e o [guia das 22 operações integradas](docs/GITHUB.md) para conferir permissões, limites e tratamento de conflitos.
 
 ## Compartilhar um projeto
 
