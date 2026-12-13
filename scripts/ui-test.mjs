@@ -1,0 +1,213 @@
+import { manageTest } from './management-test.mjs'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import pg from 'pg'
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { strict as assert } from 'node:assert'
+import { mkdirSync } from 'node:fs'
+if (!process.env.NEXO_HOME?.startsWith('/tmp/nexo-tests.'))
+  throw Error('Use npm run test:ui em ambiente descartável.')
+mkdirSync('build/check', { recursive: true })
+const server = spawn(process.execPath, ['dist/server.cjs'], {
+  env: { ...process.env, NEXO_DISABLE_GITHUB: '1', NEXO_MCP_PORT: '0' },
+  stdio: ['pipe', 'pipe', 'inherit'],
+})
+let browser
+try {
+  const [line] = await once(server.stdout, 'data')
+  const url = line.toString().trim().slice(9)
+  assert(url.startsWith('http://127.0.0.1:'), line.toString())
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR' })
+  page.setDefaultTimeout(16000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error') console.log(m.text().slice(0, 140))
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true }).first()
+  const shot = async (name, pageOverride) => {
+    const target = pageOverride || page
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(350)
+    await target.screenshot({ path: 'build/check/' + name + '.png' })
+  }
+  await page.goto(url)
+  await page.locator('[data-card]').first().waitFor()
+  await shot('board')
+  await page.setViewportSize({ width: 1024, height: 670 })
+  await shot('small')
+  await page.setViewportSize({ width: 780, height: 560 })
+  await shot('mini')
+  await page.setViewportSize({ width: 2560, height: 1200 })
+  await shot('wide')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByText('Implementar webhooks de pagamento', { exact: true }).click()
+  await shot('task')
+  await page.keyboard.press('Escape')
+  console.log('Interface carregada', errors)
+  if (process.argv.includes('--full')) {
+    await button('Lista').click()
+    await shot('list')
+    await page.setViewportSize({ width: 1024, height: 670 })
+    await shot('list-small')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await button('Atividade').click()
+    await shot('activity')
+    await button('Métricas').click()
+    await shot('metrics')
+    await button('Agentes MCP').click()
+    await shot('mcp')
+    await page.keyboard.press('Escape')
+    if (process.argv.includes('--manage')) {
+      await page.locator('nav button').first().click()
+      await manageTest(page, shot, url, browser)
+    }
+    await button('Configurações').click()
+    await button('Conexão').click()
+    await shot('connection')
+    await button('Perfil').click()
+    await button('Clara').click()
+    await button('Salvar').click()
+    await page.locator('nav button').first().click()
+    await shot('light')
+    await button('Novo projeto').click()
+    await page.getByLabel('Nome do projeto').fill('Teste de interface')
+    await page.locator('dialog button.primary').click()
+    await page.getByText('0 de 0 concluídas').waitFor()
+    await shot('empty')
+    await page.locator('.new').click()
+    await page.getByLabel('Título').fill('Testar uma alteração')
+    await shot('flow')
+    await button('Continuar').click()
+    await shot('flow2')
+    await page.getByRole('button', { name: 'Responsável', exact: true }).last().click()
+    await page.getByText('Criar um agente', { exact: true }).click()
+    await page.getByLabel('Nome do agente').fill('Marie')
+    await shot('agent')
+    await button('Grokbot').click()
+    await page.locator('dialog').last().getByRole('button', { name: 'Criar agente', exact: true }).click()
+    await page.getByRole('dialog').getByText('Marie', { exact: true }).waitFor()
+    await button('Prazo').click()
+    await shot('calendar')
+    await button('Hoje').click()
+    await button('Continuar').click()
+    await page.getByLabel('Nova etapa').fill('Conferir atribuição')
+    await page.getByLabel('Nova etapa').press('Enter')
+    await page.getByLabel('Próximo passo').fill('Conferir o comentário')
+    await shot('flow3')
+    await page.getByLabel('Nova etapa').fill('Verificar o resultado')
+    await page.getByRole('dialog').getByRole('button', { name: 'Criar tarefa', exact: true }).click()
+    await page.locator('.task').first().click()
+    await page.getByText('Verificar o resultado', { exact: true }).waitFor()
+    await page.getByRole('checkbox').first().click()
+    await page.getByRole('checkbox', { checked: true }).first().waitFor()
+    await button('Etapa').click()
+    await shot('dropdown')
+    await page.getByRole('option', { name: 'Em andamento' }).click()
+    await page.getByPlaceholder('Escrever um comentário…').fill('Um comentário')
+    await button('Adicionar').click()
+    await page.getByText('Um comentário', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.lane').nth(1).locator('.task').waitFor()
+    await page.locator('.task').dragTo(page.locator('.lane').nth(3))
+    await page.getByText('1 de 1 concluídas').waitFor()
+    await page.reload()
+    await page.getByText('1 de 1 concluídas').waitFor()
+    assert.equal(await page.locator('.app').getAttribute('data-theme'), 'light')
+    const client = new Client({ name: 'nexo-ui-check', version: '1.0.0' })
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['dist/mcp.cjs'],
+      env: { NEXO_DATABASE_URL: process.env.NEXO_DATABASE_URL, NEXO_SSH_HOST: '' },
+    })
+    try {
+      await client.connect(transport)
+      const invoke = async (name, args) => {
+        const r = await client.callTool({ name, arguments: args })
+        assert(!r.isError)
+        return JSON.parse(r.content[0].text)
+      }
+      const projects = await invoke('list_projects', {})
+      const projectId = projects.find((p) => p.key === 'TES').id
+      const created = await invoke('create_task', {
+        projectId,
+        title: 'Atualização pelo MCP',
+        actor: 'Agente',
+      })
+      const card = page.getByText(created.title, { exact: true })
+      await card.waitFor()
+      await card.click()
+      await invoke('claim_next', { projectId, agent: 'Agente', clientSessionId: 'test-session-1' })
+      await page.locator('.task-origin').getByText('Sessão ativa').waitFor()
+      await page.locator('.detail .tabs button').filter({ hasText: 'Sessões' }).click()
+      await page.getByText('test-session-1', { exact: true }).first().waitFor()
+      await shot('session')
+      await page.keyboard.press('Escape')
+      await button('Sessões ativas').click()
+      await page.locator('.session-task').first().click()
+      await page.getByText('test-session-1', { exact: true }).first().waitFor()
+      const info = await invoke('get_context', { projectId, agent: 'Agente' })
+      assert.equal(info.current.id, created.id)
+      await invoke('update_task', {
+        taskId: created.id,
+        version: info.current.version,
+        status: 'done',
+        actor: 'Agente',
+        handoff: 'Teste completo',
+      })
+      await page.getByText('Teste completo', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByText('2 de 2 concluídas').waitFor()
+      console.log('MCP compilado, cartão e detalhe em tempo real OK')
+    } finally {
+      await client.close()
+    }
+    console.log('Projeto, tarefa, edição, comentário, drag-and-drop e persistência OK')
+    if (process.argv.includes('--manage')) {
+      await button('Opções do projeto').click()
+      await button('Ocultar projeto').click()
+      await button('Ocultos e lixeira').click()
+      await button('Mostrar e abrir').click()
+      await page.getByText('2 de 2 concluídas').waitFor()
+      await button('Opções do projeto').click()
+      await button('Excluir projeto').click()
+      await button('Mover para a lixeira').click()
+      await button('Ocultos e lixeira').click()
+      await button('Restaurar').click()
+      await page.getByText('2 de 2 concluídas').waitFor()
+      console.log('Ocultar, reabrir e restaurar projeto OK')
+    }
+    await page.keyboard.press('Meta+,')
+    await page.locator('input[type=file]').setInputFiles('build/check/board.png')
+    await page.locator('.profile img').waitFor()
+    await page.getByLabel('Nome no histórico').fill('Teste local')
+    await button('Salvar').click()
+    await page.locator('.user img').waitFor()
+    await page.reload()
+    await page.locator('.user img[alt="Teste local"]').waitFor()
+    // Disconnect only this test's PostgreSQL listener. The UI must alert and recover by itself.
+    const uri = new URL(process.env.NEXO_TEST_DATABASE_URL)
+    assert.equal(uri.searchParams.get('host') + '/home', process.env.NEXO_HOME)
+    const pgClient = new pg.Client({ connectionString: uri.href })
+    await pgClient.connect()
+    try {
+      await page.locator('.live:not(.disconnected)').waitFor()
+      const lost = await pgClient.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='nexo' AND datname=current_database() AND query='LISTEN nexo_change'",
+      )
+      assert.equal(lost.rowCount, 1)
+      await page.getByRole('alert').getByText('Ver conexão').waitFor()
+      await page.locator('.live:not(.disconnected)').waitFor()
+      console.log('Foto, perfil, aviso offline e reconexão OK')
+    } finally {
+      await pgClient.end()
+    }
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser?.close()
+  server.kill('SIGTERM')
+}

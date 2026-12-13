@@ -1,0 +1,1458 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import { z } from 'zod'
+import { schema } from './schema.js'
+import {
+  boardFields,
+  taskOptions,
+  fail,
+  checkVersion,
+  checkDependencies,
+  disallowReferences,
+  destination,
+  eligible,
+  columnOrder,
+  requireEditable,
+  timerTotal,
+  endWork,
+  remapColumns,
+} from './management.js'
+import {
+  stages,
+  defaultColumns,
+  type Trash,
+  providers,
+  type Agent,
+  type Session,
+  type Provider,
+  type Activity,
+  type AddNote,
+  type CreateProject,
+  type CreateTask,
+  type Note,
+  type Project,
+  type Snapshot,
+  type Stage,
+  type Storage,
+  type Task,
+  type UpdateProject,
+  type UpdateTask,
+} from './types.js'
+
+const uuid = z.uuid().toLowerCase()
+const positive = z.number().int().positive().safe()
+const person = z.string().trim().min(1).max(120)
+const actor = person.default('Você')
+const prose = z.string().max(131072)
+const body = prose.refine((value) => value.trim().length > 0, 'Escreva uma mensagem.')
+const projectFields = z.object({
+  ...boardFields,
+  name: z.string().trim().min(1).max(120),
+  description: prose,
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  repo: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+\/[a-z0-9._-]+$/i)
+    .refine((s) => !['.', '..'].includes(s.split('/')[1]))
+    .nullable(),
+  actor,
+})
+const newProject = projectFields.extend({
+  columns: boardFields.columns.default(defaultColumns),
+  allowedAgents: boardFields.allowedAgents.default([]),
+  allowedProviders: boardFields.allowedProviders.default([]),
+  labelColors: boardFields.labelColors.default({}),
+  key: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{2,8}$/),
+  description: prose.default(''),
+  color: projectFields.shape.color.default('#6366f1'),
+  repo: projectFields.shape.repo.default(null),
+})
+const projectPatch = projectFields
+  .partial()
+  .extend({ projectId: uuid, actor, version: positive.optional(), locked: z.boolean().optional() })
+const taskFields = z.object({
+  ...taskOptions,
+  color: projectFields.shape.color.nullable(),
+  steps: z.array(z.object({ title: z.string().trim().min(1).max(512), done: z.boolean() }).strict()).max(200),
+  title: z.string().trim().min(1).max(512),
+  description: prose,
+  status: z.enum(stages),
+  priority: z.enum(['urgent', 'high', 'medium', 'low']),
+  labels: z
+    .array(z.string().trim().min(1).max(64))
+    .max(50)
+    .transform((v) => [...new Set(v)]),
+  assignee: z
+    .string()
+    .trim()
+    .max(120)
+    .nullable()
+    .transform((v) => v || null),
+  dueDate: z.iso.date().nullable(),
+  handoff: prose,
+  githubHash: z.string().max(128).nullable(),
+  githubIssue: positive.max(2147483647).nullable(),
+  actor,
+})
+const newTask = taskFields.extend({
+  columnId: taskOptions.columnId.default(null),
+  dependsOn: taskOptions.dependsOn.default([]),
+  intervention: taskOptions.intervention.default(null),
+  color: taskFields.shape.color.default(null),
+  steps: taskFields.shape.steps.default([]),
+  projectId: uuid,
+  description: prose.default(''),
+  status: taskFields.shape.status.default('todo'),
+  priority: taskFields.shape.priority.default('medium'),
+  labels: taskFields.shape.labels.default([]),
+  assignee: taskFields.shape.assignee.default(null),
+  dueDate: taskFields.shape.dueDate.default(null),
+  handoff: prose.default(''),
+  githubHash: taskFields.shape.githubHash.default(null),
+  githubIssue: taskFields.shape.githubIssue.default(null),
+})
+const taskPatch = taskFields.partial().extend({
+  taskId: uuid,
+  version: positive,
+  beforeId: uuid.nullable().optional(),
+  locked: z.boolean().optional(),
+  actor,
+})
+const newNote = z.object({
+  taskId: uuid,
+  author: person,
+  body,
+  kind: z.enum(['analysis', 'comment']).default('comment'),
+  githubCommentId: positive.nullable().default(null),
+})
+const busy = 'Já há uma sincronização em andamento. Tente novamente em instantes.'
+const githubKey = "hashtextextended('nexo:github:' || $1::uuid::text, 0)"
+const taskJson = "to_jsonb(t)-'laneKey'"
+type TrashAction = 'trash' | 'restore' | 'purge'
+type Change = { version: number; actor?: string; confirm?: boolean }
+const change = { version: positive, actor, confirm: z.boolean().optional() }
+const taskChange = z.object({ taskId: uuid, ...change })
+const projectChange = z.object({ projectId: uuid, ...change })
+const sessionActive = `s."endedAt" IS NULL AND s."lastSeenAt" > statement_timestamp() - interval '75 seconds'`
+const sessionJson = `to_jsonb(s) || jsonb_build_object('active',${sessionActive})`
+type ClientIdentity = {
+  processId: string
+  client: string
+  externalId: string | null
+  operation?: string
+  actor?: string
+  authenticated?: boolean
+}
+const mcp = new AsyncLocalStorage<ClientIdentity>()
+function mcpActor(actor: string) {
+  const identity = mcp.getStore()
+  if (!identity || identity.authenticated || actor !== 'Você') return actor
+  const provider = providerFor(identity.client)
+  return provider === 'Outro' ? identity.client : provider
+}
+function providerFor(name: string): Provider {
+  return providers.find((p) => name.toLowerCase().includes(p.toLowerCase())) ?? 'Outro'
+}
+async function rememberAgent(
+  c: PoolClient,
+  projectId: string,
+  name: string,
+  provider: Provider,
+  explicit = false,
+) {
+  // Invited agents already have a provider selected by the owner. Client
+  // metadata must never change that registration, even on an open board.
+  if (mcp.getStore()?.authenticated) return
+  await c.query(
+    `INSERT INTO nexo_agents ("projectId",name,provider) VALUES ($1,$2,$3)
+    ON CONFLICT ("projectId",name) DO UPDATE SET provider=excluded.provider
+    WHERE nexo_agents.provider='Outro' AND excluded.provider<>'Outro'
+      AND ($4 OR NOT EXISTS (SELECT 1 FROM nexo_projects p WHERE p.id=$1
+        AND (cardinality(p."allowedAgents")>0 OR cardinality(p."allowedProviders")>0)))`,
+    [projectId, name, provider, explicit],
+  )
+}
+
+function restricted(p: Project) {
+  return !!(p.allowedAgents.length || p.allowedProviders.length)
+}
+async function authorize(c: PoolClient, p: Project, name: string | undefined, client?: string) {
+  if (!restricted(p)) return
+  if (p.allowedAgents.length && (!name || !p.allowedAgents.includes(name)))
+    fail(403, 'Agente não autorizado no projeto.')
+  const provider = client ? providerFor(client) : undefined
+  if (provider && p.allowedProviders.length && !p.allowedProviders.includes(provider))
+    fail(403, 'Provedor não autorizado no projeto.')
+  if (!name) return
+  const { rows } = await c.query<{ provider: string }>(
+    `SELECT provider FROM nexo_agents WHERE "projectId"=$1 AND name=$2`,
+    [p.id, name],
+  )
+  const saved = rows[0]?.provider
+  if (!saved && (!client || p.allowedAgents.length)) fail(403, 'Cadastre o agente no projeto primeiro.')
+  if (
+    saved &&
+    ((provider && provider !== saved) || (p.allowedProviders.length && !p.allowedProviders.includes(saved)))
+  ) {
+    fail(403, 'O provedor do agente não é permitido neste projeto.')
+  }
+}
+async function checkBoard(
+  c: PoolClient,
+  p: Project,
+  ref: object,
+  options: { trash?: boolean; unlock?: boolean } = {},
+) {
+  if (!!p.deletedAt !== !!options.trash) fail(409, 'O projeto não está disponível nesta área.')
+  if (p.locked && !options.unlock) fail(409, 'O projeto está bloqueado.')
+  const identity = mcp.getStore()
+  if (!identity || !restricted(p)) return
+  const args = ref as { actor?: string; agent?: string; author?: string; taskId?: string }
+  let name = identity.actor ?? args.agent ?? args.author ?? args.actor
+  if (!identity.authenticated && (!name || name === 'Você') && args.taskId) {
+    name = (
+      await c.query(
+        `SELECT agent FROM nexo_sessions s WHERE "taskId"=$1 AND "processId"=$2 AND ${sessionActive}`,
+        [args.taskId, identity.processId],
+      )
+    ).rows[0]?.agent
+  }
+  await authorize(
+    c,
+    p,
+    !identity.authenticated && name === 'Você' ? undefined : name,
+    identity.authenticated ? undefined : identity.client,
+  )
+}
+
+// Called with the project locked. The HTTP gate supplies the authenticated
+// actor, but only this transaction knows the current owner and intervention.
+function checkInvitedAgent(
+  actor: string,
+  current?: Task,
+  changes?: Partial<Pick<Task, 'assignee' | 'intervention'>>,
+) {
+  const identity = mcp.getStore()
+  if (!identity?.authenticated) return
+  if (actor !== identity.actor) fail(403, 'O agente não corresponde ao convite.')
+  if (current?.assignee && current.assignee !== actor) fail(403, 'A tarefa pertence a outro agente.')
+  if (changes?.assignee && changes.assignee !== actor)
+    fail(403, 'O convite não permite atribuir tarefas a outro agente.')
+  if (current?.intervention && changes?.intervention === null)
+    fail(403, 'O convite não permite resolver uma intervenção.')
+}
+
+async function lockIntegrations(c: PoolClient, id: string) {
+  if (!(await one<{ ok: boolean }>(c, `SELECT pg_try_advisory_xact_lock(${githubKey}) AS ok`, [id])).ok)
+    fail(409, busy)
+}
+async function requireLease(c: PoolClient, id: string) {
+  const identity = mcp.getStore()
+  if (!identity) return
+  const foreign = await c.query(
+    `SELECT 1 FROM nexo_sessions s WHERE "taskId"=$1 AND "processId"<>$2 AND ${sessionActive}`,
+    [id, identity.processId],
+  )
+  if (foreign.rowCount) fail(409, 'Outra sessão está executando a tarefa.')
+}
+
+function parse<S extends z.ZodTypeAny>(schema: S, input: unknown): z.output<S> {
+  const parsed = schema.safeParse(input)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    fail(400, 'Valor inválido em ' + (issue.path.join('.') || 'dados') + '.')
+  }
+  return parsed.data
+}
+
+async function one<T extends QueryResultRow>(c: PoolClient, sql: string, args: unknown[] = []): Promise<T> {
+  const { rows } = await c.query<T>(sql, args)
+  return rows[0] ?? fail(404, 'Registro não encontrado.')
+}
+
+// The project row is the sole write lock for this board. Take it before
+// reading versions or positions, including on the MCP claim path.
+async function lockProject(
+  c: PoolClient,
+  ref: { projectId: string } | { taskId: string } | { noteId: string },
+  options: { trash?: boolean; unlock?: boolean } = {},
+): Promise<Project> {
+  const lookup =
+    'projectId' in ref
+      ? '$1'
+      : 'taskId' in ref
+        ? '(SELECT "projectId" FROM nexo_tasks WHERE id=$1)'
+        : '(SELECT "projectId" FROM nexo_tasks JOIN nexo_notes ON nexo_tasks.id="taskId" WHERE nexo_notes.id=$1)'
+  const id = 'projectId' in ref ? ref.projectId : 'taskId' in ref ? ref.taskId : ref.noteId
+  const p = (
+    await one<{ p: Project }>(
+      c,
+      `SELECT to_jsonb(p) AS p FROM nexo_projects p WHERE id=${lookup} FOR UPDATE`,
+      [id],
+    )
+  ).p
+  await checkBoard(c, p, ref, options)
+  return p
+}
+
+async function record(
+  c: PoolClient,
+  projectId: string,
+  actor: string,
+  action: string,
+  taskId: string | null = null,
+  previous: string | null = null,
+  sessionId: string | null = null,
+) {
+  await c.query(
+    `WITH event AS (
+    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId") VALUES ($1,$2,$3,$4,$6) RETURNING id
+  ), archive AS (
+    INSERT INTO nexo_handoffs ("activityId",body) SELECT id,$5 FROM event WHERE NULLIF($5::text,'') IS NOT NULL
+  ) SELECT pg_notify('nexo_change',$1::uuid::text)`,
+    [projectId, taskId, actor, action, previous, sessionId],
+  )
+}
+
+function checkGithub(project: Project, task: Pick<Task, 'githubIssue' | 'githubHash'>) {
+  if (task.githubIssue && !project.repo) fail(400, 'Conecte um repositório antes de vincular uma issue.')
+  if (task.githubHash && !task.githubIssue) fail(400, 'O hash exige uma issue vinculada.')
+}
+
+type QueueItem = Pick<
+  Task,
+  | 'id'
+  | 'number'
+  | 'title'
+  | 'status'
+  | 'assignee'
+  | 'priority'
+  | 'version'
+  | 'position'
+  | 'columnId'
+  | 'locked'
+  | 'intervention'
+  | 'dependsOn'
+>
+type Context = {
+  project: Project
+  current: Task | null
+  next: Task | null
+  notes: Note[]
+  queue: QueueItem[]
+  activity: Activity[]
+  agents: Agent[]
+  sessions: Session[]
+}
+type Metrics = {
+  total: number
+  totalSteps: number
+  doneSteps: number
+  activeSessions: number
+  agents: number
+  byStatus: Record<Stage, number>
+  byPriority: Record<Task['priority'], number>
+  completionRate: number
+  overdue: number
+  completedLast7Days: number
+  averageCycleHours: number | null
+  daily: { date: string; completed: number }[]
+  byAssignee: { assignee: string | null; total: number; done: number }[]
+}
+
+export class Store implements Storage {
+  constructor(readonly pool: Pool) {}
+
+  private async transaction<T>(work: (c: PoolClient) => Promise<T>): Promise<T> {
+    const c = await this.pool.connect()
+    let discard = false
+    try {
+      await c.query('BEGIN')
+      const result = await work(c)
+      await c.query('COMMIT')
+      return result
+    } catch (e) {
+      try {
+        await c.query('ROLLBACK')
+      } catch {
+        discard = true
+      }
+      if (e && typeof e === 'object' && 'code' in e) {
+        if (e.code === '23505') {
+          if ('constraint' in e && e.constraint === 'nexo_projects_key_key')
+            fail(409, 'Já existe um projeto com essa sigla.')
+          fail(409, 'Esta issue ou comentário já está vinculado.')
+        }
+        if (['23514', '22008', '22007', '22021'].includes(String(e.code))) fail(400, 'Dados inválidos.')
+      }
+      throw e
+    } finally {
+      c.release(discard)
+    }
+  }
+
+  async migrate() {
+    await this.transaction(async (c) => {
+      await c.query(schema)
+    })
+  }
+
+  // Scope the caller to one request, including concurrent Streamable HTTP
+  // clients sharing the same Store and pool. Never accept a local process ID
+  // from a tool argument.
+  currentActor(): string {
+    return mcp.getStore()?.client ?? 'Você'
+  }
+
+  asClient<T>(identity: ClientIdentity, run: () => Promise<T>): Promise<T> {
+    const value = parse(
+      z.object({
+        processId: uuid,
+        client: person,
+        operation: z.string().optional(),
+        actor: person.optional(),
+        authenticated: z.boolean().optional(),
+        externalId: z.string().trim().min(1).max(256).nullable(),
+      }),
+      identity,
+    )
+    return mcp.run(value, run)
+  }
+
+  async createAgent(input: { projectId: string; name: string; provider: string }): Promise<Agent> {
+    const { projectId, name, provider } = parse(
+      z.object({ projectId: uuid, name: person, provider: z.enum(providers) }),
+      input,
+    )
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, { projectId })
+      if (mcp.getStore() && restricted(p)) fail(403, 'O cadastro de agentes requer o proprietário.')
+      const { rows } = await c.query<Agent>(`SELECT * FROM nexo_agents WHERE "projectId"=$1 AND name=$2`, [
+        projectId,
+        name,
+      ])
+      if (rows[0]?.provider === provider) return rows[0]
+      if (rows[0] && rows[0].provider !== 'Outro')
+        fail(409, 'O nome já está vinculado a outro provedor neste projeto.')
+      await rememberAgent(c, projectId, name, provider, true)
+      const a = await one<Agent>(c, `SELECT * FROM nexo_agents WHERE "projectId"=$1 AND name=$2`, [
+        projectId,
+        name,
+      ])
+      await record(
+        c,
+        projectId,
+        mcp.getStore()?.client ?? 'Você',
+        'cadastrou o agente ' + name + ' (' + provider + ')',
+      )
+      return a
+    })
+  }
+
+  async listAgents(input: { projectId: string }): Promise<Agent[]> {
+    const { projectId } = parse(z.object({ projectId: uuid }), input)
+    return (
+      await this.pool.query<Agent>(
+        'SELECT * FROM nexo_agents WHERE "projectId"=$1 AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL) ORDER BY name',
+        [projectId],
+      )
+    ).rows
+  }
+
+  async listSessions(input: { projectId: string; taskId?: string }): Promise<Session[]> {
+    const { projectId, taskId } = parse(z.object({ projectId: uuid, taskId: uuid.optional() }), input)
+    const { rows } = await this.pool.query<{ session: Session }>(
+      `SELECT ${sessionJson} AS session FROM nexo_sessions s
+      JOIN nexo_tasks t ON s."taskId"=t.id WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL) AND ($2::uuid IS NULL OR t.id=$2)
+      ORDER BY s."lastSeenAt" DESC`,
+      [projectId, taskId],
+    )
+    return rows.map((r) => r.session)
+  }
+
+  async heartbeat(processId: string) {
+    // An expired or superseded connection can never silently regain ownership.
+    await this.pool.query(
+      `UPDATE nexo_sessions s SET "lastSeenAt"=clock_timestamp()
+      WHERE "processId"=$1 AND ${sessionActive}`,
+      [processId],
+    )
+  }
+
+  async endSessions(processId: string, taskId?: string) {
+    const { rowCount } = await this.pool.query(
+      `WITH closed AS (
+      UPDATE nexo_sessions s SET
+        "endedAt"=LEAST(statement_timestamp(),s."lastSeenAt"+interval '75 seconds'),
+        "lastSeenAt"=CASE WHEN ${sessionActive} THEN statement_timestamp() ELSE s."lastSeenAt" END
+      WHERE "processId"=$1 AND ($2::uuid IS NULL OR "taskId"=$2) AND "endedAt" IS NULL
+      RETURNING "taskId"
+    ) SELECT pg_notify('nexo_change',t."projectId"::text) FROM closed JOIN nexo_tasks t ON t.id=closed."taskId"`,
+      [processId, taskId],
+    )
+    return rowCount ?? 0
+  }
+
+  async releaseSession(input: { taskId: string }) {
+    const { taskId } = parse(z.object({ taskId: uuid }), input)
+    const client = mcp.getStore() ?? fail(400, 'A liberação exige a própria conexão MCP.')
+    if (!(await this.endSessions(client.processId, taskId)))
+      fail(409, 'A tarefa não está em execução nesta conexão.')
+    return { released: true }
+  }
+
+  // Called only with the project's write lock. Task changes and session
+  // transitions either commit together or roll back together.
+  private async track(
+    c: PoolClient,
+    task: Task,
+    actor: string,
+    operation: 'create' | 'claim' | 'edit' | 'note',
+    old?: Task,
+    replaceSessionId?: string,
+  ) {
+    const caller = mcp.getStore()
+    const identity = caller?.operation?.startsWith('github_') ? undefined : caller
+    const { projectId, id: taskId } = task
+    if (
+      task.assignee &&
+      (operation === 'create' ||
+        operation === 'claim' ||
+        (operation === 'edit' && old?.assignee !== task.assignee))
+    ) {
+      await rememberAgent(c, projectId, task.assignee, providerFor(task.assignee))
+    }
+    if (!identity) {
+      if (replaceSessionId) fail(400, 'A transferência exige uma conexão MCP.')
+      if (
+        operation === 'edit' &&
+        old &&
+        (task.status !== 'doing' || old.assignee !== task.assignee || task.intervention)
+      ) {
+        await c.query(
+          `UPDATE nexo_sessions SET "endedAt"=LEAST(clock_timestamp(),"lastSeenAt"+interval '75 seconds')
+          WHERE "taskId"=$1 AND "endedAt" IS NULL`,
+          [taskId],
+        )
+      }
+      if (operation === 'claim' && task.lastAgent !== actor) {
+        task.lastAgent = actor
+        await c.query('UPDATE nexo_tasks SET "lastAgent"=$2 WHERE id=$1', [taskId, actor])
+      }
+      return { actor, sessionId: null }
+    }
+
+    const { processId, client, externalId } = identity
+    const { rows } = await c.query<{ session: Session }>(
+      `SELECT ${sessionJson} AS session FROM nexo_sessions s
+      WHERE "taskId"=$1 AND "endedAt" IS NULL FOR UPDATE`,
+      [taskId],
+    )
+    const current = rows[0]?.session
+    const own = current?.active && current.processId === processId
+    const provider = providerFor(client)
+    if (!identity.authenticated && actor === 'Você') {
+      actor = own ? current.agent : mcpActor(actor)
+    }
+    if (replaceSessionId && (!current?.active || current.id !== replaceSessionId)) {
+      fail(409, 'A sessão mudou. Consulte list_sessions antes de transferir.')
+    }
+    if (current?.active && !own && !replaceSessionId && operation !== 'note') {
+      fail(
+        409,
+        'Outra sessão está executando a tarefa. Use list_sessions antes de solicitar uma transferência.',
+      )
+    }
+    if (own && operation !== 'note' && actor !== current.agent && operation === 'edit') {
+      fail(409, 'O autor não corresponde ao agente desta sessão.')
+    }
+    const running = task.status === 'doing' && !task.intervention && task.assignee === actor
+    let sessionId: string
+    if (own && actor === current.agent) {
+      sessionId = current.id
+      await c.query(
+        `UPDATE nexo_sessions SET "lastSeenAt"=statement_timestamp(),
+        "externalId"=COALESCE("externalId",$2),
+        "endedAt"=CASE WHEN $3::boolean THEN NULL ELSE statement_timestamp() END WHERE id=$1`,
+        [sessionId, externalId, running || operation === 'note'],
+      )
+    } else {
+      if (current && operation !== 'note') {
+        await c.query(
+          `UPDATE nexo_sessions SET "endedAt"=LEAST(clock_timestamp(),"lastSeenAt"+interval '75 seconds')
+          WHERE id=$1`,
+          [current.id],
+        )
+      }
+      await rememberAgent(c, projectId, actor, provider)
+      sessionId = (
+        await one<{ id: string }>(
+          c,
+          `INSERT INTO nexo_sessions
+        ("processId","taskId",agent,client,"externalId","startedAt","lastSeenAt","endedAt")
+        VALUES ($1,$2,$3,$4,$5,statement_timestamp(),statement_timestamp(),
+          CASE WHEN $6::boolean THEN NULL ELSE statement_timestamp() END) RETURNING id`,
+          [processId, taskId, actor, client, externalId, running && operation !== 'note'],
+        )
+      ).id
+    }
+    const created = operation === 'create'
+    const started =
+      task.startedAt && !old?.startedAt && (created || operation === 'edit' || operation === 'claim')
+    if (created || started) {
+      if (created) {
+        task.createdSessionId = sessionId
+        task.createdBy = actor
+      }
+      if (started) task.startedSessionId = sessionId
+      await c.query(
+        `UPDATE nexo_tasks SET "createdSessionId"=$2,"startedSessionId"=$3,"createdBy"=$4 WHERE id=$1`,
+        [taskId, task.createdSessionId, task.startedSessionId, task.createdBy],
+      )
+    }
+    if (task.lastAgent !== actor) {
+      task.lastAgent = actor
+      await c.query('UPDATE nexo_tasks SET "lastAgent"=$2 WHERE id=$1', [taskId, actor])
+    }
+    return { actor, sessionId }
+  }
+
+  // A session advisory lock spans GitHub requests without keeping a database
+  // transaction open. Reserve at least one pool slot for reads and writes.
+  private githubSessions = 0
+  async withGithubLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+    parse(uuid, projectId)
+    if (this.githubSessions >= Math.min(2, this.pool.options.max - 1)) fail(409, busy)
+    this.githubSessions++
+    let c: PoolClient | undefined
+    let lockHeld = false
+    let lost = false
+    const disconnected = () => {
+      lost = true
+    }
+    try {
+      c = await this.pool.connect()
+      c.on('error', disconnected)
+      const { ok } = await one<{ ok: boolean }>(c, `SELECT pg_try_advisory_lock(${githubKey}) AS ok`, [
+        projectId,
+      ])
+      if (!ok) fail(409, busy)
+      lockHeld = true
+      const { p } = await one<{ p: Project }>(c, 'SELECT to_jsonb(p) AS p FROM nexo_projects p WHERE id=$1', [
+        projectId,
+      ])
+      await checkBoard(c, p, { projectId })
+      const result = await fn()
+      if (lost) fail(409, 'A conexão caiu durante a sincronização. Confira as alterações antes de repetir.')
+      return result
+    } finally {
+      if (c) {
+        if (lockHeld && !lost) {
+          try {
+            await c.query(`SELECT pg_advisory_unlock(${githubKey})`, [projectId])
+          } catch {
+            lost = true
+          }
+        }
+        c.off('error', disconnected)
+        c.release(lost)
+      }
+      this.githubSessions--
+    }
+  }
+
+  snapshot(): Promise<Snapshot> {
+    return this.readBoard(false)
+  }
+
+  board(projectId?: string): Promise<Snapshot> {
+    return this.readBoard(true, projectId)
+  }
+
+  private async readBoard(single: boolean, projectId?: string): Promise<Snapshot> {
+    // One statement gives every list the same MVCC snapshot, even over SSH.
+    const id = parse(uuid.optional(), projectId)
+    const { rows } = await this.pool.query<Snapshot>(
+      `
+      WITH boards AS (
+        SELECT id FROM nexo_projects WHERE "deletedAt" IS NULL AND ($1::uuid IS NULL OR id=$1)
+        ORDER BY "createdAt",id LIMIT $2
+      )
+      SELECT
+        COALESCE((SELECT json_agg(p ORDER BY p."createdAt",p.id) FROM nexo_projects p WHERE p."deletedAt" IS NULL),'[]') AS projects,
+        COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId" IN (SELECT id FROM boards)),'[]') AS agents,
+        COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
+          FROM nexo_sessions s JOIN nexo_tasks t ON t.id=s."taskId" WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS sessions,
+        COALESCE((SELECT json_agg(${taskJson} ORDER BY t."projectId",${columnOrder},t.position)
+          FROM nexo_tasks t WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS tasks,
+        COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
+          FROM nexo_notes n JOIN nexo_tasks t ON n."taskId"=t.id
+          WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS notes,
+        COALESCE((SELECT json_agg(a ORDER BY a."createdAt" DESC) FROM boards b
+          CROSS JOIN LATERAL (SELECT * FROM nexo_activity WHERE "projectId"=b.id ORDER BY "createdAt" DESC LIMIT 100) a),'[]') AS activity
+      WHERE $1::uuid IS NULL OR EXISTS(SELECT 1 FROM boards)
+    `,
+      [id, single ? 1 : null],
+    )
+    return rows[0] ?? fail(404, 'Projeto não encontrado.')
+  }
+
+  async listProjects(): Promise<Project[]> {
+    const { rows } = await this.pool.query<{ project: Project }>(
+      'SELECT to_jsonb(p) AS project FROM nexo_projects p WHERE "deletedAt" IS NULL ORDER BY "createdAt",id',
+    )
+    return rows.map((r) => r.project)
+  }
+
+  async listTasks(input: {
+    projectId: string
+    status?: Stage
+    assignee?: string
+    needsIntervention?: boolean
+  }): Promise<(QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent'>)[]> {
+    const { projectId, status, assignee, needsIntervention } = parse(
+      z.object({
+        projectId: uuid,
+        status: z.enum(stages).optional(),
+        assignee: person.optional(),
+        needsIntervention: z.boolean().optional(),
+      }),
+      input,
+    )
+    const { rows } = await this.pool.query<
+      QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent'>
+    >(
+      `
+      SELECT id,number,title,status,position,assignee,priority,version,to_char("dueDate",'YYYY-MM-DD') AS "dueDate"
+      ,"columnId",intervention,locked,"dependsOn","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
+      FROM nexo_tasks t WHERE "projectId"=$1 AND "deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)
+      AND ($2::text IS NULL OR status=$2) AND ($3::text IS NULL OR assignee=$3)
+      AND ($4::boolean IS NULL OR (intervention IS NOT NULL)=$4)
+      ORDER BY ${columnOrder},position`,
+      [projectId, status, assignee, needsIntervention],
+    )
+    return rows
+  }
+
+  async getTask(input: { taskId: string }) {
+    const { taskId } = parse(z.object({ taskId: uuid }), input)
+    const { rows } = await this.pool.query<{
+      task: Task
+      notes: Note[]
+      activity: Activity[]
+      sessions: Session[]
+    }>(
+      `
+      SELECT ${taskJson} AS task,
+        COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC) FROM nexo_sessions s WHERE s."taskId"=$1),'[]') AS sessions,
+        COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM nexo_notes n WHERE n."taskId"=$1),'[]') AS notes,
+        COALESCE((SELECT json_agg(to_jsonb(a) || jsonb_build_object('previousHandoff',h.body) ORDER BY a."createdAt" DESC)
+          FROM nexo_activity a LEFT JOIN nexo_handoffs h ON h."activityId"=a.id WHERE a."taskId"=$1),'[]') AS activity
+      FROM nexo_tasks t WHERE t.id=$1 AND t."deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects p WHERE p.id=t."projectId" AND p."deletedAt" IS NULL)`,
+      [taskId],
+    )
+    return rows[0] ?? fail(404, 'Tarefa não encontrada.')
+  }
+
+  async createProject(input: CreateProject) {
+    const p = parse(newProject, input)
+    if (mcp.getStore() && (p.allowedAgents.length || p.allowedProviders.length))
+      fail(403, 'O proprietário controla as permissões no aplicativo.')
+    return this.transaction(async (c) => {
+      const { project } = await one<{ project: Project }>(
+        c,
+        `INSERT INTO nexo_projects AS p
+        (key,name,description,color,repo,columns,"allowedAgents","allowedProviders","labelColors")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING to_jsonb(p) AS project`,
+        [
+          p.key,
+          p.name,
+          p.description,
+          p.color,
+          p.repo,
+          JSON.stringify(p.columns),
+          p.allowedAgents,
+          p.allowedProviders,
+          JSON.stringify(p.labelColors),
+        ],
+      )
+      await record(c, project.id, mcpActor(p.actor), 'criou o projeto ' + project.name)
+      return project
+    })
+  }
+
+  async updateProject(input: UpdateProject) {
+    const data = parse(projectPatch, input)
+    return this.transaction(async (c) => {
+      const policy = data.allowedAgents !== undefined || data.allowedProviders !== undefined
+      if ((policy || data.locked !== undefined) && mcp.getStore())
+        fail(403, 'O proprietário controla bloqueios e permissões no aplicativo.')
+      const old = await lockProject(c, data, { unlock: data.locked === false })
+      if (
+        data.version !== undefined ||
+        data.columns ||
+        data.labelColors ||
+        policy ||
+        data.locked !== undefined
+      )
+        checkVersion(old.version, data.version)
+      if (
+        data.locked !== undefined &&
+        Object.keys(data).some((k) => !['projectId', 'version', 'locked', 'actor'].includes(k))
+      )
+        fail(400, 'Altere o bloqueio separadamente.')
+      const p = { ...old, ...data }
+      if (data.locked !== undefined || policy) await lockIntegrations(c, p.id)
+      if (policy && p.allowedAgents.length) {
+        const selected = await c.query(
+          `SELECT provider FROM nexo_agents WHERE "projectId"=$1 AND name=ANY($2::text[])`,
+          [p.id, p.allowedAgents],
+        )
+        if (
+          selected.rowCount !== p.allowedAgents.length ||
+          (p.allowedProviders.length && selected.rows.some((a) => !p.allowedProviders.includes(a.provider)))
+        ) {
+          fail(400, 'Escolha agentes cadastrados de provedores permitidos.')
+        }
+      }
+      if (
+        p.locked ||
+        (policy &&
+          (JSON.stringify(p.allowedAgents) !== JSON.stringify(old.allowedAgents) ||
+            JSON.stringify(p.allowedProviders) !== JSON.stringify(old.allowedProviders)))
+      )
+        await endWork(c, p.id)
+      if (data.columns) await remapColumns(c, old, p)
+      if (p.repo !== old.repo) {
+        const { ok, linked } = await one<{ ok: boolean; linked: boolean }>(
+          c,
+          `
+          SELECT pg_try_advisory_xact_lock(${githubKey}) AS ok,
+          EXISTS(SELECT 1 FROM nexo_tasks WHERE "projectId"=$1 AND "githubIssue" IS NOT NULL) AS linked`,
+          [old.id],
+        )
+        if (!ok) fail(409, busy)
+        if (linked)
+          fail(409, 'Há issues vinculadas a este repositório. Crie outro projeto para trocar o repositório.')
+      }
+      const { project } = await one<{ project: Project }>(
+        c,
+        `UPDATE nexo_projects p
+        SET name=$2,description=$3,color=$4,repo=$5,"updatedAt"=clock_timestamp(),version=version+1,
+          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10 WHERE id=$1
+        RETURNING to_jsonb(p) AS project`,
+        [
+          old.id,
+          p.name,
+          p.description,
+          p.color,
+          p.repo,
+          JSON.stringify(p.columns),
+          p.allowedAgents,
+          p.allowedProviders,
+          JSON.stringify(p.labelColors),
+          p.locked,
+        ],
+      )
+      const action =
+        data.locked !== undefined
+          ? p.locked
+            ? 'bloqueou o projeto '
+            : 'desbloqueou o projeto '
+          : policy
+            ? 'alterou as permissões de '
+            : data.columns
+              ? 'atualizou as etapas de '
+              : 'atualizou o projeto '
+      await record(c, old.id, mcpActor(data.actor), action + project.name)
+      return project
+    })
+  }
+
+  async listTrash(input: { projectId?: string } = {}): Promise<Trash> {
+    const { projectId } = parse(z.object({ projectId: uuid.optional() }), input)
+    const { rows } = await this.pool.query<Trash>(
+      `
+      SELECT COALESCE((SELECT json_agg(p ORDER BY p."deletedAt" DESC) FROM nexo_projects p
+        WHERE p."deletedAt" IS NOT NULL AND ($1::uuid IS NULL OR p.id=$1)),'[]') AS projects,
+        COALESCE((SELECT json_agg(${taskJson} ORDER BY t."deletedAt" DESC) FROM nexo_tasks t
+          JOIN nexo_projects p ON t."projectId"=p.id WHERE p."deletedAt" IS NULL AND t."deletedAt" IS NOT NULL
+          AND ($1::uuid IS NULL OR p.id=$1)),'[]') AS tasks`,
+      [projectId],
+    )
+    return rows[0]
+  }
+
+  async manageProject(action: TrashAction, input: Change & { projectId: string }) {
+    const x = parse(projectChange, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, x, { trash: action !== 'trash' })
+      checkVersion(p.version, x.version)
+      await lockIntegrations(c, p.id)
+      if (action === 'trash') {
+        const active = await c.query(
+          `SELECT 1 FROM nexo_tasks t WHERE t."projectId"=$1 AND
+          (t.locked OR ($2::uuid IS NOT NULL AND EXISTS (SELECT FROM nexo_sessions s
+             WHERE s."taskId"=t.id AND s."processId"<>$2 AND ${sessionActive}))) LIMIT 1`,
+          [p.id, mcp.getStore()?.processId],
+        )
+        if (active.rowCount) fail(409, 'O projeto contém tarefas bloqueadas ou em execução por outra sessão.')
+        await endWork(c, p.id)
+      }
+      if (action === 'purge') {
+        if (x.confirm !== true) fail(400, 'Confirme a exclusão definitiva.')
+        await c.query('DELETE FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NOT NULL', [p.id])
+        await c.query("SELECT pg_notify('nexo_change',$1)", [p.id])
+        return { id: p.id, purged: true }
+      }
+      const { project } = await one<{ project: Project }>(
+        c,
+        `UPDATE nexo_projects p SET
+        "deletedAt"=CASE WHEN $2 THEN statement_timestamp() END,
+        "updatedAt"=statement_timestamp(),version=version+1 WHERE id=$1 RETURNING to_jsonb(p) AS project`,
+        [p.id, action === 'trash'],
+      )
+      await record(
+        c,
+        p.id,
+        mcpActor(x.actor),
+        action === 'trash' ? 'moveu ' + p.name + ' para a lixeira' : 'restaurou o projeto ' + p.name,
+      )
+      return project
+    })
+  }
+
+  async manageTask(action: TrashAction, input: Change & { taskId: string }) {
+    const x = parse(taskChange, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, x)
+      await lockIntegrations(c, p.id)
+      const { old } = await one<{ old: Task }>(c, `SELECT ${taskJson} AS old FROM nexo_tasks t WHERE id=$1`, [
+        x.taskId,
+      ])
+      checkVersion(old.version, x.version)
+      if (!!old.deletedAt !== (action !== 'trash')) fail(409, 'Confira se a tarefa está na lixeira.')
+      if (old.locked) fail(409, 'A tarefa está bloqueada.')
+      await requireLease(c, old.id)
+      const key = p.key + '-' + old.number
+      if (action === 'purge') {
+        if (x.confirm !== true) fail(400, 'Confirme a exclusão definitiva.')
+        await disallowReferences(c, old.id)
+        await c.query(
+          `INSERT INTO nexo_task_sequences("projectId",last_number) VALUES($1,$2)
+          ON CONFLICT ("projectId") DO UPDATE SET last_number=greatest(nexo_task_sequences.last_number,excluded.last_number)`,
+          [p.id, old.number],
+        )
+        await c.query('DELETE FROM nexo_tasks WHERE id=$1 AND "deletedAt" IS NOT NULL', [old.id])
+        await record(c, p.id, mcpActor(x.actor), 'excluiu definitivamente ' + key)
+        return { id: old.id, purged: true }
+      }
+      let pos = old.position
+      const lane = old.columnId || old.status
+      if (action === 'trash') {
+        await disallowReferences(c, old.id)
+        await endWork(c, p.id, old.id)
+        await c.query(
+          `UPDATE nexo_tasks SET position=position-1 WHERE "projectId"=$1 AND "laneKey"=$2 AND position>$3`,
+          [p.id, lane, pos],
+        )
+      } else {
+        await checkDependencies(c, p, old, old.id)
+        if (old.assignee) await authorize(c, p, old.assignee)
+        const { n } = await one<{ n: number }>(
+          c,
+          `SELECT count(*)::int AS n FROM nexo_tasks WHERE "projectId"=$1 AND "laneKey"=$2`,
+          [p.id, lane],
+        )
+        pos = Math.min(pos, n)
+        await c.query(
+          `UPDATE nexo_tasks SET position=position+1 WHERE "projectId"=$1 AND "laneKey"=$2 AND position>=$3`,
+          [p.id, lane, pos],
+        )
+      }
+      const { task } = await one<{ task: Task }>(
+        c,
+        `UPDATE nexo_tasks t SET "deletedAt"=CASE WHEN $2 THEN statement_timestamp() END,
+        position=$3,"updatedAt"=statement_timestamp(),version=$4::int+1 WHERE id=$1 RETURNING ${taskJson} AS task`,
+        [old.id, action === 'trash', pos, old.version],
+      )
+      await record(
+        c,
+        p.id,
+        mcpActor(x.actor),
+        action === 'trash' ? 'moveu ' + key + ' para a lixeira' : 'restaurou ' + key,
+        old.id,
+      )
+      return task
+    })
+  }
+
+  async changeTimer(action: 'start' | 'stop', input: Change & { taskId: string }) {
+    const x = parse(taskChange, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, x)
+      const { old, ready } = await one<{ old: Task; ready: boolean }>(
+        c,
+        `SELECT ${taskJson} AS old,(${eligible}) AS ready FROM nexo_tasks t WHERE id=$1`,
+        [x.taskId],
+      )
+      checkInvitedAgent(x.actor, old)
+      requireEditable(old)
+      checkVersion(old.version, x.version)
+      await requireLease(c, old.id)
+      const start = action === 'start'
+      if (start && (!ready || old.status === 'done'))
+        fail(409, 'Resolva as pendências e use uma tarefa aberta.')
+      if (start === !!old.timerStartedAt)
+        fail(409, start ? 'O cronômetro já está em execução.' : 'O cronômetro está parado.')
+      const identity = mcp.getStore()
+      let author = mcpActor(x.actor)
+      const live =
+        identity &&
+        (
+          await c.query(
+            `SELECT s.id,s.agent FROM nexo_sessions s
+        WHERE "taskId"=$1 AND "processId"=$2 AND ${sessionActive}`,
+            [old.id, identity.processId],
+          )
+        ).rows[0]
+      if (live) author = live.agent
+      const { task } = await one<{ task: Task }>(
+        c,
+        `UPDATE nexo_tasks t SET
+        "elapsedSeconds"=${timerTotal},"timerStartedAt"=CASE WHEN $2 THEN statement_timestamp() END,
+        "lastAgent"=COALESCE($3,"lastAgent"),"updatedAt"=statement_timestamp(),version=version+1
+        WHERE id=$1 RETURNING ${taskJson} AS task`,
+        [old.id, start, identity ? author : null],
+      )
+      await record(
+        c,
+        p.id,
+        author,
+        (start ? 'iniciou o cronômetro de ' : 'pausou o cronômetro de ') + p.key + '-' + old.number,
+        old.id,
+        null,
+        live?.id,
+      )
+      return task
+    })
+  }
+
+  async createTask(input: CreateTask) {
+    const t = parse(newTask, input)
+    return this.transaction(async (c) => {
+      const project = await lockProject(c, t)
+      const column = destination(project, input)
+      t.status = column.status
+      t.columnId = column.id
+      if (mcp.getStore() && t.status === 'doing' && input.assignee === undefined)
+        t.assignee = mcpActor(t.actor)
+      checkInvitedAgent(t.actor, undefined, t)
+      if (t.assignee) await authorize(c, project, t.assignee)
+      if (t.status === 'done' && t.intervention)
+        fail(409, 'Resolva o pedido de intervenção antes de concluir.')
+      await checkDependencies(c, project, t)
+      checkGithub(project, t)
+      const { task } = await one<{ task: Task }>(
+        c,
+        `WITH seq AS (
+          INSERT INTO nexo_task_sequences("projectId",last_number)
+          VALUES($1,(SELECT COALESCE(max(number),0)+1 FROM nexo_tasks WHERE "projectId"=$1))
+          ON CONFLICT ("projectId") DO UPDATE SET last_number=greatest(nexo_task_sequences.last_number+1,excluded.last_number)
+          RETURNING last_number
+        ) INSERT INTO nexo_tasks AS t
+        ("projectId",number,title,description,status,priority,labels,assignee,position,handoff,
+         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention)
+        VALUES ($1,
+          (SELECT last_number FROM seq),
+          $2,$3,$4,$5,$6,$7,
+          (SELECT count(*) FROM nexo_tasks WHERE "projectId"=$1 AND "laneKey"=$15),
+          $8,$9,$10,$11,
+          CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END,
+          CASE WHEN $4='done' THEN clock_timestamp() END,$12,$13,$14,$15,$16,$17)
+        RETURNING ${taskJson} AS task`,
+        [
+          t.projectId,
+          t.title,
+          t.description,
+          t.status,
+          t.priority,
+          t.labels,
+          t.assignee,
+          t.handoff,
+          t.dueDate,
+          t.githubIssue,
+          t.githubHash,
+          t.color,
+          JSON.stringify(t.steps),
+          t.actor,
+          t.columnId,
+          t.dependsOn,
+          t.intervention,
+        ],
+      )
+      const trace = await this.track(c, task, t.actor, 'create')
+      await record(
+        c,
+        t.projectId,
+        trace.actor,
+        'criou ' + project.key + '-' + task.number,
+        task.id,
+        null,
+        trace.sessionId,
+      )
+      return task
+    })
+  }
+
+  async updateTask(input: UpdateTask) {
+    const data = parse(taskPatch, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, data)
+      const { old } = await one<{ old: Task }>(c, `SELECT ${taskJson} AS old FROM nexo_tasks t WHERE id=$1`, [
+        data.taskId,
+      ])
+      checkInvitedAgent(data.actor, old, data)
+      requireEditable(old, data.locked === false)
+      if (data.locked !== undefined) {
+        if (mcp.getStore()) fail(403, 'O proprietário controla bloqueios no aplicativo.')
+        if (Object.keys(data).some((k) => !['taskId', 'version', 'locked', 'actor'].includes(k)))
+          fail(400, 'Altere o bloqueio separadamente.')
+        checkVersion(old.version, data.version)
+        await lockIntegrations(c, p.id)
+        if (data.locked) await endWork(c, p.id, old.id)
+        const { task } = await one<{ task: Task }>(
+          c,
+          `UPDATE nexo_tasks t SET locked=$2,version=$3::int+1,"updatedAt"=statement_timestamp()
+          WHERE id=$1 RETURNING ${taskJson} AS task`,
+          [old.id, data.locked, old.version],
+        )
+        await record(
+          c,
+          p.id,
+          data.actor,
+          (data.locked ? 'bloqueou ' : 'desbloqueou ') + p.key + '-' + task.number,
+          task.id,
+        )
+        return task
+      }
+      return this.edit(c, p, old, data)
+    })
+  }
+
+  private async edit(
+    c: PoolClient,
+    p: Project,
+    old: Task,
+    data: z.output<typeof taskPatch>,
+    claim = false,
+    replaceSessionId?: string,
+  ) {
+    if (old.version !== data.version) fail(409, 'A tarefa mudou. Releia a versão atual antes de salvar.')
+    const t = { ...old, ...data }
+    const column = destination(p, data, old)
+    t.status = column.status
+    t.columnId = column.id
+    if (
+      mcp.getStore() &&
+      t.status === 'doing' &&
+      !old.assignee &&
+      data.assignee === undefined &&
+      old.status !== 'doing'
+    ) {
+      t.assignee = mcpActor(t.actor)
+    }
+    if (t.assignee && (claim || old.assignee !== t.assignee)) await authorize(c, p, t.assignee)
+    if (t.intervention && t.status === 'done') fail(409, 'Resolva o pedido de intervenção antes de concluir.')
+    if (old.status !== t.status || data.dependsOn) await checkDependencies(c, p, t, old.id)
+    if (old.status === 'done' && t.status !== 'done') await disallowReferences(c, old.id, true)
+    checkGithub(p, t)
+    if (old.githubIssue && t.githubIssue !== old.githubIssue)
+      fail(409, 'O vínculo da issue não pode ser alterado.')
+    const moved = (old.columnId || old.status) !== t.columnId
+    if (moved || (data.beforeId !== undefined && data.beforeId !== old.id)) {
+      // The deferred uniqueness constraint allows shifting a whole column
+      // without reserving sentinel positions or rewriting unrelated tasks.
+      await c.query(
+        `UPDATE nexo_tasks SET position=position-1
+        WHERE "projectId"=$1 AND "laneKey"=$2 AND position>$3`,
+        [p.id, old.columnId || old.status, old.position],
+      )
+      if (data.beforeId) {
+        const target = await c.query<{ position: number }>(
+          `WITH shifted AS (
+          UPDATE nexo_tasks SET position=position+1
+          WHERE "projectId"=$1 AND "laneKey"=$2 AND id<>$3 AND position>=(
+            SELECT position FROM nexo_tasks WHERE id=$4 AND "projectId"=$1 AND "laneKey"=$2 AND id<>$3
+          ) RETURNING id, position
+        ) SELECT position-1 AS position FROM shifted WHERE id=$4`,
+          [p.id, t.columnId, t.id, data.beforeId],
+        )
+        t.position =
+          target.rows[0]?.position ?? fail(409, 'O destino mudou. Atualize o quadro e tente novamente.')
+      } else {
+        t.position = (
+          await one<{ n: number }>(
+            c,
+            `SELECT count(*)::int AS n FROM nexo_tasks
+          WHERE "projectId"=$1 AND "laneKey"=$2 AND id<>$3`,
+            [p.id, t.columnId, t.id],
+          )
+        ).n
+      }
+    }
+    const { task } = await one<{ task: Task }>(
+      c,
+      `UPDATE nexo_tasks t
+      SET title=$2,description=$3,status=$4,priority=$5,labels=$6,assignee=$7,position=$8,handoff=$9,
+        "dueDate"=$10,"githubIssue"=$11,"githubHash"=$12,color=$13,steps=$14,version=version+1,"updatedAt"=clock_timestamp(),
+        "columnId"=$15,"dependsOn"=$16,intervention=$17,
+        "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL THEN ${timerTotal} ELSE "elapsedSeconds" END,
+        "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL THEN "timerStartedAt" END,
+        "startedAt"=CASE WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
+        "completedAt"=CASE WHEN $4='done' THEN COALESCE("completedAt",clock_timestamp()) END
+      WHERE id=$1 RETURNING ${taskJson} AS task`,
+      [
+        t.id,
+        t.title,
+        t.description,
+        t.status,
+        t.priority,
+        t.labels,
+        t.assignee,
+        t.position,
+        t.handoff,
+        t.dueDate,
+        t.githubIssue,
+        t.githubHash,
+        t.color,
+        JSON.stringify(t.steps),
+        t.columnId,
+        t.dependsOn,
+        t.intervention,
+      ],
+    )
+    const trace = await this.track(c, task, t.actor, claim ? 'claim' : 'edit', old, replaceSessionId)
+    const key = p.key + '-' + task.number
+    const action =
+      t.intervention !== old.intervention
+        ? (t.intervention ? 'solicitou intervenção em ' : 'resolveu a intervenção em ') + key
+        : JSON.stringify(t.dependsOn) !== JSON.stringify(old.dependsOn)
+          ? 'atualizou as dependências de ' + key
+          : claim
+            ? 'assumiu ' + key
+            : moved
+              ? 'moveu ' + key + ' para ' + column.name
+              : old.position !== t.position
+                ? 'reordenou ' + key
+                : t.handoff !== old.handoff
+                  ? 'registrou contexto em ' + key
+                  : t.assignee !== old.assignee
+                    ? t.assignee
+                      ? 'atribuiu ' + key + ' a ' + t.assignee
+                      : 'removeu o responsável de ' + key
+                    : JSON.stringify(t.steps) !== JSON.stringify(old.steps)
+                      ? 'atualizou o checklist de ' +
+                        key +
+                        ' (' +
+                        t.steps.filter((step) => step.done).length +
+                        '/' +
+                        t.steps.length +
+                        ')'
+                      : 'atualizou ' + key
+    await record(
+      c,
+      p.id,
+      trace.actor,
+      action,
+      t.id,
+      t.handoff !== old.handoff ? old.handoff : null,
+      trace.sessionId,
+    )
+    return task
+  }
+
+  async claimNext(input: { projectId: string; agent: string; replaceSessionId?: string }) {
+    const data = parse(z.object({ projectId: uuid, agent: person, replaceSessionId: uuid.optional() }), input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, data)
+      checkInvitedAgent(data.agent)
+      const { rows } = await c.query<{ task: Task }>(
+        `SELECT ${taskJson} AS task FROM nexo_tasks t
+        WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
+          OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
+        ORDER BY (status='doing') DESC,${columnOrder},position LIMIT 1`,
+        [p.id, data.agent],
+      )
+      const task = rows[0]?.task
+      if (data.replaceSessionId && task?.status !== 'doing') fail(409, 'A tarefa em execução mudou.')
+      if (!task) return null
+      if (task.status === 'doing') {
+        const trace = await this.track(c, task, data.agent, 'claim', task, data.replaceSessionId)
+        if (trace.sessionId)
+          await record(
+            c,
+            p.id,
+            trace.actor,
+            'retomou ' + p.key + '-' + task.number,
+            task.id,
+            null,
+            trace.sessionId,
+          )
+        return task
+      }
+      return this.edit(
+        c,
+        p,
+        task,
+        {
+          taskId: task.id,
+          version: task.version,
+          assignee: data.agent,
+          status: 'doing',
+          actor: data.agent,
+        },
+        true,
+      )
+    })
+  }
+
+  async addNote(input: AddNote) {
+    const n = parse(newNote, input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, n)
+      const { t } = await one<{ t: Task }>(c, `SELECT ${taskJson} AS t FROM nexo_tasks t WHERE id=$1`, [
+        n.taskId,
+      ])
+      requireEditable(t)
+      if (n.githubCommentId && (!t.githubIssue || n.kind !== 'comment'))
+        fail(400, 'Comentário do GitHub sem issue vinculada.')
+      const { note } = await one<{ note: Note }>(
+        c,
+        `INSERT INTO nexo_notes AS n ("taskId",author,kind,body,"githubCommentId")
+        VALUES ($1,$2,$3,$4,$5) RETURNING to_jsonb(n) AS note`,
+        [n.taskId, n.author, n.kind, n.body, n.githubCommentId],
+      )
+      const action = n.kind === 'analysis' ? 'adicionou uma análise em ' : 'comentou em '
+      const trace = await this.track(c, t, n.author, 'note', t)
+      await record(c, p.id, n.author, action + p.key + '-' + t.number, n.taskId, null, trace.sessionId)
+      return note
+    })
+  }
+
+  async linkNote(input: { noteId: string; githubCommentId: number; body?: string }) {
+    const n = parse(z.object({ noteId: uuid, githubCommentId: positive, body: body.optional() }), input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, n)
+      const { rows } = await c.query<{ note: Note; number: number }>(
+        `
+        UPDATE nexo_notes n SET "githubCommentId"=$2,body=COALESCE($3,n.body)
+        FROM nexo_tasks t WHERE n.id=$1 AND t."deletedAt" IS NULL AND NOT t.locked AND n.kind='comment' AND n."taskId"=t.id AND t."githubIssue" IS NOT NULL
+          AND (n."githubCommentId" IS NULL OR n."githubCommentId"=$2)
+        RETURNING to_jsonb(n) AS note,t.number`,
+        [n.noteId, n.githubCommentId, n.body],
+      )
+      const result = rows[0] ?? fail(409, 'Este comentário não pode ser vinculado.')
+      await record(
+        c,
+        p.id,
+        'GitHub',
+        'sincronizou um comentário em ' + p.key + '-' + result.number,
+        result.note.taskId,
+      )
+      return result.note
+    })
+  }
+
+  async context(input: { projectId: string; agent?: string; taskId?: string }): Promise<Context> {
+    const { projectId, agent, taskId } = parse(
+      z.object({ projectId: uuid, agent: person.optional(), taskId: uuid.optional() }),
+      input,
+    )
+    const { rows } = await this.pool.query<Context>(
+      `
+      WITH current_task AS (
+        SELECT * FROM nexo_tasks t WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND
+          CASE WHEN $3::uuid IS NOT NULL THEN id=$3
+            ELSE status='doing' AND ($2::text IS NULL OR assignee=$2) END
+        ORDER BY ${columnOrder},position LIMIT 1
+      )
+      SELECT to_jsonb(p) AS project,
+        COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId"=$1),'[]') AS agents,
+        COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
+          FROM nexo_sessions s JOIN current_task t ON t.id=s."taskId"),'[]') AS sessions,
+        (SELECT ${taskJson} FROM current_task t) AS current,
+        (SELECT ${taskJson} FROM nexo_tasks t WHERE "projectId"=$1 AND status='todo' AND t."deletedAt" IS NULL AND ${eligible} AND NOT p.locked
+          AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY ${columnOrder},position LIMIT 1) AS next,
+        COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
+          FROM nexo_notes n JOIN current_task t ON t.id=n."taskId"),'[]') AS notes,
+        COALESCE((SELECT json_agg(q) FROM (
+          SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention FROM nexo_tasks t
+          WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL
+          ORDER BY ${columnOrder},position
+        ) q),'[]') AS queue,
+        COALESCE((SELECT json_agg(a) FROM (
+          SELECT * FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 30
+        ) a),'[]') AS activity
+      FROM nexo_projects p WHERE id=$1 AND p."deletedAt" IS NULL`,
+      [projectId, agent, taskId],
+    )
+    const context = rows[0] ?? fail(404, 'Projeto não encontrado.')
+    if (taskId && !context.current) fail(404, 'Tarefa não encontrada neste projeto.')
+    return context
+  }
+
+  async metrics(input: { projectId: string }): Promise<Metrics> {
+    const { projectId } = parse(z.object({ projectId: uuid }), input)
+    const { rows } = await this.pool.query<Metrics>(
+      `
+      WITH tasks AS (
+        SELECT id,status,priority,assignee,"dueDate","completedAt","startedAt",steps,
+          ("completedAt" AT TIME ZONE 'America/Sao_Paulo')::date AS completed
+        FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL
+      ), calendar AS (
+        SELECT (now() AT TIME ZONE 'America/Sao_Paulo')::date - days AS day
+        FROM generate_series(13,0,-1) AS days
+      ), stats AS (
+        SELECT count(*)::int AS total,
+          json_build_object(
+            'todo',count(*) FILTER (WHERE status='todo'),
+            'doing',count(*) FILTER (WHERE status='doing'),
+            'review',count(*) FILTER (WHERE status='review'),
+            'done',count(*) FILTER (WHERE status='done')
+          ) AS "byStatus",
+          json_build_object(
+            'urgent',count(*) FILTER (WHERE priority='urgent'),
+            'high',count(*) FILTER (WHERE priority='high'),
+            'medium',count(*) FILTER (WHERE priority='medium'),
+            'low',count(*) FILTER (WHERE priority='low')
+          ) AS "byPriority",
+          COALESCE(round(100.0 * count("completedAt")/nullif(count(*),0)),0)::int AS "completionRate",
+          (count(*) FILTER (WHERE status <> 'done' AND "dueDate" < (SELECT max(day) FROM calendar)))::int AS overdue,
+          (count(*) FILTER (WHERE completed >= (SELECT max(day)-6 FROM calendar)))::int AS "completedLast7Days",
+          round(avg(extract(epoch FROM "completedAt"-"startedAt")/3600),2)::float8 AS "averageCycleHours"
+        FROM tasks
+      )
+      SELECT stats.*,
+        (SELECT count(*)::int FROM nexo_agents WHERE "projectId"=$1) AS agents,
+        (SELECT count(*)::int FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId" WHERE ${sessionActive}) AS "activeSessions",
+        (SELECT COALESCE(sum(jsonb_array_length(steps)),0)::int FROM tasks) AS "totalSteps",
+        (SELECT count(*)::int FROM tasks CROSS JOIN LATERAL jsonb_array_elements(steps) AS step WHERE step->>'done'='true') AS "doneSteps",
+        (SELECT json_agg(d ORDER BY date) FROM (
+          SELECT day AS date,count(completed) AS completed FROM calendar LEFT JOIN tasks ON completed=day GROUP BY day
+        ) d) AS daily,
+        COALESCE((SELECT json_agg(a) FROM (
+          SELECT assignee,count(*) AS total,count(completed) AS done FROM tasks
+          GROUP BY assignee ORDER BY total DESC,assignee
+        ) a),'[]') AS "byAssignee"
+      FROM stats WHERE EXISTS (SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)`,
+      [projectId],
+    )
+    return rows[0] ?? fail(404, 'Projeto não encontrado.')
+  }
+}

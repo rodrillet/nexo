@@ -1,0 +1,44 @@
+{
+  "name": "nexo-desktop",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "desktop": "npm run build && bash macos/build.sh",
+    "start": "node dist/server.cjs",
+    "mcp": "node dist/mcp.cjs",
+    "test": "bash scripts/test-postgres.sh",
+    "dev": "node scripts/build.mjs && npm start",
+    "test:ui": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full",
+    "release": "bash macos/release.sh",
+    "test:installer": "node scripts/build.mjs && bash scripts/test-installer.sh",
+    "test:vps": "node scripts/build.mjs && bash scripts/test-vps.sh",
+    "test:management": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full --manage"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@primer/octicons-react": "^19.43.1",
+    "dotenv": "^17.4.2",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "redis": "^6.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.16",
+    "typescript": "5.9"
+  },
+  "license": "SEE LICENSE IN LICENSE"
+}

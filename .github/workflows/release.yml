@@ -1,0 +1,68 @@
+name: Nexo para macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Compilar e testar no Apple Silicon
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      NEXO_MCP_PORT: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: arm64
+          cache: npm
+
+      - name: Conferir arquitetura e versão
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p process.arch)" = arm64
+          version="$(plutil -extract CFBundleShortVersionString raw macos/Info.plist)"
+          test "v$version" = "$GITHUB_REF_NAME"
+          test "$version" = "$(node -p 'require("./package.json").version')"
+          test "$version" = "$(node -p 'require("./package-lock.json").packages[""].version')"
+          echo "ARCHIVE=Nexo-$version-arm64.zip" >> "$GITHUB_ENV"
+
+      - name: Preparar PostgreSQL e Chrome para os testes
+        run: |
+          brew list --versions postgresql@17 >/dev/null || brew install postgresql@17
+          echo "$(brew --prefix postgresql@17)/bin" >> "$GITHUB_PATH"
+          if [[ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+            brew install --cask google-chrome
+          fi
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:management
+      - run: node tests/github-ui.mjs
+
+      - name: Compilar a janela nativa e montar o ZIP
+        run: |
+          bash macos/build.sh
+          bash macos/release.sh --skip-build
+          cd build
+          shasum -a 256 -c "$ARCHIVE.sha256"
+
+      - name: Salvar o ZIP e o SHA-256 no Actions
+        uses: actions/upload-artifact@v6
+        with:
+          name: Nexo-${{ github.ref_name }}-arm64
+          path: |
+            build/${{ env.ARCHIVE }}
+            build/${{ env.ARCHIVE }}.sha256
+          if-no-files-found: error
+          compression-level: 0

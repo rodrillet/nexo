@@ -1,0 +1,504 @@
+import AppKit
+import UniformTypeIdentifiers
+import WebKit
+
+@MainActor
+final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    private enum Connection: String {
+        case connecting, online, offline, setup, unavailable
+
+        var title: String {
+            switch self {
+            case .connecting: "Conectando…"
+            case .online: "Conectado"
+            case .offline, .unavailable: "Sem conexão"
+            case .setup: "Configuração pendente"
+            }
+        }
+    }
+
+    private enum Command: String { case task, mcp, settings }
+
+    private var window: NSWindow!
+    private var view: WKWebView!
+    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let connectionItem = NSMenuItem()
+    private var connection = Connection.connecting { didSet { updateStatus() } }
+    private var pending: Command?
+    private var hideAfterFullScreen = false
+    private var restarting = false
+    private let message = NSTextField(wrappingLabelWithString: "")
+    private let retry = NSButton(title: "Tentar novamente", target: nil, action: #selector(start))
+    private let indicator = NSProgressIndicator()
+    private var base: URL?
+    private var child: Process?
+    private var input: Pipe?
+    private var stdout = Data()
+    private var isQuitting = false
+    private var mouseDown: NSEvent?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMenu()
+        setupStatusItem()
+        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1460, height: 922)
+        let size = NSSize(width: min(1460, screen.width - 24), height: min(922, screen.height - 24))
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        window.title = "Nexo"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.minSize = NSSize(width: 780, height: 560)
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.setFrameAutosaveName("NexoWorkspace")
+        setupView()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        start()
+    }
+
+    private func setupStatusItem() {
+        if let url = Bundle.main.url(forResource: "NexoTemplate", withExtension: "svg"),
+           let logo = NSImage(contentsOf: url) {
+            logo.size = NSSize(width: 18, height: 18)
+            logo.isTemplate = true
+            status.button?.image = logo
+        } else {
+            status.button?.title = "Nexo"
+            status.length = NSStatusItem.variableLength
+        }
+        status.button?.setAccessibilityLabel("Nexo")
+        let menu = NSMenu(title: "Nexo")
+        menu.autoenablesItems = false
+        connectionItem.isEnabled = false
+        menu.addItem(connectionItem)
+        menu.addItem(withTitle: "Abrir Nexo", action: #selector(showWindow), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        // Os atalhos desta lista ficam ativos só com o menu aberto. A página controla os seus.
+        func add(_ command: Command, _ title: String, _ shortcut: String = "") {
+            let item = menu.addItem(withTitle: title, action: #selector(sendCommand(_:)), keyEquivalent: shortcut)
+            item.target = self
+            item.representedObject = command.rawValue
+        }
+        add(.task, "Nova tarefa", "n")
+        add(.mcp, "Agentes MCP")
+        add(.settings, "Ajustes…", ",")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Encerrar Nexo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        status.menu = menu
+        updateStatus()
+    }
+
+    private func updateStatus() {
+        connectionItem.title = "Nexo · " + connection.title
+        status.button?.toolTip = connectionItem.title
+        for item in status.menu?.items ?? [] {
+            guard let raw = item.representedObject as? String, let command = Command(rawValue: raw) else { continue }
+            switch command {
+            case .task: item.isEnabled = connection == .online
+            case .mcp: item.isEnabled = connection == .online || connection == .offline
+            case .settings: item.isEnabled = connection == .online || connection == .offline
+            }
+        }
+        flushCommand()
+    }
+
+    @objc private func sendCommand(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let command = Command(rawValue: raw) else { return }
+        pending = command
+        showWindow()
+        if child == nil { start() }
+        flushCommand()
+    }
+
+    private func flushCommand() {
+        guard let command = pending, connection != .connecting, !view.isHidden,
+              trusted(view.url), !isQuitting, !restarting else { return }
+        pending = nil
+        view.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('nexo-command', {detail: command}))",
+            arguments: ["command": command.rawValue], in: nil, in: .page, completionHandler: nil
+        )
+    }
+
+    @objc private func showWindow() {
+        guard !isQuitting, let window else { return }
+        hideAfterFullScreen = false
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        NSApp.unhide(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+
+    private func hideWindow() {
+        window.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if isQuitting { return true }
+        if sender.styleMask.contains(.fullScreen) {
+            hideAfterFullScreen = true
+            sender.toggleFullScreen(nil)
+        } else {
+            hideWindow()
+        }
+        return false
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if hideAfterFullScreen {
+            hideAfterFullScreen = false
+            hideWindow()
+        }
+    }
+
+    private func setupView() {
+        let host = window.contentView!
+        let controller = WKUserContentController()
+        controller.add(self, name: "nexoCopy")
+        controller.add(self, name: "nexoStatus")
+        controller.add(self, name: "nexoNotify")
+        controller.add(self, name: "nexoRestart")
+        controller.add(self, contentWorld: .defaultClient, name: "nexoDrag")
+        controller.addUserScript(WKUserScript(source: """
+            window.addEventListener('mousedown', event => {
+              if (!event.isTrusted || event.button !== 0 || event.clientY > 48 ||
+                  event.target.closest('button, a, input, textarea, select, [role], [data-no-drag], [contenteditable]')) return;
+              event.preventDefault();
+              window.webkit.messageHandlers.nexoDrag.postMessage(null);
+            }, true);
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController = controller
+        configuration.websiteDataStore = .nonPersistent()
+        if #available(macOS 14, *) { configuration.preferences.inactiveSchedulingPolicy = .throttle }
+        view = WKWebView(frame: host.bounds, configuration: configuration)
+        view.autoresizingMask = [.width, .height]
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsMagnification = false
+
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            self?.mouseDown = event.type == .leftMouseDown ? event : nil
+            return event
+        }
+        indicator.style = .spinning
+        indicator.controlSize = .small
+        indicator.isDisplayedWhenStopped = false
+        retry.target = self
+        retry.bezelStyle = .rounded
+        message.alignment = .center
+        message.font = .systemFont(ofSize: 14)
+        let stack = NSStackView(views: [indicator, message, retry])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 14
+        host.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            message.widthAnchor.constraint(equalToConstant: 430)
+        ])
+        host.addSubview(view)
+    }
+
+    private func setupMenu() {
+        let menu = NSMenu()
+        func group(_ name: String) -> NSMenu {
+            let item = menu.addItem(withTitle: name, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: name)
+            menu.setSubmenu(submenu, for: item)
+            return submenu
+        }
+        let app = group("Nexo")
+        app.addItem(withTitle: "Sobre o Nexo", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Ocultar Nexo", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Ocultar outros", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Mostrar tudo", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Encerrar Nexo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = group("Editar")
+        edit.addItem(withTitle: "Desfazer", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Refazer", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Recortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Colar", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Selecionar tudo", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let display = group("Visualizar")
+        display.addItem(withTitle: "Recarregar", action: #selector(reload), keyEquivalent: "r").target = self
+        display.addItem(.separator())
+        display.addItem(withTitle: "Tamanho real", action: #selector(zoomDefault), keyEquivalent: "0").target = self
+        display.addItem(withTitle: "Ampliar", action: #selector(zoomIn), keyEquivalent: "=").target = self
+        display.addItem(withTitle: "Reduzir", action: #selector(zoomOut), keyEquivalent: "-").target = self
+        display.addItem(.separator())
+        display.addItem(withTitle: "Tela cheia", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.command, .control]
+        let windows = group("Janela")
+        windows.addItem(withTitle: "Minimizar", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(withTitle: "Fechar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        NSApp.windowsMenu = windows
+        NSApp.mainMenu = menu
+    }
+
+    @objc private func zoomIn() { view.pageZoom = min(1.8, view.pageZoom + 0.1) }
+    @objc private func zoomOut() { view.pageZoom = max(0.6, view.pageZoom - 0.1) }
+    @objc private func zoomDefault() { view.pageZoom = 1 }
+    @objc private func reload() {
+        if let base {
+            connection = .connecting
+            view.load(URLRequest(url: base))
+        }
+        else if child == nil { start() }
+    }
+
+    private func restart() {
+        guard !restarting, !isQuitting, let process = child else { return }
+        restarting = true
+        base = nil
+        pending = nil
+        connection = .connecting
+        view.stopLoading()
+        view.isHidden = true
+        message.stringValue = "Aplicando as configurações…"
+        indicator.startAnimation(nil)
+        showWindow()
+        if process.isRunning { stopChild() }
+    }
+
+    @objc private func start() {
+        guard child == nil, !isQuitting, let resources = Bundle.main.resourceURL,
+              let executable = Bundle.main.executableURL else { return }
+        connection = .connecting
+        message.stringValue = "Conectando ao Nexo…"
+        retry.isHidden = true
+        view.isHidden = true
+        indicator.startAnimation(nil)
+        stdout.removeAll()
+
+        let process = Process()
+        let output = Pipe()
+        input = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.executableURL = executable.deletingLastPathComponent().appendingPathComponent("node")
+        process.currentDirectoryURL = resources
+        process.arguments = [resources.appendingPathComponent("server.cjs").path]
+        var env = ProcessInfo.processInfo.environment
+        env["NEXO_DESKTOP"] = "1"
+        env["PATH"] = [env["PATH"] ?? "/usr/bin:/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].joined(separator: ":")
+        process.environment = env
+        output.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
+            let bytes = handle.availableData
+            if bytes.isEmpty { handle.readabilityHandler = nil }
+            DispatchQueue.main.async {
+                guard let self, let process, self.child === process, !self.isQuitting, !self.restarting else { return }
+                self.read(bytes)
+            }
+        }
+        process.terminationHandler = { [weak self] finished in
+            DispatchQueue.main.async {
+                guard let self, self.child === finished else { return }
+                self.input = nil
+                self.child = nil
+                guard !self.isQuitting else { return }
+                if self.restarting {
+                    self.restarting = false
+                    self.start()
+                } else if self.retry.isHidden {
+                    self.fail("O serviço do Nexo foi interrompido. Verifique a conexão e as configurações do PostgreSQL.")
+                } else {
+                    self.retry.isEnabled = true
+                }
+            }
+        }
+        child = process
+        do { try process.run() }
+        catch {
+            child = nil
+            input = nil
+            fail("Não foi possível iniciar o serviço do Nexo. Verifique a instalação do aplicativo.")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self, weak process] in
+            guard let self, let process, self.child === process, !self.isQuitting,
+                  self.base == nil, !self.restarting, self.retry.isHidden else { return }
+            self.fail("Tempo de conexão esgotado. Verifique a rede e o acesso ao PostgreSQL.")
+        }
+    }
+
+    private func read(_ bytes: Data) {
+        guard base == nil, retry.isHidden else { return }
+        stdout.append(bytes)
+        while let lineEnd = stdout.firstIndex(of: 10) {
+            let line = String(decoding: stdout[..<lineEnd], as: UTF8.self)
+            stdout.removeSubrange(...lineEnd)
+            if line.hasPrefix("NEXO_ERROR=") {
+                fail(String(line.dropFirst("NEXO_ERROR=".count).prefix(360)))
+                return
+            }
+            guard line.hasPrefix("NEXO_URL="),
+                  let address = URL(string: String(line.dropFirst("NEXO_URL=".count))),
+                  address.scheme == "http", address.host == "127.0.0.1", address.port != nil,
+                  address.user == nil, address.password == nil, address.query == nil,
+                  address.fragment == nil, address.path.count > 1,
+                  address.absoluteString.hasSuffix("/") else { continue }
+            base = address
+            view.load(URLRequest(url: address))
+            return
+        }
+        if stdout.count > 65536 { stdout.removeAll() }
+    }
+
+    private func fail(_ detail: String) {
+        guard !isQuitting else { return }
+        base = nil
+        connection = .unavailable
+        view.isHidden = true
+        view.stopLoading()
+        indicator.stopAnimation(nil)
+        retry.isHidden = false
+        retry.isEnabled = child == nil
+        message.stringValue = detail
+        stopChild()
+    }
+
+    private func stopChild() {
+        guard let process = child, process.isRunning else { return }
+        process.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { [weak process] in
+            guard let process, process.isRunning else { return }
+            let pid = process.processIdentifier
+            // O grupo é exclusivo do servidor quando ele próprio é o líder.
+            if getpgid(pid) == pid { killpg(pid, SIGKILL) }
+            else { kill(pid, SIGKILL) }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        isQuitting = true
+        guard let process = child, process.isRunning else { return .terminateNow }
+        stopChild()
+        // O menu pode estar dentro do loop modal do AppKit. O limite de tempo roda
+        // em uma fila independente e a saída não depende de outro evento da interface.
+        process.waitUntilExit()
+        return .terminateNow
+    }
+
+    private func trusted(_ url: URL?) -> Bool {
+        guard let base, let url else { return false }
+        return url.absoluteString.hasPrefix(base.absoluteString)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        let destination = navigationAction.request.url
+        if trusted(destination), navigationAction.targetFrame?.isMainFrame == true {
+            decisionHandler(.allow)
+            return
+        }
+        if navigationAction.navigationType == .linkActivated,
+           trusted(navigationAction.sourceFrame.request.url),
+           let url = destination, url.scheme == "https", url.host != nil,
+           url.user == nil, url.password == nil {
+            NSWorkspace.shared.open(url)
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard trusted(webView.url) else { return }
+        indicator.stopAnimation(nil)
+        webView.isHidden = false
+        window.makeFirstResponder(webView)
+        flushCommand()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if base != nil { reload() }
+    }
+
+    private func navigationFailed(_ error: Error) {
+        guard base != nil, (error as NSError).code != NSURLErrorCancelled else { return }
+        fail("Não foi possível carregar a interface do Nexo.")
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, trusted(message.frameInfo.request.url) else { return }
+        switch message.name {
+        case "nexoStatus":
+            guard let value = message.body as? String, let next = Connection(rawValue: value),
+                  next != .connecting else { return }
+            connection = next
+        case "nexoNotify":
+            guard let title = message.body as? String, !title.isEmpty, !isQuitting, !restarting else { return }
+            if let sound = NSSound(named: "Glass") { sound.play() }
+            else { NSSound.beep() }
+        case "nexoRestart":
+            if message.body as? String == "restart" { restart() }
+        case "nexoDrag":
+            guard let event = mouseDown, event.window == window else { return }
+            if event.clickCount == 2 { window.performZoom(nil) }
+            else { window.performDrag(with: event) }
+        case "nexoCopy":
+            guard let text = message.body as? String, text.utf8.count <= 1_000_000 else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        default: break
+        }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        guard frame.isMainFrame, trusted(frame.request.url), window.isVisible else {
+            completionHandler(nil)
+            return
+        }
+        let picker = NSOpenPanel()
+        picker.title = "Escolher foto"
+        picker.allowedContentTypes = [.jpeg, .png, .webP]
+        picker.allowsMultipleSelection = false
+        picker.canChooseDirectories = false
+        picker.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? picker.urls : nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        guard frame.isMainFrame, trusted(frame.request.url) else { completionHandler(false); return }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "Confirmar")
+        alert.addButton(withTitle: "Cancelar")
+        alert.beginSheetModal(for: window) { result in completionHandler(result == .alertFirstButtonReturn) }
+    }
+}
+
+let application = NSApplication.shared
+let desktop = Desktop()
+application.delegate = desktop
+application.setActivationPolicy(.regular)
+application.run()

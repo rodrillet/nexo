@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 382" width="1280" height="382" role="img" aria-labelledby="title desc" font-family="Inter, Helvetica Neue, Arial, sans-serif">
+  <title id="title">Nexo para macOS</title>
+  <desc id="desc">Pessoas e agentes no mesmo quadro. Tarefas em andamento, em revisão e concluídas.</desc>
+  <defs>
+    <radialGradient id="aura" cx=".7" cy=".5" r=".72">
+      <stop stop-color="#312756"/><stop offset="1" stop-color="#101114"/>
+    </radialGradient>
+    <pattern id="dots" x="10" y="10" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1" fill="#d4ceff" opacity=".18"/>
+    </pattern>
+    <linearGradient id="mask"><stop stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white"/></linearGradient>
+    <mask id="right"><rect x="475" width="805" height="382" fill="url(#mask)"/></mask>
+    <clipPath id="frame"><rect width="1280" height="382" rx="22"/></clipPath>
+    <g id="card">
+      <rect width="188" height="107" rx="11" fill="#25252e" stroke="#454453"/>
+      <rect x="15" y="17" width="48" height="5" rx="2.5" fill="#858499"/>
+      <path d="M15 40H145M15 56H94" stroke="#e5e3f5" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="21" cy="84" r="10" fill="currentColor"/>
+      <rect x="39" y="81" width="46" height="6" rx="3" fill="#808097"/>
+      <rect x="106" y="81" width="64" height="6" rx="3" fill="#454454"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="382" fill="url(#aura)"/>
+    <rect width="1280" height="382" fill="url(#dots)" mask="url(#right)"/>
+    <g transform="translate(64 93) scale(.82)">
+  <defs>
+    <linearGradient id="violet" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="45" y2="69">
+      <stop stop-color="#a48bff"/>
+      <stop offset=".26" stop-color="#795cfa"/>
+      <stop offset=".6" stop-color="#6741ee"/>
+      <stop offset=".85" stop-color="#6443e9"/>
+      <stop offset="1" stop-color="#32218f"/>
+    </linearGradient>
+    <linearGradient id="lilac" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="45" y2="69">
+      <stop stop-color="#d5c1ff"/>
+      <stop offset=".34" stop-color="#b398ff"/>
+      <stop offset=".68" stop-color="#9c7aff"/>
+      <stop offset=".85" stop-color="#956efd"/>
+      <stop offset="1" stop-color="#5435b7"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="38" y1="14" x2="45" y2="21">
+      <stop stop-color="#1c105c" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1c105c" stop-opacity=".45"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-width="15">
+    <path stroke="url(#violet)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(90 50 50)" stroke="url(#lilac)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(180 50 50)" stroke="url(#violet)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(270 50 50)" stroke="url(#lilac)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(90 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(180 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(270 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+  </g>
+    </g>
+    <text x="160" y="164" font-size="83" font-weight="700" letter-spacing="-4.8" fill="#fafaff">Nexo</text>
+    <text x="66" y="231" font-size="28" font-weight="500" letter-spacing="-.9" fill="#e2e1ea">Pessoas e agentes no mesmo quadro.</text>
+    <text x="67" y="278" font-size="18" letter-spacing=".2" fill="#b8b6cd">macOS   ·   MCP   ·   PostgreSQL   ·   GitHub</text>
+    <g transform="rotate(-9 910 175)" font-weight="600" font-size="17" letter-spacing="-.4">
+      <g transform="translate(575 74)" color="#ffbc58">
+        <rect width="212" height="480" rx="16" fill="#282323" stroke="#624c33" stroke-width="1.4"/>
+        <path stroke="#624c33" d="M0 56H212"/>
+        <circle cx="26" cy="29" r="9" stroke="#ffbc58" stroke-width="2" fill="none"/>
+        <path d="M0 -9 A9 9 0 0 1 0 9Z" transform="translate(26 29)" fill="#ffbc58" stroke="#ffbc58" stroke-width="1.7"/>
+        <text x="48" y="35" fill="#f4f2fd">Em andamento</text>
+        <use href="#card" x="12" y="69"/>
+        <rect x="118" y="150" width="26" height="6" rx="3" fill="#ffbc58"/>
+        <use href="#card" x="12" y="188"/>
+        <rect x="118" y="269" width="35" height="6" rx="3" fill="#ffbc58"/>
+        <use href="#card" x="12" y="307"/>
+        <rect x="118" y="388" width="26" height="6" rx="3" fill="#ffbc58"/>
+      </g>
+      <g transform="translate(800 34)" color="#b09aff">
+        <rect width="212" height="480" rx="16" fill="#242234" stroke="#534777" stroke-width="1.4"/>
+        <path stroke="#534777" d="M0 56H212"/>
+        <circle cx="26" cy="29" r="9" stroke="#b09aff" stroke-width="2" fill="none"/>
+        <path d="M0 -9 A9 9 0 1 1 -9 0H0Z" transform="translate(26 29)" fill="#b09aff" stroke="#b09aff" stroke-width="1.7"/>
+        <text x="48" y="35" fill="#f4f2fd">Em revisão</text>
+        <use href="#card" x="12" y="69"/>
+        <rect x="118" y="150" width="49" height="6" rx="3" fill="#b09aff"/>
+        <use href="#card" x="12" y="188"/>
+        <rect x="118" y="269" width="58" height="6" rx="3" fill="#b09aff"/>
+        <use href="#card" x="12" y="307"/>
+        <rect x="118" y="388" width="49" height="6" rx="3" fill="#b09aff"/>
+      </g>
+      <g transform="translate(1025 97)" color="#69e4b4">
+        <rect width="212" height="480" rx="16" fill="#182a29" stroke="#28534c" stroke-width="1.4"/>
+        <path stroke="#28534c" d="M0 56H212"/>
+        <circle cx="26" cy="29" r="9" stroke="#69e4b4" stroke-width="2" fill="none"/>
+        <path d="M-4 0 0 4 6 -4" transform="translate(26 29)" fill="none" stroke="#69e4b4" stroke-width="1.7"/>
+        <text x="48" y="35" fill="#f4f2fd">Concluído</text>
+        <use href="#card" x="12" y="69"/>
+        <rect x="118" y="150" width="64" height="6" rx="3" fill="#69e4b4"/>
+        <use href="#card" x="12" y="188"/>
+        <rect x="118" y="269" width="64" height="6" rx="3" fill="#69e4b4"/>
+        <use href="#card" x="12" y="307"/>
+        <rect x="118" y="388" width="64" height="6" rx="3" fill="#69e4b4"/>
+      </g>
+    </g>
+  </g>
+</svg>

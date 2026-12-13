@@ -1,0 +1,168 @@
+export const stages = ['todo', 'doing', 'review', 'done'] as const
+export type Stage = (typeof stages)[number]
+export type Priority = 'urgent' | 'high' | 'medium' | 'low'
+export const providers = [
+  'Codex',
+  'Claude',
+  'Gemini',
+  'Grokbot',
+  'Grok',
+  'Cursor',
+  'Copilot',
+  'Outro',
+] as const
+export type Provider = (typeof providers)[number]
+export type Agent = { id: string; projectId: string; name: string; provider: string }
+export type Session = {
+  id: string
+  processId: string
+  taskId: string
+  agent: string
+  client: string
+  externalId: string | null
+  startedAt: string
+  lastSeenAt: string
+  endedAt: string | null
+  active: boolean
+}
+export type Step = { title: string; done: boolean }
+export type Column = { id: string; name: string; status: Stage; color: string }
+export const defaultColumns: Column[] = [
+  { id: 'todo', name: 'A fazer', status: 'todo', color: '#9ca3af' },
+  { id: 'doing', name: 'Em andamento', status: 'doing', color: '#f5b82e' },
+  { id: 'review', name: 'Em revisão', status: 'review', color: '#9a80ef' },
+  { id: 'done', name: 'Concluído', status: 'done', color: '#39b984' },
+]
+export type Project = {
+  version: number
+  locked: boolean
+  deletedAt: string | null
+  columns: Column[]
+  allowedAgents: string[]
+  allowedProviders: string[]
+  labelColors: Record<string, string>
+  id: string
+  name: string
+  key: string
+  description: string
+  repo: string | null
+  color: string
+  createdAt: string
+  updatedAt: string
+}
+export type Trash = { projects: Project[]; tasks: Task[] }
+export type Task = {
+  columnId: string | null
+  locked: boolean
+  deletedAt: string | null
+  dependsOn: string[]
+  intervention: string | null
+  timerStartedAt: string | null
+  elapsedSeconds: number
+  lastAgent: string | null
+  id: string
+  projectId: string
+  number: number
+  title: string
+  description: string
+  status: Stage
+  priority: Priority
+  labels: string[]
+  assignee: string | null
+  position: number
+  version: number
+  handoff: string
+  dueDate: string | null
+  githubHash: string | null
+  githubIssue: number | null
+  createdAt: string
+  updatedAt: string
+  startedAt: string | null
+  completedAt: string | null
+  createdBy: string
+  createdSessionId: string | null
+  startedSessionId: string | null
+  color: string | null
+  steps: Step[]
+}
+export type Note = {
+  id: string
+  taskId: string
+  author: string
+  kind: 'comment' | 'analysis'
+  body: string
+  githubCommentId: number | null
+  createdAt: string
+}
+export type Activity = {
+  id: string
+  projectId: string
+  taskId: string | null
+  actor: string
+  action: string
+  sessionId?: string | null
+  previousHandoff?: string | null
+  createdAt: string
+}
+export type Snapshot = {
+  projects: Project[]
+  tasks: Task[]
+  notes: Note[]
+  activity: Activity[]
+  agents?: Agent[]
+  sessions?: Session[]
+}
+export type CreateProject = Pick<Project, 'name' | 'key'> &
+  Partial<
+    Pick<
+      Project,
+      'description' | 'repo' | 'color' | 'columns' | 'allowedAgents' | 'allowedProviders' | 'labelColors'
+    >
+  > & { actor?: string }
+export type UpdateProject = Partial<Omit<CreateProject, 'key'>> & {
+  projectId: string
+  version?: number
+  locked?: boolean
+}
+export type CreateTask = Pick<Task, 'projectId' | 'title'> &
+  Partial<
+    Pick<
+      Task,
+      | 'columnId'
+      | 'dependsOn'
+      | 'intervention'
+      | 'description'
+      | 'status'
+      | 'priority'
+      | 'labels'
+      | 'steps'
+      | 'color'
+      | 'assignee'
+      | 'handoff'
+      | 'dueDate'
+      | 'githubHash'
+      | 'githubIssue'
+    >
+  > & { actor?: string }
+export type UpdateTask = Partial<Omit<CreateTask, 'projectId'>> & {
+  taskId: string
+  version: number
+  beforeId?: string | null
+  locked?: boolean
+}
+export type AddNote = Pick<Note, 'taskId' | 'author' | 'body'> &
+  Partial<Pick<Note, 'kind' | 'githubCommentId'>>
+export interface Storage {
+  migrate(): Promise<void>
+  withGithubLock<T>(projectId: string, fn: () => Promise<T>): Promise<T>
+  snapshot(): Promise<Snapshot>
+  createProject(input: CreateProject): Promise<Project>
+  updateProject(input: UpdateProject): Promise<Project>
+  createTask(input: CreateTask): Promise<Task>
+  updateTask(input: UpdateTask): Promise<Task>
+  addNote(input: AddNote): Promise<Note>
+  linkNote(input: { noteId: string; githubCommentId: number; body?: string }): Promise<Note>
+  claimNext(input: { projectId: string; agent: string; replaceSessionId?: string }): Promise<Task | null>
+  context(input: { projectId: string; agent?: string; taskId?: string }): Promise<unknown>
+  metrics(input: { projectId: string }): Promise<unknown>
+}

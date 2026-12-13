@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+.env*
+!.env.example
+.DS_Store
+*.log
+.test-*
+
+# Dados do aplicativo e material privado de implantação
+.impeccable/
+**/config.env
+**/preferences.json
+**/mcp-token
+**/profiles/
+**/secrets/
+**/.secrets/
+**/backups/
+*.dump
+*.key
+*.pem
+*.p12

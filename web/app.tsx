@@ -1,0 +1,912 @@
+import { Admin, MonitorPanel, Library, Confirm, type ProjectTab } from './management'
+import { LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
+import { Hints } from './hints'
+import { useState, useRef, useEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
+import {
+  Search,
+  PanelLeft,
+  SquareKanban,
+  ChartNoAxesColumn,
+  Activity,
+  Plus,
+  Settings,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  Pencil,
+  EyeOff,
+  X,
+  Check,
+  FolderKanban,
+  Cable,
+  Command,
+  CircleAlert,
+  RefreshCw,
+  Folder,
+  WifiOff,
+  Keyboard,
+} from './icons'
+import type { Task, Project, Stage, Snapshot } from '../server/types'
+import {
+  Logo,
+  ProjectIcon,
+  Pop,
+  Option,
+  Empty,
+  call,
+  github,
+  sample,
+  type Prefs,
+  type Init,
+  type Run,
+  type GH,
+  titleKey,
+} from './ui'
+import { ProjectForm, TaskView, Find } from './editors'
+import { MCP, GitHubPanel } from './panels'
+import { Settings as Preferences, Setup } from './setup'
+import { Workspace, native } from './controls'
+import { AgentForm } from './task-flow'
+import { Stats, Timeline } from './insights'
+import type { GitEvent } from '../server/github-events'
+import { Board, needs } from './board'
+import './style.css'
+import './workspace.css'
+import './v3.css'
+
+type Dialog =
+  | 'admin'
+  | 'trash'
+  | 'library'
+  | 'health'
+  | 'project'
+  | 'edit'
+  | 'mcp'
+  | 'github'
+  | 'settings'
+  | 'task'
+  | 'search'
+  | 'agent'
+  | 'keys'
+  | 'connection'
+  | ''
+type Page = 'Tarefas' | 'Atividade' | 'Métricas'
+function App() {
+  const [init, setInit] = useState<Init>(),
+    [prefs, setPrefs] = useState<Prefs>({}),
+    [data, setData] = useState<Snapshot & { git?: GitEvent[]; syncError?: boolean }>(),
+    [current, setCurrent] = useState(''),
+    [online, setOnline] = useState(false),
+    [gh, setGh] = useState<GH>({ connected: false })
+  const [narrow, setNarrow] = useState(window.innerWidth < 980),
+    [drawer, setDrawer] = useState(false)
+  useEffect(() => {
+    const resize = () => {
+      setNarrow(window.innerWidth < 980)
+      setDrawer(false)
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  function toggleSidebar() {
+    if (narrow) setDrawer(!drawer)
+    else save({ collapsed: !prefs.collapsed })
+  }
+  const [sessionsFirst, focusSessions] = useState(false)
+  const [initial, I] = useState<ProjectTab>('columns'),
+    [mine, mineOnly] = useState(false),
+    [columnId, col] = useState<string>()
+  function manage(tab: ProjectTab) {
+    I(tab)
+    show('admin')
+  }
+  const [page, go] = useState<Page>('Tarefas'),
+    [dialog, show] = useState<Dialog>(''),
+    [stage, setStage] = useState<Stage>('todo'),
+    [id, setId] = useState(''),
+    [agent, setAgent] = useState('')
+  const [toast, setToast] = useState({ text: '', error: false }),
+    [error, fail] = useState('')
+  const timer = useRef(0),
+    revision = useRef(0),
+    chosen = useRef(''),
+    ready = useRef(false),
+    live = useRef(false)
+  const projects = data?.projects.filter((p) => !prefs.hidden?.includes(p.id)) || []
+  const p = projects.find((p) => p.id === current),
+    tasks = data?.tasks || [],
+    done = tasks.filter((t) => t.status === 'done').length
+  const agents = [
+    ...new Set([
+      ...(data?.agents || []).map((a) => a.name),
+      ...tasks.map((t) => t.assignee).filter((x): x is string => !!x),
+    ]),
+  ].sort((a, b) => (a === 'Codex' ? -1 : b === 'Codex' ? 1 : a.localeCompare(b)))
+  const actor = prefs.name || 'Você'
+  const previous = useRef<{ id: string; tasks: Task[] } | null>(null)
+  useEffect(() => {
+    if (!data || !p) return
+    const last = previous.current
+    previous.current = { id: p.id, tasks }
+    if (!last || last.id !== p.id || last.tasks === tasks) return
+    const old = new Map(last.tasks.map((t) => [t.id, t]))
+    const changes = tasks.flatMap((t) => {
+      const prior = old.get(t.id)
+      const action = !prior
+        ? 'Nova tarefa'
+        : t.intervention && prior.intervention !== t.intervention
+          ? 'Precisa de você'
+          : t.assignee === actor && prior.assignee !== actor && t.status !== 'done'
+            ? 'Atribuída a você'
+            : t.status !== prior.status || t.columnId !== prior.columnId
+              ? 'Mudou de etapa'
+              : ''
+      return action ? [action + ' · ' + titleKey(p, t) + ' · ' + t.title] : []
+    })
+    if (changes.length) {
+      const text = changes.length === 1 ? changes[0] : changes.length + ' atualizações no quadro'
+      if (prefs.sound !== false) native('nexoNotify', text.slice(0, 160))
+      if (!document.querySelector('dialog[open]')) message(text)
+    }
+  }, [data, p, prefs.sound])
+  function message(text: string, error = false) {
+    clearTimeout(timer.current)
+    setToast({ text, error })
+    timer.current = window.setTimeout(() => setToast({ text: '', error: false }), error ? 7500 : 2800)
+  }
+  async function refresh() {
+    const token = ++revision.current
+    try {
+      const info = await call<Snapshot>('board', { projectId: chosen.current || undefined })
+      if (token !== revision.current) return
+      const project = chosen.current || info.projects[0]?.id || ''
+      chosen.current = project
+      setCurrent(project)
+      setData(info)
+      fail('')
+      setOnline(live.current)
+    } catch (e) {
+      if (token !== revision.current) return
+      setOnline(false)
+      fail((e as Error).message)
+      if (chosen.current && /encontrado|lixeira/.test((e as Error).message)) {
+        chosen.current = ''
+        void refresh()
+      }
+    }
+  }
+  const githubCheck = async () => {
+    setGh(await call<GH>('github_status').catch(() => ({ connected: false })))
+  }
+  useEffect(() => {
+    let debounce = 0
+    const schedule = () => {
+      if (!ready.current) return
+      clearTimeout(debounce)
+      debounce = window.setTimeout(refresh, 100)
+    }
+    const stream = new EventSource('events')
+    stream.onmessage = (e) => {
+      if (e.data === 'reload' && ready.current) {
+        location.reload()
+        return
+      }
+      if (e.data === 'offline') {
+        live.current = false
+        setOnline(false)
+        return
+      }
+      if (e.data === 'online') {
+        live.current = true
+        setOnline(true)
+      }
+      schedule()
+    }
+    stream.onerror = () => {
+      live.current = false
+      setOnline(false)
+    }
+    call<Init>('init')
+      .then(async (x) => {
+        setInit(x)
+        setPrefs(x.preferences)
+        if (!x.configured) return
+        chosen.current = x.preferences.last || ''
+        ready.current = true
+        await refresh()
+      })
+      .catch((e) => fail(e.message))
+    void githubCheck()
+    const sessionsCheck = setInterval(() => {
+      if (live.current && ready.current && document.visibilityState === 'visible') schedule()
+    }, 45000)
+    const polling = setInterval(() => {
+      if (!live.current) schedule()
+    }, 7500)
+    window.addEventListener('focus', schedule)
+    return () => {
+      stream.close()
+      clearTimeout(debounce)
+      clearInterval(polling)
+      clearInterval(sessionsCheck)
+      window.removeEventListener('focus', schedule)
+    }
+  }, [])
+  useEffect(() => {
+    if (init)
+      native(
+        'nexoStatus',
+        !init.configured ? (init.startupError ? 'unavailable' : 'setup') : online ? 'online' : 'offline',
+      )
+  }, [init, online])
+  const run: Run = async <T,>(op: Parameters<Run>[0], input: object = {}, text?: string) => {
+    try {
+      const value = await call<T>(op, input)
+      if (op === 'trash_project') {
+        chosen.current = projects.find((x) => x.id !== current)?.id || ''
+        void save({ last: chosen.current || undefined })
+      }
+      if (!['github_repos', 'github_status'].includes(op)) await refresh()
+      if (text) message(text)
+      return value
+    } catch (e) {
+      message((e as Error).message, true)
+      void refresh()
+    }
+  }
+  async function save(changes: Prefs) {
+    try {
+      await call('settings', changes)
+      setPrefs((old) => ({ ...old, ...changes }))
+      return true
+    } catch {
+      message('Falha ao salvar as preferências.', true)
+      return false
+    }
+  }
+  function switchTo(next: Project) {
+    chosen.current = next.id
+    save({ last: next.id })
+    setAgent('')
+    mineOnly(false)
+    go('Tarefas')
+    show('')
+    void refresh()
+  }
+  function close() {
+    focusSessions(false)
+    show('')
+  }
+  function create(s: Stage = 'todo', lane?: string) {
+    if (p?.locked) {
+      message('Desbloqueie o projeto para criar tarefas.', true)
+      return
+    }
+    col(lane)
+    focusSessions(false)
+    setId('')
+    setStage(s)
+    show('task')
+  }
+  function open(t: Task) {
+    focusSessions(false)
+    setId(t.id)
+    show('task')
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!ready.current || document.querySelector('dialog[open]')) return
+      if (
+        !e.metaKey &&
+        !e.ctrlKey &&
+        e.target instanceof HTMLElement &&
+        e.target.closest('input,textarea,[contenteditable=true]')
+      )
+        return
+      if (e.key === 'Escape') setDrawer(false)
+      if (e.metaKey || e.ctrlKey) {
+        if (e.shiftKey && e.key.toLowerCase() === 'l') {
+          e.preventDefault()
+          show('library')
+        }
+        if (e.shiftKey && e.key.toLowerCase() === 'f' && p) {
+          e.preventDefault()
+          go('Tarefas')
+          setAgent('')
+          mineOnly(true)
+        }
+        if (e.key.toLowerCase() === 'k' && p) {
+          e.preventDefault()
+          show('search')
+        }
+        if (e.key === 'b') {
+          e.preventDefault()
+          toggleSidebar()
+        }
+        if (e.shiftKey && e.key.toLowerCase() === 'm') {
+          e.preventDefault()
+          show('mcp')
+        }
+        if (['1', '2', '3'].includes(e.key) && p) {
+          e.preventDefault()
+          go((['Tarefas', 'Atividade', 'Métricas'] as const)[Number(e.key) - 1])
+        }
+        if (e.key.toLowerCase() === 'n') {
+          e.preventDefault()
+          if (p && !e.shiftKey) create()
+          else show('project')
+        }
+        if (e.key === ',') {
+          e.preventDefault()
+          show('settings')
+        }
+      } else if (e.key === 'c' && !e.altKey && p) create()
+    }
+    function command(e: Event) {
+      if (!ready.current) return
+      if (document.querySelector('dialog[open]')) {
+        message('Conclua ou feche o painel aberto antes de usar o menu.', true)
+        return
+      }
+      const action = (e as CustomEvent<string>).detail
+      if (action === 'task') {
+        if (p) create()
+        else show('project')
+      }
+      if (action === 'settings' || action === 'mcp') show(action)
+    }
+    window.addEventListener('nexo-command', command)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('nexo-command', command)
+    }
+  }, [p, prefs.collapsed, narrow, drawer])
+  const active = tasks.find((t) => t.id === id)
+  const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
+  const alert = toast.text ? (
+    <div role="status" className={'toast ' + (toast.error ? 'error' : '')}>
+      {toast.error ? <CircleAlert /> : <Check />}
+      {toast.text}
+      <button className="icon" onClick={() => setToast({ text: '', error: false })}>
+        <X />
+      </button>
+    </div>
+  ) : null
+  const modal = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+  if (init && !init.configured)
+    return (
+      <div className="app onboarding" data-theme={prefs.theme || 'dark'}>
+        <Setup init={init} first />
+      </div>
+    )
+  if (!data || !init)
+    return (
+      <div className="startup">
+        <img src="mark.svg" width="40" alt="Nexo" />
+        {error ? (
+          <>
+            <p>{error}</p>
+            <button className="btn" onClick={() => location.reload()}>
+              <RefreshCw />
+              Tentar novamente
+            </button>
+          </>
+        ) : (
+          <div className="loadbar" />
+        )}
+      </div>
+    )
+  const sidebar = narrow ? drawer : !prefs.collapsed
+  const activeSessions = data.sessions?.filter((s) => s.active) || []
+  return (
+    <Workspace.Provider
+      value={{
+        project: p,
+        tasks,
+        agents: data.agents || [],
+        sessions: data.sessions || [],
+        git: data.git || [],
+        actor,
+        photo: prefs.photo,
+      }}
+    >
+      <div
+        data-density={prefs.density || 'normal'}
+        className={'app ' + (init.desktop ? 'desktop ' : '') + (sidebar ? '' : 'collapsed')}
+        data-theme={prefs.theme || 'dark'}
+      >
+        <Hints />
+        {sidebar && (
+          <aside
+            onClick={(e) => {
+              if (narrow && (e.target as HTMLElement).closest('button')) setDrawer(false)
+            }}
+          >
+            <div className="brand">
+              <img src="mark.svg" alt="" width="28" height="28" />
+              Nexo
+              <div className="spacer" />
+              <button
+                className="icon"
+                aria-label="Recolher barra lateral"
+                title="Recolher barra lateral"
+                onClick={toggleSidebar}
+              >
+                <PanelLeft />
+              </button>
+            </div>
+            <button className="search" aria-label="Buscar" onClick={() => show('search')} disabled={!p}>
+              <Search />
+              Buscar
+              <kbd>
+                <Command size={11} /> K
+              </kbd>
+            </button>
+            <nav>
+              {(
+                [
+                  ['Tarefas', SquareKanban],
+                  ['Atividade', Activity],
+                  ['Métricas', ChartNoAxesColumn],
+                ] as const
+              ).map(([name, Icon]) => (
+                <button
+                  key={name}
+                  className={'nav-item ' + (page === name && !mine ? 'selected' : '')}
+                  disabled={!p}
+                  onClick={() => {
+                    setAgent('')
+                    mineOnly(false)
+                    go(name)
+                  }}
+                >
+                  <Icon />
+                  {name}
+                  {name === 'Tarefas' && p && <span className="nav-num">{tasks.length}</span>}
+                </button>
+              ))}
+              <button
+                className={'nav-item ' + (mine ? 'selected' : '')}
+                disabled={!p}
+                onClick={() => {
+                  mineOnly(!mine)
+                  setAgent('')
+                  go('Tarefas')
+                }}
+              >
+                <Inbox />
+                Minhas tarefas<span className="nav-num">{tasks.filter((t) => needs(t, actor)).length}</span>
+              </button>
+              <h4>
+                Projetos
+                <button
+                  className="icon tiny"
+                  title="Criar projeto"
+                  aria-label="Criar projeto"
+                  onClick={() => show('project')}
+                >
+                  <Plus />
+                </button>
+              </h4>
+              {projects.map((x) => (
+                <button
+                  key={x.id}
+                  className={'nav-item project ' + (x.id === current ? 'current' : '')}
+                  onClick={() => switchTo(x)}
+                >
+                  <ProjectIcon p={x} />
+                  <span>{x.name}</span>
+                  {x.id === current && <span className="dot" />}
+                </button>
+              ))}
+              <button className="nav-item muted" onClick={() => show('project')}>
+                <Plus />
+                Novo projeto
+              </button>
+              <button
+                className="nav-item muted"
+                onClick={() => show('library')}
+                title="Ver projetos ocultos, restaurar ou excluir itens para sempre"
+              >
+                <Trash2 />
+                Ocultos e lixeira
+              </button>
+              {p && (
+                <>
+                  <h4>
+                    Agentes e equipe
+                    <button
+                      className="icon tiny"
+                      onClick={() => show('agent')}
+                      aria-label="Novo agente"
+                      title="Novo agente"
+                    >
+                      <Plus />
+                    </button>
+                  </h4>
+                  {!agents.length && (
+                    <button className="nav-item muted" onClick={() => show('agent')}>
+                      <Plus />
+                      Criar agente
+                    </button>
+                  )}
+                  {agents.map((a) => (
+                    <button
+                      key={a}
+                      className={'nav-item ' + (agent === a ? 'current' : '')}
+                      onClick={() => {
+                        setAgent(a === agent ? '' : a)
+                        go('Tarefas')
+                      }}
+                    >
+                      <Logo name={a} size={20} />
+                      <span>{a}</span>
+                      {activeSessions.some((s) => s.agent === a) && (
+                        <i className="running" title="Sessão MCP ativa" />
+                      )}
+                      <span className="nav-num" title="Tarefas em aberto">
+                        {tasks.filter((t) => t.assignee === a && t.status !== 'done').length}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
+            </nav>
+            <div className="aside-bottom">
+              <button className="nav-item" onClick={() => show('health')}>
+                <Radio />
+                Sistema
+              </button>
+              <button className="nav-item" onClick={() => show('mcp')}>
+                <Cable />
+                Agentes MCP
+              </button>
+              <button className="nav-item" onClick={() => show('settings')}>
+                <Settings />
+                Configurações
+              </button>
+            </div>
+            <button className="user" onClick={() => show('settings')}>
+              <Logo name={!prefs.photo && actor === 'Você' && gh.login ? gh.login : actor} size={31} />
+              <span>{actor === 'Você' && gh.login ? gh.login : actor}</span>
+              <Ellipsis className="end" />
+            </button>
+          </aside>
+        )}
+        {sidebar && narrow && (
+          <button aria-label="Fechar navegação" className="nav-cover" onClick={() => setDrawer(false)} />
+        )}
+        <main>
+          <div className="top">
+            {!sidebar && (
+              <button className="icon" onClick={toggleSidebar} title="Mostrar barra lateral">
+                <PanelLeft />
+              </button>
+            )}
+            <Folder size={16} />
+            Projetos
+            {p && (
+              <>
+                <ChevronRight size={14} />
+                <Pop
+                  title="Escolher projeto"
+                  align="left"
+                  className="crumb"
+                  button={
+                    <>
+                      <ProjectIcon p={p} />
+                      <strong>{p.name}</strong>
+                      <ChevronDown size={14} />
+                    </>
+                  }
+                >
+                  {projects.map((x) => (
+                    <Option key={x.id} active={p.id === x.id} action={() => switchTo(x)}>
+                      <ProjectIcon p={x} />
+                      {x.name}
+                    </Option>
+                  ))}
+                  <hr />
+                  <button className="option" onClick={() => show('project')}>
+                    <Plus />
+                    Novo projeto
+                  </button>
+                </Pop>
+                {sample(p) && <span className="example">Exemplo</span>}
+              </>
+            )}
+            <div className="spacer" />
+            <button
+              className="icon keys-open"
+              onClick={() => show('keys')}
+              title="Atalhos do teclado"
+              aria-label="Atalhos do teclado"
+            >
+              <Keyboard />
+            </button>
+            <span
+              title={online ? 'Atualizações do PostgreSQL ativas' : 'Tentando reconectar ao PostgreSQL'}
+              className={'live ' + (online ? '' : 'disconnected')}
+            >
+              <i />
+              {online ? 'Ao vivo' : 'Reconectando'}
+            </span>
+            <span className="divider" />
+            {p && (
+              <button className="github" onClick={() => show('github')}>
+                {github(17)}
+                <span>{p.repo || 'GitHub'}</span>
+              </button>
+            )}
+            {p && (
+              <button
+                className="icon"
+                title="Convidar pessoas, conectar agentes remotos e revisar acessos"
+                aria-label="Compartilhar projeto"
+                onClick={() => manage('members')}
+              >
+                <UsersRound />
+              </button>
+            )}
+            {p && (
+              <Pop title="Opções do projeto" className="icon" button={<Ellipsis />}>
+                <button className="option" onClick={() => show('edit')}>
+                  <Pencil />
+                  Editar projeto
+                </button>
+                <button className="option" onClick={() => show('mcp')}>
+                  <Cable />
+                  Conectar agentes
+                </button>
+                <button className="option" onClick={() => manage('columns')}>
+                  <Columns3 />
+                  Configurar etapas
+                </button>
+                <button className="option" onClick={() => manage('badges')}>
+                  <Tag />
+                  Gerenciar badges
+                </button>
+                <button className="option" onClick={() => manage('policy')}>
+                  <UsersRound />
+                  Permissões dos agentes
+                </button>
+                <button className="option" onClick={() => manage('audit')}>
+                  <Activity />
+                  Auditoria de acessos
+                </button>
+                <hr />
+                <button
+                  className="option"
+                  onClick={() =>
+                    run('update_project', { projectId: p.id, version: p.version, actor, locked: !p.locked })
+                  }
+                >
+                  <LockKeyhole />
+                  {p.locked ? 'Desbloquear' : 'Bloquear'} projeto
+                </button>
+                <button
+                  className="option"
+                  onClick={async () => {
+                    if (!(await save({ hidden: [...(prefs.hidden || []), p.id] }))) return
+                    const next = projects.find((x) => x.id !== p.id)
+                    if (next) switchTo(next)
+                    message('Projeto oculto neste Mac. Restaure em Ocultos e lixeira.')
+                  }}
+                >
+                  <EyeOff />
+                  Ocultar projeto
+                </button>
+                <button className="option danger" disabled={p.locked} onClick={() => show('trash')}>
+                  <Trash2 />
+                  Excluir projeto
+                </button>
+              </Pop>
+            )}
+          </div>
+          {!online && (
+            <div className="offline" role="alert">
+              <WifiOff size={16} />
+              Banco offline. Reconectando… <button onClick={() => show('connection')}>Ver conexão</button>
+            </div>
+          )}
+          {online && data.syncError && (
+            <div className="offline" role="alert">
+              Falha ao sincronizar eventos do GitHub.
+              <button onClick={() => show('github')}>Ver GitHub</button>
+            </div>
+          )}
+          {p ? (
+            <div className="work">
+              <div className="page-title">
+                <h1>{mine && page === 'Tarefas' ? 'Minhas tarefas' : page}</h1>
+                {p.locked && (
+                  <button
+                    className="attention"
+                    onClick={() =>
+                      run('update_project', { projectId: p.id, actor, version: p.version, locked: false })
+                    }
+                  >
+                    <LockKeyhole size={14} />
+                    Desbloquear
+                  </button>
+                )}
+                {page === 'Tarefas' && (
+                  <div className="progress" title={progress + '% das tarefas concluídas'}>
+                    <div className="progress-bar">
+                      <i style={{ width: progress + '%' }} />
+                    </div>
+                    <strong>{progress}%</strong>
+                    <span>
+                      {done} de {tasks.length} concluídas
+                    </span>
+                  </div>
+                )}
+                <div className="spacer" />
+                {activeSessions.length > 0 && (
+                  <Pop
+                    title="Sessões ativas"
+                    className="session-count"
+                    button={
+                      <>
+                        <i className="running" />
+                        {activeSessions.length}{' '}
+                        {activeSessions.length === 1 ? 'sessão ativa' : 'sessões ativas'}
+                        <ChevronDown size={13} />
+                      </>
+                    }
+                  >
+                    <b>Em execução</b>
+                    {activeSessions.map((s) => {
+                      const item = tasks.find((t) => t.id === s.taskId)
+                      return (
+                        item && (
+                          <button
+                            key={s.id}
+                            className="option session-task"
+                            onClick={() => {
+                              focusSessions(true)
+                              setId(item.id)
+                              show('task')
+                            }}
+                          >
+                            <Logo name={s.agent} />
+                            <span>
+                              <strong>
+                                {s.agent} · {titleKey(p, item)}
+                              </strong>
+                              <small>{item.title}</small>
+                            </span>
+                          </button>
+                        )
+                      )
+                    })}
+                    <hr />
+                    <button className="option" onClick={() => show('mcp')}>
+                      <Cable />
+                      Conectar agentes
+                    </button>
+                  </Pop>
+                )}
+                <button className="btn primary new" disabled={p.locked} onClick={() => create()}>
+                  <Plus />
+                  Nova tarefa<kbd>C</kbd>
+                </button>
+              </div>
+              {page === 'Tarefas' && tasks.length === 0 && (
+                <div className="first-steps">
+                  <div>
+                    <strong>Comece em {p.name}</strong>
+                    <small>
+                      {p.description || 'Defina a primeira entrega e escolha quem vai assumir o trabalho.'}
+                    </small>
+                  </div>
+                  <div className="row">
+                    <button className="btn" onClick={() => create()}>
+                      <Plus />
+                      Criar tarefa
+                    </button>
+                    <button className="btn" onClick={() => show('mcp')}>
+                      <Cable />
+                      Conectar agente
+                    </button>
+                    <button className="btn" onClick={() => show('github')}>
+                      {github(16)}
+                      {p.repo ? 'Importar issues' : 'Vincular GitHub'}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {page === 'Tarefas' && (
+                <Board
+                  key={p.id}
+                  prefs={prefs}
+                  save={save}
+                  mine={mine}
+                  resetMine={() => mineOnly(false)}
+                  manage={() => manage('columns')}
+                  {...{ p, tasks, run, open, create, actor, agent, setAgent, agents, notes: data.notes }}
+                />
+              )}
+              {page === 'Métricas' && (
+                <Stats
+                  p={p}
+                  open={(id) => {
+                    setId(id)
+                    show('task')
+                  }}
+                  tasks={tasks}
+                  fail={(s) => message(s, true)}
+                />
+              )}
+              {page === 'Atividade' && (
+                <Timeline
+                  tasks={tasks}
+                  p={p}
+                  data={data.activity}
+                  open={(id) => {
+                    setId(id)
+                    show('task')
+                  }}
+                />
+              )}
+            </div>
+          ) : (
+            <Empty
+              icon={FolderKanban}
+              title={data.projects.length ? 'Nenhum projeto visível' : 'Crie seu primeiro projeto'}
+            >
+              <p>Organize as tarefas e conecte os agentes pelo MCP.</p>
+              <button className="btn primary" onClick={() => show('project')}>
+                <Plus />
+                Novo projeto
+              </button>
+            </Empty>
+          )}
+        </main>
+        {dialog === 'health' && (
+          <MonitorPanel init={init} close={close} sound={prefs.sound !== false} save={save} />
+        )}
+        {dialog === 'library' && (
+          <Library projects={data.projects} select={switchTo} {...{ prefs, save, close, run, actor }} />
+        )}
+        {p && dialog === 'admin' && <Admin {...{ p, initial, actor, run, close, init }} />}
+        {p && dialog === 'trash' && <Confirm target={p} {...{ close, run, actor }} />}
+        {(dialog === 'project' || dialog === 'edit') && (
+          <ProjectForm
+            p={dialog === 'edit' ? p : undefined}
+            select={switchTo}
+            {...{ gh, run, actor, close }}
+          />
+        )}
+        {p && dialog === 'task' && (!id || active) && (
+          <TaskView
+            key={id}
+            sessionsFirst={sessionsFirst}
+            columnId={columnId}
+            {...{ p, t: active, stage, agents, run, actor, close }}
+            notes={data.notes.filter((n) => n.taskId === id)}
+            history={data.activity.filter((a) => a.taskId === id)}
+          />
+        )}
+        {p && dialog === 'search' && <Find {...{ p, tasks, open, close }} />}
+        {p && dialog === 'github' && (
+          <GitHubPanel {...{ p, gh, close, run }} edit={() => show('edit')} recheck={githubCheck} />
+        )}
+        {dialog === 'mcp' && <MCP {...{ p, init, close, agent, run, online }} />}
+        {dialog === 'agent' && p && <AgentForm p={p} close={close} run={run} />}
+        {['settings', 'keys', 'connection'].includes(dialog) && (
+          <Preferences
+            initial={dialog === 'settings' ? 'profile' : dialog}
+            {...{ prefs, init, save, close }}
+            projects={data.projects}
+          />
+        )}
+        {toast.error && modal && dialog ? createPortal(alert, modal) : alert}
+      </div>
+    </Workspace.Provider>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

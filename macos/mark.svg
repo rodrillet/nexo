@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100" role="img" aria-label="Nexo">
+  <defs>
+    <linearGradient id="violet" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="45" y2="69">
+      <stop stop-color="#a48bff"/>
+      <stop offset=".26" stop-color="#795cfa"/>
+      <stop offset=".6" stop-color="#6741ee"/>
+      <stop offset=".85" stop-color="#6443e9"/>
+      <stop offset="1" stop-color="#32218f"/>
+    </linearGradient>
+    <linearGradient id="lilac" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="45" y2="69">
+      <stop stop-color="#d5c1ff"/>
+      <stop offset=".34" stop-color="#b398ff"/>
+      <stop offset=".68" stop-color="#9c7aff"/>
+      <stop offset=".85" stop-color="#956efd"/>
+      <stop offset="1" stop-color="#5435b7"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="38" y1="14" x2="45" y2="21">
+      <stop stop-color="#1c105c" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1c105c" stop-opacity=".45"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-width="15">
+    <path stroke="url(#violet)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(90 50 50)" stroke="url(#lilac)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(180 50 50)" stroke="url(#violet)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path transform="rotate(270 50 50)" stroke="url(#lilac)" d="M44.947 68.947L14 38A16.97057 16.97057 0 0 1 38 14L44.947 20.947"/>
+    <path stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(90 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(180 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+    <path transform="rotate(270 50 50)" stroke="url(#fold)" d="M38 14L44.947 20.947"/>
+  </g>
+</svg>

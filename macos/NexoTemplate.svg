@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 100 100">
+  <g fill="none" stroke-width="14" stroke="black">
+    <path d="M41.250 65.250L14 38A16.97057 16.97057 0 0 1 38 14L41.250 17.250"/>
+    <path transform="rotate(90 50 50)" d="M41.250 65.250L14 38A16.97057 16.97057 0 0 1 38 14L41.250 17.250"/>
+    <path transform="rotate(180 50 50)" d="M41.250 65.250L14 38A16.97057 16.97057 0 0 1 38 14L41.250 17.250"/>
+    <path transform="rotate(270 50 50)" d="M41.250 65.250L14 38A16.97057 16.97057 0 0 1 38 14L41.250 17.250"/>
+  </g>
+</svg>

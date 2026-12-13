@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { on } from 'node:events'
+import test from 'node:test'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { Client as Postgres } from 'pg'
+import type { Note, Project, Task, Session } from '../server/types.js'
+
+const uri = process.env.NEXO_MCP_TEST_URL
+
+// NOTIFY usa um canal comum mesmo se outras suítes testarem esquemas isolados.
+async function waitForChange(db: Postgres, projectId: string) {
+  for await (const [event] of on(db, 'notification', { signal: AbortSignal.timeout(5000) })) {
+    if (event.channel === 'nexo_change' && event.payload === projectId) return
+  }
+  assert.fail('A conexão fechou antes da notificação da tarefa.')
+}
+
+async function session<T>(url: string, run: (client: Client) => Promise<T>) {
+  const client = new Client({ name: 'nexo-integration-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', 'tsx', 'server/mcp.ts'],
+    env: { NEXO_DATABASE_URL: url, NEXO_SSH_HOST: '' },
+  })
+  try {
+    await client.connect(transport)
+    assert.equal(client.getServerVersion()?.name, 'nexo')
+    assert.equal(client.getServerVersion()?.version, '0.3.0')
+    return await run(client)
+  } finally {
+    await client.close()
+  }
+}
+
+async function call<T>(client: Client, name: string, args: Record<string, unknown>) {
+  const response = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }))
+  const result = response.content[0]
+  assert.equal(result?.type, 'text')
+  if (response.isError) throw new Error(result.text)
+  return JSON.parse(result.text) as T
+}
+
+test(
+  'MCP stdio preserva a fila, a versão e o contexto entre processos',
+  {
+    skip: !uri && 'Defina NEXO_MCP_TEST_URL para um PostgreSQL local de testes.',
+    timeout: 45000,
+  },
+  async () => {
+    const url = new URL(uri!)
+    const host = url.searchParams.get('host') ?? url.hostname
+    assert.ok(
+      ['127.0.0.1', 'localhost', '[::1]'].includes(host) || host.startsWith('/'),
+      'Use um PostgreSQL local.',
+    )
+    const namespace = 'nexo_mcp_' + randomUUID().replaceAll('-', '')
+    const db = new Postgres({ connectionString: url.href })
+    await db.connect()
+    try {
+      await db.query('CREATE SCHEMA ' + namespace)
+      url.searchParams.set('options', '-c search_path=' + namespace)
+      await db.query('LISTEN nexo_change')
+      const agent = 'Codex'
+      const handoff = 'Migração validada. Conferir a exportação antes de fechar.'
+      const body = 'A análise encontrou dois tipos de planilha.'
+      const { projectId, taskId, version, nextId } = await session(url.href, async (client) => {
+        const { tools } = await client.listTools()
+        assert.equal(tools.length, 34)
+        assert.match(client.getInstructions() ?? '', /create_agent/)
+        assert.ok(tools.some((tool) => tool.name === 'create_agent'))
+        assert.equal(tools.find((tool) => tool.name === 'get_context')?.annotations?.readOnlyHint, true)
+        assert.equal(tools.find((tool) => tool.name === 'github_publish')?.annotations?.openWorldHint, true)
+        for (const tool of tools.filter((t) => ['create_task', 'update_task', 'add_note'].includes(t.name))) {
+          for (const key of ['githubIssue', 'githubHash', 'githubCommentId'])
+            assert.ok(!(key in (tool.inputSchema.properties ?? {})))
+        }
+        assert.deepEqual(await call(client, 'list_projects', {}), [])
+        const { id: projectId } = await call<Project>(client, 'create_project', {
+          name: 'Importação',
+          key: 'IMP',
+        })
+        const task = await call<Task>(client, 'create_task', {
+          projectId,
+          title: 'Importar CSV',
+          actor: 'Orquestrador',
+          clientSessionId: 'codex-impl-001',
+        })
+        assert.equal(task.createdBy, 'Orquestrador')
+        assert.ok(task.createdSessionId)
+        assert.equal(task.startedSessionId, null)
+        const second = await call<Task>(client, 'create_task', { projectId, title: 'Revisar relatório' })
+        const current = await call<Task>(client, 'claim_next', { projectId, agent })
+        assert.equal(current.id, task.id)
+        assert.equal(current.status, 'doing')
+        assert.equal(current.assignee, agent)
+        const executions = await call<Session[]>(client, 'list_sessions', { projectId, taskId: task.id })
+        assert.equal(executions.length, 2)
+        assert.equal(executions[0].id, current.startedSessionId)
+        assert.equal(executions[0].active, true)
+        assert.equal(executions[1].id, current.createdSessionId)
+        assert.equal(executions[0].processId, executions[1].processId)
+        assert.equal(executions[0].externalId, 'codex-impl-001')
+        await assert.rejects(
+          call(client, 'claim_next', { projectId, agent, clientSessionId: 'troca-indevida' }),
+          /outra sessão/,
+        )
+        const saved = await call<Task>(client, 'update_task', {
+          taskId: task.id,
+          version: current.version,
+          handoff,
+          actor: agent,
+        })
+        await call(client, 'add_note', { taskId: task.id, author: agent, body, kind: 'analysis' })
+        return { projectId, taskId: task.id, version: saved.version, nextId: second.id }
+      })
+
+      await session(url.href, async (client) => {
+        const projects = await call<Project[]>(client, 'list_projects', {})
+        assert.deepEqual(
+          projects.map((p) => p.id),
+          [projectId],
+        )
+        const context = await call<{ current: Task; next: Task; notes: Note[] }>(client, 'get_context', {
+          projectId,
+          agent,
+        })
+        const pending = await call<Task[]>(client, 'list_tasks', { projectId, status: 'todo' })
+        assert.deepEqual(
+          pending.map((task) => task.id),
+          [nextId],
+        )
+        assert.equal(context.current.id, taskId)
+        assert.equal(context.current.handoff, handoff)
+        assert.equal(context.next.id, nextId)
+        assert.equal(context.notes[0].kind, 'analysis')
+        assert.equal(context.notes[0].body, body)
+        const closed = await call<Session[]>(client, 'list_sessions', { projectId, taskId })
+        assert.ok(closed.every((s) => !s.active && s.endedAt))
+        const resumed = await call<Task>(client, 'claim_next', { projectId, agent })
+        assert.equal(resumed.id, taskId)
+        assert.equal(resumed.version, version)
+        const [live] = await call<Session[]>(client, 'list_sessions', { projectId, taskId })
+        assert.ok(live.active)
+        assert.notEqual(live.processId, closed[0].processId)
+        assert.equal(live.externalId, null)
+        assert.equal(resumed.startedSessionId, closed[0].id)
+        await assert.rejects(
+          call(client, 'update_task', { taskId, version: version - 1, status: 'done' }),
+          /versão|mudou/i,
+        )
+        const [, complete] = await Promise.all([
+          waitForChange(db, projectId),
+          call<Task>(client, 'update_task', { taskId, version, status: 'done', actor: agent }),
+        ])
+        assert.equal(complete.status, 'done')
+        const metrics = await call<{
+          total: number
+          completionRate: number
+          byStatus: Record<string, number>
+        }>(client, 'metrics', { projectId })
+        assert.equal(metrics.total, 2)
+        assert.equal(metrics.completionRate, 50)
+        assert.equal(metrics.byStatus.done, 1)
+        assert.equal((await call<Task>(client, 'claim_next', { projectId, agent })).id, nextId)
+
+        const sub = await call<Project>(client, 'create_project', { name: 'Fluxo de teste', key: 'FLT' })
+        const scope = { projectId: sub.id }
+        const triage = { id: 'triagem', name: 'Triagem', status: 'todo', color: '#112233' }
+        const project = await call<Project>(client, 'update_project', {
+          ...scope,
+          version: 1,
+          columns: [triage, ...sub.columns],
+          labelColors: { UX: '#aabbcc' },
+        })
+        assert.equal(project.labelColors.UX, '#aabbcc')
+        await assert.rejects(
+          call(client, 'update_project', { ...scope, version: project.version, allowedAgents: [] }),
+          /proprietário/,
+        )
+        const queued = await call<Task>(client, 'create_task', {
+          ...scope,
+          columnId: triage.id,
+          title: 'Validação humana',
+          intervention: 'Aprovar o desenho',
+          labels: ['UX'],
+        })
+        const ref = { taskId: queued.id }
+        assert.equal(queued.columnId, 'triagem')
+        assert.equal(await call(client, 'claim_next', { ...scope, agent }), null)
+        const waiting = await call<Task[]>(client, 'list_tasks', { ...scope, needsIntervention: true })
+        assert.deepEqual(
+          waiting.map((t) => t.id),
+          [queued.id],
+        )
+        await assert.rejects(
+          call(client, 'update_task', { ...ref, version: 1, locked: true }),
+          /proprietário/,
+        )
+        const aux = await call<Task>(client, 'create_task', { ...scope, title: 'Verificar o acesso' })
+        const active = await call<Task>(client, 'claim_next', { ...scope, agent })
+        assert.equal(active.id, aux.id)
+        const timed = await call<Task>(client, 'start_timer', { taskId: aux.id, version: active.version })
+        assert.ok(timed.timerStartedAt)
+        const stopped = await call<Task>(client, 'stop_timer', { taskId: aux.id, version: timed.version })
+        assert.equal(stopped.timerStartedAt, null)
+        assert.equal(stopped.lastAgent, agent)
+        const removed = await call<Task>(client, 'trash_task', { ...ref, version: 1 })
+        const trash = await call<{ tasks: Task[] }>(client, 'list_trash', scope)
+        assert.equal(trash.tasks[0].id, removed.id)
+        const restored = await call<Task>(client, 'restore_task', { ...ref, version: removed.version })
+        assert.equal(restored.deletedAt, null)
+        const again = await call<Task>(client, 'trash_task', { ...ref, version: restored.version })
+        await assert.rejects(call(client, 'purge_task', { ...ref, version: again.version }))
+        await call(client, 'purge_task', { ...ref, version: again.version, confirm: true })
+        const archived = await call<Project>(client, 'trash_project', { ...scope, version: project.version })
+        assert.ok(archived.deletedAt)
+        const recovered = await call<Project>(client, 'restore_project', {
+          ...scope,
+          version: archived.version,
+        })
+        assert.equal(recovered.deletedAt, null)
+        const archivedAgain = await call<Project>(client, 'trash_project', {
+          ...scope,
+          version: recovered.version,
+        })
+        await call(client, 'purge_project', { ...scope, version: archivedAgain.version, confirm: true })
+        assert.deepEqual(await call(client, 'list_trash', scope), { projects: [], tasks: [] })
+      })
+    } finally {
+      try {
+        await db.query('DROP SCHEMA IF EXISTS ' + namespace + ' CASCADE')
+      } finally {
+        await db.end()
+      }
+    }
+  },
+)

@@ -1,0 +1,21 @@
+Nexo para macOS
+
+1. Confira a arquitetura do seu Mac e use o pacote correspondente. O Nexo
+   requer macOS 13.5 ou posterior. O Node.js já acompanha o aplicativo.
+2. Se houver outra versão em execução, use Encerrar Nexo no menu da barra
+   superior. Fechar apenas a janela mantém o serviço em funcionamento.
+3. Arraste Nexo.app para Aplicativos e abra o aplicativo. Se o macOS
+   impedir a abertura de uma cópia recebida, solicite uma versão assinada
+   e notarizada ao distribuidor.
+4. Configure o PostgreSQL na primeira abertura. Para conexão por SSH,
+   valide antes a chave e o acesso ao servidor pelo Terminal. Se optar por
+   instalação local com Docker, inicie o Docker antes de configurar o banco.
+5. Em Agentes MCP, copie as instruções para seu cliente. Trate a chave de
+   acesso como uma senha. Se mudar Nexo.app de lugar, atualize o caminho
+   nos clientes que iniciam o servidor por stdio.
+
+O ícone na barra de menus reabre a janela. Fechar a janela retira o Nexo
+do Dock e mantém o servidor MCP HTTP local disponível. Para encerrar o
+aplicativo e o serviço, pressione ⌘Q com a janela ativa ou use Encerrar
+Nexo na barra de menus. Os clientes externos controlam suas próprias
+sessões MCP por stdio.
