@@ -51,6 +51,7 @@ const fields: Record<string, string> = {
   color: 'Cor',
   steps: 'Checklist',
   dependsOn: 'Dependências',
+  interventionMemberId: 'Destinatário',
   intervention: 'Intervenção',
   handoffPending: 'Aceite',
   timerStartedAt: 'Cronômetro',
@@ -60,8 +61,14 @@ const fields: Record<string, string> = {
 const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const shortId = (id: string) => (id.length > 23 ? id.slice(0, 10) + '…' + id.slice(-6) : id)
 const isTransfer = (a: Activity) => ['handoff', 'accept', 'return'].includes(a.eventKind || '')
-export function TaskAudit({ events }: { events: Activity[] }) {
-  const { sessions, agents } = useWorkspace()
+export function TaskAudit({
+  events,
+  sessions,
+}: {
+  events: Activity[]
+  sessions: import('../server/types').Session[]
+}) {
+  const { agents } = useWorkspace()
   const [only, setOnly] = useState(false)
   const list = only ? events.filter(isTransfer) : events
   return (

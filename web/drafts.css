@@ -1,0 +1,38 @@
+.draft-heading {
+  font-weight: 550;
+  color: var(--ink);
+}
+.draft-heading > svg {
+  color: var(--accent);
+}
+.draft-preview {
+  background: var(--base);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: min(190px, 32dvh);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.draft-preview p {
+  margin-top: 5px;
+  color: var(--muted);
+}
+.draft-status,
+.draft-error {
+  padding: 0 24px 10px;
+  flex: none;
+}
+.draft-status {
+  gap: 5px;
+  color: var(--muted);
+}
+.draft-status svg {
+  color: var(--green);
+}
+.draft-error .row {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}

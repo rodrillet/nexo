@@ -64,7 +64,7 @@ copy('web/guest.html', 'guest.html')
 copy('scripts/install-vps.sh', 'install-vps.sh')
 // O diretório de implantação pode conter dados locais. Copie apenas o pacote público.
 mkdirSync(out + 'deploy/public', { recursive: true })
-for (const name of ['compose.yaml', 'Caddyfile', 'init.sql', 'provision.sh'])
+for (const name of ['compose.yaml', 'Caddyfile', 'init.sql', 'provision.sh', 'backup.sh'])
   copy('deploy/' + name, 'deploy/' + name)
 copy('dist/remote.cjs', 'deploy/remote.cjs')
 copy('LICENSE', 'deploy/Nexo-LICENSE.txt')

@@ -45,7 +45,7 @@ export async function manageAccess(db: Pick<DB, 'pool'>, op: string, raw: unknow
  AND (jsonb_array_length(to_jsonb(p."allowedAgents"))=0 OR to_jsonb(p."allowedAgents") ? a.name)
  AND (jsonb_array_length(to_jsonb(p."allowedProviders"))=0 OR to_jsonb(p."allowedProviders") ? a.provider)))
  RETURNING ${projection}) INSERT INTO nexo_audit ("projectId","memberId",name,role,operation,outcome)
- SELECT "projectId",id,name,role,'invite','ok' FROM m RETURNING "memberId"`,
+ SELECT "projectId",id,name,role,'invite','ok' FROM m RETURNING "memberId",pg_notify('nexo_change',"projectId"::text)`,
       [projectId, name, role, hash(token), days],
     )
     if (!rows.length) return deny()
@@ -56,7 +56,7 @@ export async function manageAccess(db: Pick<DB, 'pool'>, op: string, raw: unknow
     const r = await pool.query(
       `WITH m AS (UPDATE nexo_members SET "revokedAt"=now() WHERE id=$2 AND "projectId"=$1 AND "revokedAt" IS NULL RETURNING *)
  INSERT INTO nexo_audit ("projectId","memberId",name,role,operation,outcome)
- SELECT "projectId",id,name,role,'revoke','ok' FROM m`,
+ SELECT "projectId",id,name,role,'revoke','ok' FROM m RETURNING pg_notify('nexo_change',"projectId"::text)`,
       [projectId, id],
     )
     if (!r.rowCount) return deny()

@@ -72,7 +72,12 @@ for key in db_admin db_app redis_password; do
   # Segredos ficam sob dois diretórios 0700 no host. Os serviços rodam com UIDs distintos.
   chmod 0444 "$file"
 done
-files=(compose.yaml init.sql remote.cjs Caddyfile Nexo-LICENSE.txt public/{guest.html,guest.js,guest.css,geist.woff2,mark.svg,licenses.txt})
+# Webhooks são opcionais e exigem vínculo explícito entre projeto e repositório.
+hooks=.secrets/github_webhooks.json
+if [[ ! -e "$hooks" ]]; then (set -C; printf '[]\n' > "$hooks"); fi
+[[ -f "$hooks" && ! -L "$hooks" ]] || exit 7
+chmod 0444 "$hooks"
+files=(compose.yaml backup.sh init.sql remote.cjs Caddyfile Nexo-LICENSE.txt public/{guest.html,guest.js,guest.css,geist.woff2,mark.svg,licenses.txt})
 for name in "${files[@]}"; do
   [[ -f "$payload/$name" && ! -L "$payload/$name" && -s "$payload/$name" ]] || { echo "Pacote incompleto: $name." >&2; exit 8; }
   install -m 0644 "$payload/$name" "$name.next"

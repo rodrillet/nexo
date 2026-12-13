@@ -6,6 +6,7 @@ export const columnId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 const name = z.string().trim().min(1).max(120)
 const color = z.string().regex(/^#[a-f0-9]{6}$/i)
 export const boardFields = {
+  pauseOnReview: z.boolean(),
   columns: z
     .array(z.object({ id: columnId, name, status: z.enum(stages), color }).strict())
     .min(4)
@@ -41,6 +42,11 @@ export const taskOptions = {
     .array(z.uuid().toLowerCase())
     .max(100)
     .refine((ids) => new Set(ids).size === ids.length),
+  interventionMemberId: z
+    .uuid()
+    .toLowerCase()
+    .nullable()
+    .describe('UUID de list_recipients. Use null para um pedido geral.'),
   intervention: z.string().trim().min(1).max(4000).nullable(),
 }
 export function fail(status: number, message: string): never {

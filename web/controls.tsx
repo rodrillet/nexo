@@ -4,6 +4,8 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, CalendarDays, Search, Ar
 import type { Agent, Session, Task, Project } from '../server/types'
 import type { GitEvent } from '../server/github-events'
 export const Workspace = createContext<{
+  recipients: import('../server/attention').Recipient[]
+  desktopId?: string
   tasks: Task[]
   project?: Project
   agents: Agent[]
@@ -11,7 +13,7 @@ export const Workspace = createContext<{
   git: GitEvent[]
   actor: string
   photo?: string | null
-}>({ tasks: [], agents: [], sessions: [], git: [], actor: '' })
+}>({ recipients: [], tasks: [], agents: [], sessions: [], git: [], actor: '' })
 export const useWorkspace = () => useContext(Workspace)
 export function native(name: string, data: string) {
   const bridge = (

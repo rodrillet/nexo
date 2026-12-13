@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.4.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.4.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.5.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.5.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -42,20 +42,28 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
+## Novidades da versão 0.5.0
+
+- Em **Solicitar intervenção**, escolha um editor ou um perfil do Mac. O sino reúne os pedidos gerais e os destinados ao perfil em todos os projetos ativos. O menu do macOS mostra a contagem mesmo com a janela fechada.
+- Ao voltar a **Nova tarefa** ou **Editar**, restaure ou descarte o rascunho. Cada conexão guarda no Mac um rascunho de criação por projeto e um de edição por tarefa. Se outra pessoa já atualizou o cartão, copie o texto para comparar as mudanças.
+- Em **Configurar etapas**, ative **Pausar cronômetro em revisão** para guardar o tempo ao entrar nessa fase. A regra manual continua sendo o padrão.
+- O quadro carrega contagens e sessões ativas. Discussão, sessões e histórico abrem em páginas de 30 registros. O [teste reproduzível com 5.000 tarefas](docs/DESEMPENHO.md) mediu 59,1% menos bytes no resumo.
+- Na VPS, configure o [webhook assinado do GitHub](docs/GITHUB.md#webhook-na-vps) e o [backup com restauração verificada](docs/BACKUP.md). São opções independentes. Consulte em **Sistema** a data da última cópia validada.
+
 ## Instalar no macOS
 
 O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo inclui Node.js, as fontes Geist e Geist Mono da Vercel e os serviços locais. **Cada pessoa usa o próprio banco.** O pacote vem sem credenciais do desenvolvedor.
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.4.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.5.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.4.0/install.sh
-  echo 'f7123d4cf3d9ed439d3b7cf59ee7511a34992546d85d553323549eb2c1716022  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.5.0/install.sh
+  echo 'bef01498850933e7714e7fa980888189bd4ae4bd6361ad9a888ec541f8cc0388  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -64,8 +72,8 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.4.0-arm64.zip` e `Nexo-0.4.0-arm64.zip.sha256` na [página da versão 0.4.0](https://github.com/rodrillet/nexo/releases/tag/v0.4.0).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.4.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.5.0-arm64.zip` e `Nexo-0.5.0-arm64.zip.sha256` na [página da versão 0.5.0](https://github.com/rodrillet/nexo/releases/tag/v0.5.0).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.5.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
@@ -167,7 +175,7 @@ Abra uma sessão e peça ao agente para listar os projetos do servidor `nexo`. A
 1. **Localizar.** Consulte `list_projects` e `list_agents`. Chame `get_brief` com `projectId` e `agent` para obter a próxima ação e um resumo curto. Inclua `taskId` para um cartão específico. Use `get_context` quando precisar da fila e da atividade.
 2. **Assumir.** Use `accept_handoff` com tarefa, versão e nome para aceitar uma transferência específica. Para seguir a fila, `claim_next` prioriza a execução em andamento do agente, depois as transferências destinadas a ele e então as tarefas disponíveis. Se retornar `null`, não há trabalho elegível.
 3. **Atualizar.** Leia `get_task` e envie a `version` mais recente em `update_task`. Ao alterar `steps`, envie o checklist inteiro. Salve decisões, evidências e o próximo passo em `handoff`. Para análises, use `add_note` com `kind` igual a `analysis`. Em conflito, releia e concilie as mudanças.
-4. **Pedir ajuda.** Se faltar uma decisão, registre o motivo em `intervention`. A pessoa responsável resolve o pedido no aplicativo após registrar a decisão. Para consultar pedidos pendentes, use `list_tasks` com `needsIntervention` igual a `true`.
+4. **Pedir ajuda.** Se faltar uma decisão, registre o motivo em `intervention`. Consulte `list_recipients` com `projectId` e envie o UUID em `interventionMemberId` para direcionar a solicitação. Use `null` para um pedido geral. A pessoa responsável resolve o pedido no aplicativo após registrar a decisão. Para consultar pedidos pendentes, use `list_tasks` com `needsIntervention` igual a `true`.
 5. **Transferir.** Na sessão ativa, chame `handoff_task` com `taskId`, `version`, `agent`, `toAgent` e `handoff`. O cronômetro pausa e o responsável de destino precisa aceitar. Para devolver, use `handoffFrom` como destino.
 6. **Encerrar.** Envie `review` ou `done` em `status` conforme o resultado. Para interromper e retomar depois, salve o contexto, pare o cronômetro se estiver contando tempo e use `release_session` na mesma conexão. Liberar a sessão por si só mantém o cronômetro em andamento.
 
@@ -186,9 +194,9 @@ Para transferir uma execução ainda ativa com autorização explícita, use o M
 
 </details>
 
-### As 42 ferramentas MCP
+### As 43 ferramentas MCP
 
-O [catálogo do servidor](server/actions.ts) registra **42 ferramentas** no MCP pessoal. Um agente com convite pode usar as **18** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
+O [catálogo do servidor](server/actions.ts) registra **43 ferramentas** no MCP pessoal. Um agente com convite pode usar as **19** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
 
 | Finalidade | Agente convidado e MCP pessoal | Somente MCP pessoal |
 | --- | --- | --- |
@@ -197,7 +205,7 @@ O [catálogo do servidor](server/actions.ts) registra **42 ferramentas** no MCP 
 | Contexto e fila | `get_brief`, `get_context`, `claim_next` | — |
 | Transferências | `handoff_task`, `accept_handoff` | — |
 | Espaço no Mac | — | `storage_inventory`, `storage_create`, `storage_suggest` |
-| Sistema e acessos | — | `system_health`, `manage_access` |
+| Sistema e acessos | `list_recipients` | `system_health`, `manage_access` |
 | Tarefas | `list_tasks`, `get_task`, `create_task`, `update_task` | — |
 | Notas e métricas | `add_note`, `metrics` | — |
 | Cronômetro | `start_timer`, `stop_timer` | — |
@@ -260,6 +268,8 @@ Endereços `127.0.0.1` funcionam no próprio computador. Para acesso de outros d
 | Ocultar janela e manter o servidor local | ⌘W | Encerrar o Nexo | ⌘Q |
 
 ## Dados e backup
+
+Os rascunhos são privados e ficam na pasta de permissões do perfil no Mac. O backup do PostgreSQL guarda os cartões enviados e o histórico. Rascunhos, preferências, chaves locais e a identidade do perfil ficam fora do dump. Antes de trocar de computador, finalize ou copie os rascunhos e redirecione solicitações pendentes destinadas ao perfil antigo.
 
 O PostgreSQL guarda projetos, tarefas, histórico, notas, sessões, convites e vínculos do GitHub. O aplicativo usa `LISTEN/NOTIFY` e Server-Sent Events para refletir as mudanças confirmadas. Ler ou gravar tarefas exige conexão com o banco.
 

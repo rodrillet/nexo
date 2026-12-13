@@ -43,6 +43,60 @@ test(
       sessions: [],
     })
     await assert.rejects(store.board(randomUUID()), { status: 404 })
+    await t.test(
+      'Resumo e paginação mantêm presença, contagens, empates e ordem durante novas gravações',
+      async (context) => {
+        const { id: projectId } = await store.createProject({ key: 'PAG', name: 'Paginação' })
+        context.after(async () => {
+          await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+        })
+        const { id: taskId } = await store.createTask({ projectId, title: 'Teste de páginas' })
+        const args = [taskId]
+        await pool.query(
+          `INSERT INTO nexo_notes ("taskId",author,kind,body,"createdAt") SELECT $1,'Luz','analysis','Nota '||n,statement_timestamp() FROM generate_series(1,65)n`,
+          args,
+        )
+        await pool.query(
+          `INSERT INTO nexo_sessions ("taskId","processId",agent,client,"startedAt","endedAt") SELECT $1,gen_random_uuid(),'Luz','Codex',now(),CASE WHEN n<>1 THEN now() END FROM generate_series(1,65)n`,
+          args,
+        )
+        await pool.query(
+          `INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId","createdAt")
+        SELECT $2,$1,'Luz','Revisou',id,statement_timestamp() FROM nexo_sessions WHERE "taskId"=$1`,
+          [taskId, projectId],
+        )
+        const summary = await store.boardSummary(projectId)
+        assert.equal(summary.sessions?.length, 1)
+        assert.ok(summary.sessions?.[0].active)
+        assert.deepEqual(summary.notes, [])
+        assert.equal(summary.noteCounts?.[taskId], 65)
+        assert.deepEqual(summary.tasks, (await store.board(projectId)).tasks)
+        for (const tab of ['notes', 'sessions', 'history']) {
+          const table =
+            tab === 'sessions' ? 'nexo_sessions' : tab === 'notes' ? 'nexo_notes' : 'nexo_activity'
+          const date = tab === 'sessions' ? 'startedAt' : 'createdAt'
+          const expected = (
+            await pool.query(
+              `SELECT id FROM ${table} WHERE "taskId"=$1 ORDER BY "${date}" DESC,id DESC`,
+              args,
+            )
+          ).rows.map((r) => r.id)
+          let page = await store.detailPage({ taskId, tab })
+          assert.ok(page.next)
+          if (tab === 'notes') await store.addNote({ taskId, author: 'Luz', body: 'Nova nota' })
+          if (tab === 'history') assert.ok(page.sessions.length > 0)
+          const ids = page.items.map((r) => r.id)
+          while (page.next) {
+            page = await store.detailPage({ taskId, tab, cursor: page.next })
+            ids.push(...page.items.map((r) => r.id))
+            assert.ok(ids.length <= expected.length)
+          }
+          assert.deepEqual(ids, expected)
+        }
+        assert.equal((await store.boardSummary(projectId)).noteCounts?.[taskId], 66)
+        await assert.rejects(store.detailPage({ taskId, tab: 'notes', limit: 500 }), { status: 400 })
+      },
+    )
     await t.test('Valida, preserva metadados e notifica somente ao confirmar', async () => {
       await assert.rejects(store.createProject({ name: 'Teste', key: '?' }), { status: 400 })
       const c = await pool.connect()

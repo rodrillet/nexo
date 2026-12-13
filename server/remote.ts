@@ -1,3 +1,4 @@
+import { githubWebhook } from './github-webhook.js'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createClient } from 'redis'
@@ -32,6 +33,7 @@ async function main() {
   const http = await remoteMcp(db, {
     domain,
     hostPort,
+    webhook: githubWebhook(db, JSON.parse(readFileSync('/run/secrets/github_webhooks', 'utf8'))),
     ready: () => monitor?.ready() ?? false,
     async admit(address) {
       const id = createHash('sha256').update(address).digest('hex').slice(0, 24)

@@ -48,7 +48,9 @@ createdb --maintenance-db=postgres nexo_mcp
 export NEXO_TEST_DATABASE_URL="postgresql://$PGUSER@localhost:$PGPORT/postgres?host=$work"
 export NEXO_MCP_TEST_URL="postgresql://$PGUSER@localhost:$PGPORT/nexo_mcp?host=$work"
 export NEXO_SSH_HOST='' NEXO_DATABASE_URL="$NEXO_TEST_DATABASE_URL" NEXO_HOME="$work/home"
-if [[ "${1:-}" = "ui" ]]; then
+if [[ "${1:-}" = "bench" ]]; then
+  node --import tsx scripts/benchmark.mjs
+elif [[ "${1:-}" = "ui" ]]; then
   node --import tsx scripts/example.mjs
   node scripts/ui-test.mjs "${@:2}"
 else

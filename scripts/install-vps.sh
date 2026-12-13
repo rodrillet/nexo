@@ -27,7 +27,7 @@ root="$(cd "$(dirname "$0")" && pwd)"
 dir="$root/deploy"
 if [[ ! -s "$dir/remote.cjs" ]]; then dir="$root/../dist/public/deploy"; fi
 if [[ ! -s "$dir/remote.cjs" ]]; then echo 'Pacote ausente. Compile com npm run build.' >&2;exit 3;fi
-files=(compose.yaml Caddyfile init.sql provision.sh remote.cjs Nexo-LICENSE.txt public/{guest.html,guest.css,guest.js,mark.svg,geist.woff2,licenses.txt})
+files=(compose.yaml backup.sh Caddyfile init.sql provision.sh remote.cjs Nexo-LICENSE.txt public/{guest.html,guest.css,guest.js,mark.svg,geist.woff2,licenses.txt})
 for name in "${files[@]}"; do
   if [[ ! -f "$dir/$name" || -L "$dir/$name" || ! -s "$dir/$name" ]]; then
     echo "Arquivo do pacote ausente ou inválido: $name" >&2

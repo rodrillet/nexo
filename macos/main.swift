@@ -23,6 +23,12 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private var view: WKWebView!
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let connectionItem = NSMenuItem()
+    private let inboxItem = NSMenuItem()
+    private struct Requests: Decodable {
+        struct Item: Decodable { let id: UUID; let title: String }
+        let total: Int
+        let items: [Item]
+    }
     private var connection = Connection.connecting { didSet { updateStatus() } }
     private var pending: Command?
     private var hideAfterFullScreen = false
@@ -75,6 +81,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         menu.autoenablesItems = false
         connectionItem.isEnabled = false
         menu.addItem(connectionItem)
+        inboxItem.title = "Pendências"
+        inboxItem.isHidden = true
+        menu.addItem(inboxItem)
         menu.addItem(withTitle: "Abrir Nexo", action: #selector(showWindow), keyEquivalent: "").target = self
         menu.addItem(.separator())
         // Os atalhos desta lista ficam ativos só com o menu aberto. A página controla os seus.
@@ -104,6 +113,30 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             }
         }
         flushCommand()
+    }
+
+    private func renderInbox(_ requests: Requests) {
+        let menu = NSMenu(title: "Pendências")
+        for item in requests.items.prefix(12) {
+            let row = menu.addItem(withTitle: item.title, action: #selector(openRequest(_:)), keyEquivalent: "")
+            row.representedObject = item.id
+            row.target = self
+        }
+        inboxItem.title = "Pendências (\(requests.total))"
+        inboxItem.isHidden = requests.total == 0
+        inboxItem.submenu = menu
+        status.button?.imagePosition = .imageLeading
+        status.button?.title = (status.button?.image == nil ? "Nexo" : "") + (requests.total > 0 ? " \(requests.total)" : "")
+        status.length = NSStatusItem.variableLength
+    }
+
+    @objc private func openRequest(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID, trusted(view.url), !isQuitting, !restarting else { return }
+        showWindow()
+        view.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('nexo-request', {detail: id}))",
+            arguments: ["id": id.uuidString.lowercased()], in: nil, in: .page, completionHandler: nil
+        )
     }
 
     @objc private func sendCommand(_ item: NSMenuItem) {
@@ -169,6 +202,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         controller.add(self, name: "nexoCopy")
         controller.add(self, name: "nexoStatus")
         controller.add(self, name: "nexoNotify")
+        controller.add(self, name: "nexoInbox")
         controller.add(self, name: "nexoRestart")
         controller.add(self, contentWorld: .defaultClient, name: "nexoDrag")
         controller.addUserScript(WKUserScript(source: """
@@ -270,6 +304,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         restarting = true
         base = nil
         pending = nil
+        renderInbox(Requests(total: 0, items: []))
         connection = .connecting
         view.stopLoading()
         view.isHidden = true
@@ -393,6 +428,17 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         isQuitting = true
         guard let process = child, process.isRunning else { return .terminateNow }
+        // Aguarde a última edição, mesmo se o debounce do formulário ainda estiver ativo.
+        if let view, trusted(view.url) {
+            var finished = false
+            view.callAsyncJavaScript("await window.nexoSaveDraft?.()", arguments: [:], in: nil, in: .page) { _ in
+                finished = true
+            }
+            let deadline = Date().addingTimeInterval(1.5)
+            while !finished && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+        }
         stopChild()
         // O menu pode estar dentro do loop modal do AppKit. O limite de tempo roda
         // em uma fila independente e a saída não depende de outro evento da interface.
@@ -453,6 +499,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             guard let value = message.body as? String, let next = Connection(rawValue: value),
                   next != .connecting else { return }
             connection = next
+        case "nexoInbox":
+            guard let raw = message.body as? String, raw.utf8.count < 32768,
+                  let requests = try? JSONDecoder().decode(Requests.self, from: Data(raw.utf8)) else { return }
+            renderInbox(requests)
         case "nexoNotify":
             guard let title = message.body as? String, !title.isEmpty, !isQuitting, !restarting else { return }
             if let sound = NSSound(named: "Glass") { sound.play() }

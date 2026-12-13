@@ -71,6 +71,7 @@ cp "$work/server/.secrets/db_app" "$work/key"
 cp "$NEXO_HOME/config.env" "$work/first"
 check_vps 200
 [[ "$(status_vps -X POST "$url/mcp")" == 401 ]]
+[[ "$(status_vps -X POST "$url/github/webhook")" == 404 ]]
 [[ "$(status_vps -H 'Host: invalid.local' "$url/mcp")" == 403 ]]
 [[ "$(status_vps "$url/guest/")" == 200 ]]
 [[ "$(status_vps "$url/guest/guest.js")" == 200 ]]
@@ -101,16 +102,45 @@ awk 'NR==1{print; print "\ttls internal";next}1' dist/public/deploy/Caddyfile > 
 grep -Fq "\"127.0.0.1:$test_https:443\"" "$work/deploy/compose.yaml"
 grep -q 'tls internal' "$work/deploy/Caddyfile"
 if grep -Eq '"(80:80|443:443)"' "$work/deploy/compose.yaml";then exit 2;fi
+# Ative o webhook com credenciais descartáveis. A atualização preserva o arquivo.
+target_id="$(compose_test exec -T postgres psql -XqAt -U postgres -d nexo -c "UPDATE nexo_projects SET repo='org/repo' WHERE key='VPS' RETURNING id")"
+node --input-type=module - "$work" "$target_id" <<'JS'
+import {createHmac,randomBytes,randomUUID} from 'node:crypto'
+import {writeFileSync,renameSync} from 'node:fs'
+const [work,projectId]=process.argv.slice(2)
+const secret=randomBytes(32).toString('hex')
+const target={projectId,repositoryId:321,repo:'org/repo',secret}
+const file=work+'/server/.secrets/github_webhooks.json'
+writeFileSync(file+'.new',JSON.stringify([target]),{flag:'wx'})
+renameSync(file+'.new',file)
+const data={repository:{id:321,full_name:target.repo},ref:'refs/heads/main',
+  commits:[{id:'a'.repeat(40),author:{name:'Maia'},timestamp:new Date().toISOString(),message:'VPS-1 Teste'}]}
+const body=JSON.stringify(data)
+writeFileSync(work+'/push',body)
+writeFileSync(work+'/headers',[
+  'Content-Type: application/json',
+  'X-GitHub-Event: push',
+  'X-GitHub-Delivery: '+randomUUID(),
+  'X-Hub-Signature-256: sha256='+createHmac('sha256',secret).update(body).digest('hex')
+].join('\n')+'\n')
+JS
 bash "$work/install.sh" teste-vps --domain mcp.example.org
 compose_test exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$work/ca.pem"
 https_status() {
-  status_vps --connect-to "mcp.example.org:443:127.0.0.1:$test_https" --cacert "$work/ca.pem" "https://mcp.example.org/$1"
+  local path="$1"
+  shift
+  status_vps "$@" --connect-to "mcp.example.org:443:127.0.0.1:$test_https" --cacert "$work/ca.pem" "https://mcp.example.org/$path"
 }
 [[ "$(https_status guest/)" == 200 ]]
 [[ "$(https_status mcp)" == 401 ]]
+[[ "$(https_status github/webhook)" == 405 ]]
+for attempt in 1 2; do
+  [[ "$(https_status github/webhook -H "@$work/headers" --data-binary "@$work/push")" == 204 ]]
+done
+[[ "$(compose_test exec -T postgres psql -XAt -U postgres -d nexo -c "SELECT count(*) FROM nexo_github_events WHERE kind='commit'")" == 1 ]]
 [[ "$(https_status healthz)" == 404 ]]
 [[ "$(https_status api/init)" == 404 ]]
 bash "$work/install.sh" teste-vps
 check_vps 200
 [[ -z "$(compose_test --profile tls ps --status running -q caddy)" ]]
-echo 'VPS validada com PostgreSQL, Redis, MCP, convidados, restauração e HTTPS privado do Caddy.'
+echo 'VPS validada com PostgreSQL, Redis, MCP, convidados, restauração, webhook assinado e HTTPS privado do Caddy.'

@@ -20,7 +20,7 @@ import {
   CalendarDays,
   CircleAlert,
 } from './icons'
-import type { Task, Stage, Project, Note, Column } from '../server/types'
+import type { Task, Stage, Project, Column } from '../server/types'
 import {
   Logo,
   Status,
@@ -42,7 +42,7 @@ import { Confirm, TaskActions } from './management'
 export type BoardProps = {
   p: Project
   tasks: Task[]
-  notes: Note[]
+  noteCounts: Record<string, number>
   open: (t: Task) => void
   create: (s: Stage, columnId?: string) => void
   run: Run
@@ -56,8 +56,10 @@ export type BoardProps = {
   mine: boolean
   resetMine: () => void
 }
-export const needs = (t: Task, actor: string) =>
-  t.status !== 'done' && (t.assignee === actor || !!t.intervention)
+const requested = (t: Task, id?: string) =>
+  !!t.intervention && (!t.interventionMemberId || t.interventionMemberId === id) && t.status !== 'done'
+export const needs = (t: Task, actor: string, id?: string) =>
+  t.status !== 'done' && (t.intervention ? requested(t, id) : t.assignee === actor)
 export function completion(t: Task) {
   if (t.status === 'done') return 100
   if (!t.steps.length) return null
@@ -90,7 +92,7 @@ const toggles = [
 export function Board({
   p,
   tasks,
-  notes,
+  noteCounts,
   open,
   create,
   run,
@@ -104,14 +106,9 @@ export function Board({
   mine,
   resetMine,
 }: BoardProps) {
-  const { sessions, git } = useWorkspace()
+  const { sessions, git, desktopId, recipients } = useWorkspace()
   const running = new Map(sessions.filter((s) => s.active).map((s) => [s.taskId, s.agent]))
-  const byTask = new Map<string, Note[]>(),
-    counts = new Map<string, number>()
-  for (const n of notes) {
-    if (!byTask.has(n.taskId)) byTask.set(n.taskId, [])
-    byTask.get(n.taskId)!.push(n)
-  }
+  const counts = new Map<string, number>()
   for (const e of git) counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
   const [view, V] = useState('board'),
     [sort, S] = useState(sorts[0]),
@@ -144,7 +141,7 @@ export function Board({
   const hasFilters = !!(count || agent || mine || scope)
   const matches = (t: Task, k: string) =>
     [
-      !!t.intervention && !['done'].includes(t.status),
+      requested(t, desktopId),
       !t.assignee,
       !t.dueDate,
       t.dueDate === now,
@@ -159,7 +156,7 @@ export function Board({
     ][toggles.indexOf(k)]
   const filtered = tasks.filter(
     (t) =>
-      (!mine || needs(t, actor)) &&
+      (!mine || needs(t, actor, desktopId)) &&
       (!scope || scopes.find((s) => s[0] === scope)?.[2](t)) &&
       (!agent || (agent === '-' ? !t.assignee : t.assignee === agent)) &&
       (!priority.length || priority.includes(t.priority)) &&
@@ -490,7 +487,7 @@ export function Board({
                         last = running.get(t.id) || t.lastAgent,
                         percent = completion(t),
                         isList = view === 'list'
-                      const note = byTask.get(t.id) || []
+                      const note = noteCounts[t.id] || 0
                       return (
                         <div className="slot" key={t.id}>
                           <button
@@ -535,7 +532,18 @@ export function Board({
                               {bookmarks.includes(t.id) && <Bookmark size={12} className="attention" />}
                               {t.locked && <LockKeyhole size={12} />}
                               {!isList && t.intervention && (
-                                <span className="attention" title={'Precisa de você · ' + t.intervention}>
+                                <span
+                                  className="attention"
+                                  title={
+                                    (requested(t, desktopId)
+                                      ? 'Precisa de você'
+                                      : 'Para ' +
+                                        (recipients.find((r) => r.id === t.interventionMemberId)?.name ||
+                                          'perfil indisponível')) +
+                                    ' · ' +
+                                    t.intervention
+                                  }
+                                >
                                   <CircleAlert size={14} />
                                 </span>
                               )}
@@ -587,10 +595,10 @@ export function Board({
                                     {counts.get(t.id)}
                                   </small>
                                 )}
-                                {note.length > 0 && (
+                                {note > 0 && (
                                   <small title="Comentários e análises">
                                     <MessageSquare size={12} />
-                                    {note.length}
+                                    {note}
                                   </small>
                                 )}
                                 <small className="birth" title={'Criada em ' + date(t.createdAt, true)}>

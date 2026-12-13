@@ -11,6 +11,7 @@ function Guest() {
     [taskId, T] = useState(''),
     [err, E] = useState(''),
     [busy, B] = useState(false)
+  const [mine, filter] = useState(false)
   const [draft, D] = useState(''),
     [title, N] = useState(''),
     [edit, setEdit] = useState<{ title: string; version: number }>()
@@ -64,6 +65,14 @@ function Guest() {
   }, [space?.project.id, key])
   const task = space?.tasks.find((t) => t.id === taskId),
     editable = space?.member.role === 'editor' && !space.project.locked
+  const requests =
+    space?.tasks.filter(
+      (t) =>
+        t.status !== 'done' &&
+        !!t.intervention &&
+        (!t.interventionMemberId || t.interventionMemberId === space.member.id),
+    ) || []
+  const visible = mine ? requests : space?.tasks || []
   return (
     <>
       <header>
@@ -127,14 +136,16 @@ function Guest() {
               </button>
             </form>
           )}
+          <button aria-pressed={mine} className={mine ? 'primary' : ''} onClick={() => filter(!mine)}>
+            Minhas pendências · {requests.length}
+          </button>
           <div className="board">
             {space.project.columns.map((c) => (
               <section key={c.id} style={{ borderColor: c.color }}>
                 <h3>
-                  {c.name}{' '}
-                  <small>{space.tasks.filter((t) => (t.columnId || t.status) === c.id).length}</small>
+                  {c.name} <small>{visible.filter((t) => (t.columnId || t.status) === c.id).length}</small>
                 </h3>
-                {space.tasks
+                {visible
                   .filter((t) => (t.columnId || t.status) === c.id)
                   .map((t) => (
                     <button
@@ -235,6 +246,18 @@ function Guest() {
                   </label>
                 )}
                 {task.intervention && <p>Solicitação · {task.intervention}</p>}
+                {editable &&
+                  !task.locked &&
+                  task.intervention &&
+                  task.interventionMemberId === space.member.id && (
+                    <button
+                      className="primary"
+                      disabled={busy || !!edit}
+                      onClick={() => send('resolve_request', { taskId, version: task.version })}
+                    >
+                      Marcar como resolvida
+                    </button>
+                  )}
                 {task.steps.map((s, i) => (
                   <label key={i} className="step">
                     <input

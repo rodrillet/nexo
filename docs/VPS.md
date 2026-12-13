@@ -49,7 +49,7 @@ ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:47832:127.0.0.1:47832 minha-vps
 | Agente MCP | `http://127.0.0.1:47832/mcp` | `https://nexo.exemplo.com/mcp` |
 | Convidado | `http://127.0.0.1:47832/guest/` | `https://nexo.exemplo.com/guest/` |
 
-Antes de compartilhar um domínio, valide o certificado e a página com `curl -fsS -o /dev/null https://nexo.exemplo.com/guest/`. A emissão automática pode levar alguns minutos após a instalação. O Caddy publica apenas as rotas de convidados e MCP.
+Antes de compartilhar um domínio, valide o certificado e a página com `curl -fsS -o /dev/null https://nexo.exemplo.com/guest/`. A emissão automática pode levar alguns minutos após a instalação. O Caddy encaminha as rotas de convidados, MCP e o [webhook opcional do GitHub](GITHUB.md#webhook-na-vps).
 
 1. No projeto, abra **Acessos**, selecione Leitor, Editor ou Agente MCP e defina a validade. Cadastre o agente antes de gerar sua chave.
 2. Copie a chave no momento da criação. Envie o endereço e a chave em canais privados separados. A VPS armazena somente o hash da chave de convite.
@@ -73,9 +73,11 @@ O serviço limita o uso a 600 requisições por minuto por endereço de origem. 
 
 ## Cópias de segurança e restauração
 
+Para cópias diárias com retenção configurável, use o [guia de backup criptografado](BACKUP.md). A rotina é opcional e testa a restauração em outro PostgreSQL a cada execução. Guarde `.backup/private.pem`, `.backup/certificate.pem` e `.backup/config` fora da VPS em um cofre separado das cópias.
+
 Proteja a configuração do Mac em `~/Library/Application Support/Nexo/` e o diretório de implantação da VPS, incluindo `.managed`, `.env` e `.secrets`. As senhas de administrador, aplicação e Redis são distintas. Mantenha a pasta e seu diretório de segredos com permissão 0700. Os segredos são arquivos montados apenas nos contêineres que precisam deles. Evite depuração com `bash -x`. Nunca envie arquivos de credenciais, dumps ou chaves para o Git.
 
-Na VPS, crie um dump lógico em formato personalizado e valide seu índice.
+Para uma cópia manual, o exemplo abaixo cria um dump em formato personalizado, valida o índice e arquiva a configuração da implantação com os segredos. Esses arquivos ainda estão em texto claro. Use um volume privado criptografado.
 
 ```bash
 cd ~/.local/share/nexo-server
@@ -83,7 +85,7 @@ umask 077
 backup="$(mktemp -d "$HOME/nexo-backup.XXXXXXXX")"
 docker compose exec -T postgres pg_dump -U postgres -d nexo -Fc > "$backup/nexo.dump"
 docker compose exec -T postgres pg_restore --list < "$backup/nexo.dump" > "$backup/indice.txt"
-tar -cf "$backup/instalacao.tar" .managed .env .secrets compose.yaml init.sql Caddyfile remote.cjs public
+tar -cf "$backup/instalacao.tar" .managed .env .secrets compose.yaml backup.sh init.sql Caddyfile remote.cjs Nexo-LICENSE.txt public
 ```
 
 Guarde as cópias criptografadas fora da VPS. Teste restauração em outro host isolado, com Docker e volumes novos. Descompacte `instalacao.tar` em `~/.local/share/nexo-server` vazio, com permissão 0700. No diretório restaurado, mantenha o domínio desativado durante a verificação. Inicie somente o PostgreSQL e importe o dump em um banco novo.

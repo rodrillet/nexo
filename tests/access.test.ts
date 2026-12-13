@@ -139,7 +139,7 @@ test(
           }
           assert.equal(data.member.role, 'viewer')
           assert.equal(data.project.id, p.id)
-          assert.deepEqual(Object.keys(data.member).sort(), ['name', 'role'])
+          assert.deepEqual(Object.keys(data.member).sort(), ['id', 'name', 'role'])
           assert.ok(!Object.hasOwn(data.project, 'allowedAgents'))
           assert.ok(!Object.hasOwn(data.project, 'allowedProviders'))
           for (const card of data.tasks) {
@@ -244,6 +244,7 @@ test(
               'handoff_task',
               'list_agents',
               'list_projects',
+              'list_recipients',
               'list_sessions',
               'list_tasks',
               'metrics',
@@ -311,6 +312,121 @@ test(
           }
         })
 
+        await t.test(
+          'Intervenções distinguem homônimos e preservam o histórico de cada identidade',
+          async () => {
+            const twin = await invite(p.id, editor.member.name, 'editor')
+            const { listRecipients, desktopIdentity, inbox } = await import('../server/attention.js')
+            const desktop = await desktopIdentity(db.pool, editor.member.name)
+            assert.equal(await desktopIdentity(db.pool, 'Perfil renomeado'), desktop)
+            const users = await listRecipients(db.pool, p.id)
+            assert.deepEqual(
+              users.map((r) => r.id).sort(),
+              [desktop, editor.member.id, twin.member.id].sort(),
+            )
+            const create = (id: string | null) =>
+              store.createTask({
+                projectId: p.id,
+                title: 'Pedido',
+                intervention: 'Revisar conteúdo',
+                interventionMemberId: id,
+              })
+            for (const other of [guest2, viewer, agent])
+              await assert.rejects(create(other.member.id), /ativo/)
+            const card = await create(editor.member.id)
+            const general = await create(null),
+              direct = await create(desktop)
+            assert.deepEqual(
+              (await inbox(db.pool, desktop)).map((x) => x.taskId).sort(),
+              [direct.id, general.id].sort(),
+            )
+            const legacy = await store.createTask({ projectId: p.id, title: 'Cliente anterior' })
+            await db.pool.query('UPDATE nexo_tasks SET intervention=$2 WHERE id=$1', [
+              legacy.id,
+              'Pedido geral da versão anterior',
+            ])
+            assert.ok((await store.getTask({ taskId: legacy.id })).task.requestId)
+            assert.ok(
+              (await store.getTask({ taskId: card.id })).activity[0].summary?.includes(
+                editor.member.id.slice(0, 8),
+              ),
+            )
+            const changed = await store.updateTask({
+              taskId: card.id,
+              version: card.version,
+              title: 'Revisão',
+            })
+            assert.equal(changed.requestId, card.requestId)
+            const find = async (key: string) =>
+              ((await (await guest(key, 'board')).json()).tasks as Task[]).find((t) => t.id === card.id)
+            assert.equal((await find(twin.key))?.intervention, null)
+            assert.equal((await find(viewer.key))?.intervention, null)
+            assert.equal((await find(editor.key))?.intervention, card.intervention)
+            const args = { taskId: card.id, version: changed.version }
+            await rejected(guest(twin.key, 'resolve_request', args))
+            await rejected(guest(guest2.key, 'resolve_request', args))
+            await rejected(guest(editor.key, 'resolve_request', { ...args, version: card.version }))
+            assert.equal((await guest(editor.key, 'resolve_request', args)).status, 200)
+            assert.equal((await store.getTask(args)).task.requestId, null)
+            const audit = (
+              await db.pool.query(
+                'SELECT "memberId" FROM nexo_audit WHERE operation=$1 AND outcome=$2 AND "taskId"=$3',
+                ['resolve_request', 'ok', card.id],
+              )
+            ).rows
+            assert.deepEqual(audit, [{ memberId: editor.member.id }])
+            await manageAccess(db, 'revoke', { projectId: p.id, id: twin.member.id })
+            await assert.rejects(create(twin.member.id), /ativo/)
+            await db.pool.query('UPDATE nexo_members SET "expiresAt"=now() WHERE id=$1', [editor.member.id])
+            await assert.rejects(create(editor.member.id), /ativo/)
+            await db.pool.query('UPDATE nexo_members SET "expiresAt"=now()+interval \'1 hour\' WHERE id=$1', [
+              editor.member.id,
+            ])
+          },
+        )
+        await t.test(
+          'Pausa em revisão é optativa e preserva o tempo no Mac, no portal e no MCP',
+          async () => {
+            const { actions } = await import('../server/actions.js')
+            const project = await store.createProject({ key: 'TMP', name: 'Tempo' })
+            const projectId = project.id
+            assert.equal(project.pauseOnReview, false)
+            const person = await invite(projectId, 'Lia', 'editor')
+            const start = async () => {
+              const item = await store.createTask({ projectId, title: 'Tempo', status: 'doing' })
+              const running = await store.changeTimer('start', { taskId: item.id, version: item.version })
+              await db.pool.query(
+                'UPDATE nexo_tasks SET "timerStartedAt"=now()-interval \'2 minutes\' WHERE id=$1',
+                [item.id],
+              )
+              return { taskId: item.id, version: running.version, status: 'review' as const }
+            }
+            assert.ok((await store.updateTask(await start())).timerStartedAt)
+            const cfg = (await actions.update_project.run(store, {
+              projectId,
+              version: project.version,
+              pauseOnReview: true,
+            })) as Project
+            assert.equal(cfg.pauseOnReview, true)
+            for (const source of ['portal', 'mac', 'mcp']) {
+              const input = await start()
+              if (source === 'portal')
+                assert.equal((await guest(person.key, 'update_task', input)).status, 200)
+              else if (source === 'mcp') await actions.update_task.run(store, input)
+              else await store.updateTask(input)
+              const paused = (await store.getTask(input)).task
+              assert.equal(paused.timerStartedAt, null)
+              assert.ok(paused.elapsedSeconds >= 120 && paused.elapsedSeconds < 125)
+              const open = await store.updateTask({
+                taskId: input.taskId,
+                version: paused.version,
+                status: 'doing',
+              })
+              assert.equal(open.elapsedSeconds, paused.elapsedSeconds)
+              assert.equal(open.timerStartedAt, null)
+            }
+          },
+        )
         await t.test(
           'Revogação, expiração, falhas de versão e sucessos aparecem no estado correto de cada projeto',
           async () => {

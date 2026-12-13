@@ -5,7 +5,7 @@
 		Referrer-Policy "no-referrer"
 		-Server
 	}
-	@nexo path /mcp /guest /guest/*
+	@nexo path /mcp /guest /guest/* /github/webhook
 	handle @nexo {
 		reverse_proxy mcp:47832 {
 			flush_interval -1

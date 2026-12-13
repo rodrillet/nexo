@@ -51,6 +51,7 @@ const reads = new Set<Op>([
   'list_tasks',
   'get_task',
   'list_agents',
+  'list_recipients',
   'metrics',
   'github_events',
   'list_sessions',
@@ -186,7 +187,7 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
         if (!project) return deny()
         const { id, key, name, description, columns, locked } = project
         return {
-          member: { role: access.role, name: access.name },
+          member: { id: access.id, role: access.role, name: access.name },
           project: { id, key, name, description, columns, locked },
           tasks: b.tasks.map(
             ({
@@ -201,6 +202,7 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
               locked,
               version,
               assignee,
+              interventionMemberId,
               intervention,
             }) => ({
               id,
@@ -214,7 +216,8 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
               locked,
               version,
               assignee,
-              intervention,
+              interventionMemberId: interventionMemberId === access.id ? access.id : null,
+              intervention: !interventionMemberId || interventionMemberId === access.id ? intervention : null,
             }),
           ),
           notes: b.notes
@@ -225,6 +228,12 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
       return reply(200, url === '/guest/login' ? await audit(db, access, 'login', null, get) : await get())
     }
     const op = url.slice('/guest/'.length) as Op
+    if (url === '/guest/resolve_request') {
+      if (access.role !== 'editor') return deny()
+      const data = z.object({ taskId: z.uuid(), version: z.number().int().positive() }).strict().parse(input)
+      await audit(db, access, 'resolve_request', data.taskId, () => db.store.resolveRequest(data, access))
+      return reply(200, { ok: true })
+    }
     if (!['add_note', 'create_task', 'update_task'].includes(op) || !Object.hasOwn(actions, op))
       return reply(403, {})
     if (

@@ -1,3 +1,4 @@
+import { listRecipients } from './attention.js'
 import { z } from 'zod'
 import { adminActions } from './admin-tools.js'
 import { storageActions } from './storage.js'
@@ -127,6 +128,12 @@ export const actions = {
     projectId,
     true,
     (store, x) => store.listAgents(x),
+  ),
+  list_recipients: define(
+    'Identidades para pedidos de intervenção. Use o id em interventionMemberId junto com intervention.',
+    projectId,
+    true,
+    (store, x) => listRecipients(store.pool, x.projectId),
   ),
   list_sessions: define(
     'Consulte as execuções MCP, por projeto ou tarefa. externalId vem do cliente e processId identifica a conexão local do Nexo.',

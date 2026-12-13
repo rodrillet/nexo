@@ -343,7 +343,9 @@ export function TaskActions({
 }
 export function TaskTools({ t, p, run, actor, close }: { t: Task; p: Project } & Base) {
   const [trash, T] = useState(false)
-  const { tasks, sessions } = useWorkspace()
+  const { tasks, sessions, desktopId, recipients } = useWorkspace()
+  const other = t.interventionMemberId && desktopId !== t.interventionMemberId
+  const recipient = recipients.find((r) => r.id === t.interventionMemberId)
   const last = sessions.find((s) => s.taskId === t.id && s.active)?.agent || t.lastAgent
   const ref = { taskId: t.id, actor, version: t.version }
   const locked = t.locked || p.locked
@@ -385,15 +387,30 @@ export function TaskTools({ t, p, run, actor, close }: { t: Task; p: Project } &
       </div>
       {t.intervention && (
         <div className="request">
-          <strong>Precisa de você</strong>
+          <strong>
+            {other
+              ? 'Para ' +
+                (recipient?.name || 'perfil indisponível') +
+                ' · ' +
+                t.interventionMemberId?.slice(0, 8)
+              : t.interventionMemberId
+                ? 'Precisa de você'
+                : 'Pedido geral'}
+          </strong>
           <p>{t.intervention}</p>
           <button
             className="btn"
             disabled={locked}
-            onClick={() => run('update_task', { ...ref, intervention: null }, 'Solicitação resolvida')}
+            onClick={() =>
+              run(
+                'update_task',
+                { ...ref, intervention: null },
+                other ? 'Pedido cancelado' : 'Solicitação resolvida',
+              )
+            }
           >
             <Check />
-            Marcar como resolvida
+            {other ? 'Cancelar pedido' : 'Marcar como resolvida'}
           </button>
         </div>
       )}
@@ -426,6 +443,7 @@ export function Admin({
   init,
 }: { p: Project; initial: ProjectTab; init: Init } & Base) {
   const [tab, setTab] = useState(initial),
+    [pauseOnReview, setPause] = useState(!!p.pauseOnReview),
     [columns, C] = useState(p.columns),
     [badges, B] = useState(p.labelColors),
     [allowedAgents, A] = useState(p.allowedAgents),
@@ -454,6 +472,7 @@ export function Admin({
         projectId: p.id,
         version,
         actor,
+        ...(pauseOnReview !== !!p.pauseOnReview ? { pauseOnReview } : {}),
         ...(JSON.stringify(p.columns) !== JSON.stringify(columns) ? { columns } : {}),
         ...(JSON.stringify(p.labelColors) !== JSON.stringify(badges) ? { labelColors: badges } : {}),
         ...(JSON.stringify([p.allowedProviders, p.allowedAgents]) !==
@@ -493,6 +512,21 @@ export function Admin({
                 A fase controla a fila dos agentes e as métricas. Ao remover uma etapa, suas tarefas voltam à
                 coluna padrão da mesma fase.
               </p>
+              <div className="row toggle-row">
+                <div>
+                  <strong>Pausar cronômetro em revisão</strong>
+                  <small>Ao entrar em revisão, guarda o tempo acumulado. A retomada é manual.</small>
+                </div>
+                <button
+                  className="toggle"
+                  role="switch"
+                  aria-label="Pausar cronômetro em revisão"
+                  aria-checked={pauseOnReview}
+                  onClick={() => setPause(!pauseOnReview)}
+                >
+                  <i />
+                </button>
+              </div>
               {columns.map((c, i) => (
                 <div className="row lane-edit" key={c.id}>
                   <button
@@ -807,6 +841,7 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
     accept_handoff: 'Aceitou transferência',
     revoke: 'Acesso revogado',
     login: 'Entrou',
+    resolve_request: 'Resolveu intervenção',
     update_task: 'Atualizou tarefa',
     create_task: 'Criou tarefa',
     add_note: 'Comentou',
@@ -1076,6 +1111,26 @@ export function MonitorPanel({
                   : 'Sem monitor remoto neste banco. Redis é opcional no modo local.'}
               </small>
             )}
+            <div className="entry row">
+              <i className={health.backup?.lastAttemptOk ? 'running' : 'stopped'} />
+              <div>
+                <strong>Backup da VPS</strong>
+                {health.backup?.validAt ? (
+                  <small>
+                    Restauração verificada · {time(health.backup.validAt)} ·{' '}
+                    {((health.backup.bytes || 0) / 1024).toLocaleString('pt-BR', {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    KiB criptografados
+                  </small>
+                ) : (
+                  <small>Sem cópia verificada neste banco.</small>
+                )}
+                {health.backup && !health.backup.lastAttemptOk && (
+                  <small className="warning">Última tentativa falhou · {time(health.backup.checkedAt)}</small>
+                )}
+              </div>
+            </div>
             <small>Consulta automática a cada 15 segundos · {time(health.checkedAt)}</small>
           </>
         )}
@@ -1084,7 +1139,8 @@ export function MonitorPanel({
           <div>
             <strong>Alertas sonoros</strong>
             <small>
-              Criação, mudança de etapa, atribuições a você e pedidos de intervenção no projeto aberto.
+              Criação, mudança de etapa, atribuições a você e pedidos de intervenção em todos os projetos
+              ativos.
             </small>
           </div>
           <button

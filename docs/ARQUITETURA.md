@@ -61,7 +61,9 @@ O banco calcula `laneKey` como `COALESCE("columnId", status)` nos cartões ativo
 
 Edições de tarefa, cronômetro e operações de lixeira exigem a `version` lida. Colunas, cores de etiquetas, bloqueios e políticas do projeto também exigem versão. Por compatibilidade, a edição simples de metadados do projeto pode omiti-la. Envie a versão mesmo nesses casos. Em conflito, releia o registro, confira as mudanças concorrentes e reaplique apenas o que ainda for necessário.
 
-Ao gravar uma atividade, a mesma transação arquiva o contexto anterior, se mudou e tinha conteúdo, e chama `pg_notify('nexo_change', projectId)`. Após o commit, o [serviço do aplicativo](../server/server.ts) recebe o aviso via `LISTEN` e sinaliza a interface por Server-Sent Events. O quadro lê projetos, tarefas, agentes, notas, sessões e até 100 atividades por projeto em uma única consulta com visão consistente do banco. Os eventos do GitHub são consultados à parte. O portal de convidados consulta o quadro a cada dez segundos.
+Ao gravar uma atividade, a mesma transação arquiva o contexto anterior, se mudou e tinha conteúdo, e chama `pg_notify('nexo_change', projectId)`. Após o commit, o [serviço do aplicativo](../server/server.ts) recebe o aviso via `LISTEN` e sinaliza a interface por Server-Sent Events. O resumo do Mac lê projetos, tarefas, agentes, contagens de notas, sessões ativas e até 100 atividades em uma consulta com visão consistente do banco. A rota privada `task_page` usa o par de horário e UUID como cursor, preservando microssegundos e desempates. A [medição do quadro](DESEMPENHO.md) compara o resultado com a leitura completa. Os eventos do GitHub são consultados à parte. O portal de convidados consulta o quadro a cada dez segundos.
+
+O aviso inclui a identidade do projeto. Mudanças em segundo plano atualizam a lista de projetos e os pedidos em aberto. A caixa de entrada identifica cada pedido por UUID e evita repetir avisos ao reconectar. O perfil do Mac guarda a identidade no diretório privado da conexão. O MCP descobre os perfis e editores ativos em `list_recipients`. O campo `interventionMemberId` aceita uma dessas identidades ou `null` para um pedido geral. A rota do portal `resolve_request` revalida a identidade, a versão e a permissão do editor, e registra a ação na auditoria. Agentes convidados têm leitura do contexto do projeto e podem criar pedidos. Eles não podem resolver ou alterar pedidos pendentes.
 
 O aviso do PostgreSQL é transitório. Após desconexão, releia o estado persistido. Para reconstruir o histórico de um cartão além do limite do quadro, use `get_task`, que inclui as versões anteriores do contexto arquivadas nas atividades.
 
@@ -69,7 +71,7 @@ O aviso do PostgreSQL é transitório. Após desconexão, releia o estado persis
 
 As [ferramentas](../server/actions.ts) compartilham a camada de dados com o aplicativo. Use um nome estável e distinto por agente no projeto. No fluxo pessoal, use `create_project` para iniciar um projeto e `create_agent` para cadastrar o nome e o provedor quando a política permitir. No fluxo por convite, o proprietário prepara o agente no aplicativo antes de convidá-lo.
 
-O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 42 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 18 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
+O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 43 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 19 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
 
 1. Consulte `list_projects` e `list_agents`. Confira a sigla e o repositório. Passe o UUID retornado como `projectId`.
 2. Comece por `get_brief` com `projectId` e `agent`. Se já sabe qual tarefa precisa retomar, inclua `taskId`. Leia o contexto salvo, pendências e notas.
@@ -97,7 +99,7 @@ Use `list_sessions` para identificar execuções concorrentes. `release_session`
 
 ### Cronômetro e métricas
 
-O cronômetro é manual. `start_timer` e `stop_timer` recebem `taskId` e `version`. A duração exibida soma `elapsedSeconds` dos intervalos encerrados e, se houver, o intervalo aberto desde `timerStartedAt`. O PostgreSQL mantém frações de segundo e limita os intervalos a valores não negativos. Parar, concluir, solicitar intervenção, bloquear, descartar ou alterar a política de acesso do projeto encerra a contagem afetada. Liberar ou perder uma sessão por si só mantém o cronômetro aberto. Pare-o antes de sair se o trabalho também parou.
+O cronômetro é manual por padrão. O projeto pode habilitar `pauseOnReview` via `update_project` com a versão atual. Ao entrar na fase de revisão, a mesma transação acumula o intervalo e pausa a contagem. A retomada é manual. `start_timer` e `stop_timer` recebem `taskId` e `version`. A duração exibida soma `elapsedSeconds` dos intervalos encerrados e, se houver, o intervalo aberto desde `timerStartedAt`. O PostgreSQL mantém frações de segundo e limita os intervalos a valores não negativos. Parar, concluir, solicitar intervenção, bloquear, descartar ou alterar a política de acesso do projeto encerra a contagem afetada. Liberar ou perder uma sessão por si só mantém o cronômetro aberto. Pare-o antes de sair se o trabalho também parou.
 
 Em `metrics`, o ciclo médio vai da primeira entrada em andamento ou revisão até a conclusão atual. Tarefas sem ambos os horários ficam fora da média. Ao reabrir, o primeiro início permanece e a conclusão volta a ficar vazia. A série diária cobre 14 dias, e as entregas recentes abrangem hoje e os seis dias anteriores, no fuso `America/Sao_Paulo`. Atrasos consideram cartões abertos com prazo anterior a hoje. Sessões, ciclo e cronômetro medem aspectos diferentes e não estimam consumo de tokens.
 
@@ -133,7 +135,7 @@ Um bloqueio consultivo de sessão por projeto protege as operações de integra�
 
 | Ponto a observar | Como avaliar e melhorar |
 | --- | --- |
-| Volume do quadro | Meça bytes por atualização e latência de leitura. Notas e sessões são carregadas em conjunto. Se crescerem, pagine o histórico e carregue detalhes sob demanda. Agrupe avisos próximos antes de atualizar. |
+| Volume do quadro | Meça bytes por atualização e latência de leitura. Verifique os planos e as contagens do resumo do quadro com `npm run benchmark`. Agrupe avisos próximos antes de atualizar. |
 | Fila muito disputada | Meça esperas de bloqueio por projeto e número de linhas deslocadas. Verifique os planos de `claim_next` e da leitura do quadro em uma cópia representativa antes de adicionar índices. |
 | Custo de SSH e conexões | Some os pools dos clientes stdio, desktop e VPS. Reserve capacidade para `LISTEN`, integrações e manutenção. Meça as viagens ao banco por edição antes de combinar consultas. |
 | Autorizações | Revise regularmente os convites válidos e os campos compartilhados. Se uma decisão exigir aprovação exclusivamente humana, restrinja também os clientes MCP pessoais antes de usá-los nesse fluxo. |
@@ -141,3 +143,9 @@ Um bloqueio consultivo de sessão por projeto protege as operações de integra�
 | Migrações e recuperação | Teste restaurações em banco isolado antes de atualizar. Adicionar uma coluna gerada e armazenada pode reescrever a tabela de tarefas. Planeje a janela de manutenção. Para reduzir privilégios em produção, separe a etapa de migração da rotina de conexão antes de restringir DDL. |
 
 Os testes de [armazenamento](../tests/store.test.ts), [MCP](../tests/mcp.test.ts), [acessos](../tests/access.test.ts) e [GitHub](../tests/github.test.ts) exercitam os principais contratos. Consulte o [README](../README.md) para instalação, configuração e execução da suíte em PostgreSQL isolado.
+
+## Persistência local e serviços opcionais da VPS
+
+O desktop salva rascunhos em arquivos privados por conexão, projeto e tarefa. A gravação usa revisão do rascunho e versão do cartão. Na criação, a chave do rascunho identifica a nova tarefa para recuperar o resultado depois de uma interrupção. Os rascunhos ficam fora do MCP e do backup do banco.
+
+Na VPS, a rota `POST /github/webhook` verifica assinatura e vínculo do repositório antes de associar os eventos e gravar o recibo da entrega. A consulta periódica do Mac continua disponível. Consulte o [guia do GitHub](GITHUB.md#webhook-na-vps). O [backup opcional](BACKUP.md) usa cron e uma restauração em PostgreSQL separado. O monitor consulta a última tentativa e a última cópia válida no banco.

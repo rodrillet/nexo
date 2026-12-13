@@ -1,4 +1,4 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import { githubApi, repoName } from './github.js'
 import type { Store } from './store.js'
@@ -26,8 +26,8 @@ export type GitEvent = {
   metadata?: GitMetadata | null
   history?: { state: string; at: string }[]
 }
-type Details = Omit<GitEvent, 'id' | 'taskId'>
-type Linked = Omit<GitEvent, 'id'>
+type Details = Omit<GitEvent, 'id' | 'taskId'> & { remoteUpdatedAt?: string }
+type Linked = Details & { taskId: string }
 type Source = { details: Details; text: string; number?: number }
 type Task = { id: string; number: number; githubIssue: number | null }
 type Project = { id: string; key: string; repo: string }
@@ -48,6 +48,26 @@ CREATE TABLE IF NOT EXISTS nexo_github_events (
   UNIQUE ("taskId",url)
 );
 ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS metadata jsonb;
+ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS "remoteUpdatedAt" timestamptz;
+CREATE TABLE IF NOT EXISTS nexo_github_deliveries (
+  "projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
+  delivery uuid NOT NULL,
+  digest text NOT NULL,
+  received timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("projectId",delivery)
+);
+CREATE INDEX IF NOT EXISTS nexo_github_delivery_received ON nexo_github_deliveries(received);
+CREATE TABLE IF NOT EXISTS nexo_github_pending (
+  "projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
+  repo text NOT NULL,
+  url text NOT NULL,
+  refs bigint[] NOT NULL,
+  details jsonb NOT NULL,
+  received timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY ("projectId",url)
+);
+CREATE INDEX IF NOT EXISTS nexo_github_pending_received ON nexo_github_pending(received);
+CREATE INDEX IF NOT EXISTS nexo_github_pending_refs ON nexo_github_pending USING gin(refs);
 ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS history jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS nexo_github_task_time ON nexo_github_events("taskId","createdAt" DESC);
 CREATE TABLE IF NOT EXISTS nexo_github_sync (
@@ -119,6 +139,7 @@ function issue(repo: string, item: z.infer<typeof issueSpec> | z.infer<typeof pr
   return {
     details: {
       kind: pr ? 'pr' : 'issue',
+      remoteUpdatedAt: item.updated_at,
       title: summary(item.title),
       url: `https://github.com/${repo}/${pr ? 'pull' : 'issues'}/${item.number}`,
       ref: '#' + item.number,
@@ -164,6 +185,7 @@ function comment(repo: string, item: z.infer<typeof commentSpec>): Source {
   return {
     details: {
       kind: 'comment',
+      remoteUpdatedAt: item.updated_at,
       title: summary(item.body || ''),
       url: `https://github.com/${repo}/${match[2]}/${number}#${match[4]}${item.id}`,
       ref: '#' + number,
@@ -174,6 +196,59 @@ function comment(repo: string, item: z.infer<typeof commentSpec>): Source {
     text: item.body || '',
     number,
   }
+}
+
+const pushSpec = z.object({
+  ref: z.string(),
+  commits: z
+    .array(
+      z.object({
+        id: commitSpec.shape.sha,
+        message: z.string(),
+        timestamp: time,
+        author: z.object({ name: z.string(), username: z.string().nullish() }),
+      }),
+    )
+    .max(2048),
+})
+
+function webhookSources(repo: string, kind: string, raw: unknown): Source[] {
+  if (kind === 'push') {
+    const push = pushSpec.parse(raw)
+    return push.commits.map((item) => {
+      const row = commit(repo, {
+        sha: item.id,
+        author: item.author.username ? { login: item.author.username } : null,
+        commit: { message: item.message, committer: { name: item.author.name, date: item.timestamp } },
+      })
+      if (push.ref.startsWith('refs/heads/')) row.text += '\n' + push.ref.slice(11)
+      return row
+    })
+  }
+  const { action } = z.object({ action: z.string() }).parse(raw)
+  if (action === 'deleted') return []
+  if (kind === 'issues') {
+    const item = z.object({ issue: issueSpec }).parse(raw).issue
+    if (item.pull_request) invalid()
+    return [issue(repo, item)]
+  }
+  if (kind === 'pull_request') {
+    return [issue(repo, z.object({ pull_request: prSpec }).parse(raw).pull_request)]
+  }
+  const review = kind === 'pull_request_review_comment'
+  const parent = z.object({ number: id })
+  const source = comment(repo, z.object({ comment: commentSpec }).parse(raw).comment)
+  const number = review
+    ? z.object({ pull_request: parent }).parse(raw).pull_request.number
+    : z.object({ issue: parent }).parse(raw).issue.number
+  if (
+    source.number !== number ||
+    (review
+      ? !source.details.url.includes('/pull/' + number + '#discussion_r')
+      : !source.details.url.includes('#issuecomment-'))
+  )
+    invalid()
+  return [source]
 }
 
 // Caminhos externos são dados. Construa cada endpoint aqui, sempre em api.github.com.
@@ -243,6 +318,12 @@ async function recent(api: Api, repo: string, since: number) {
   return result
 }
 
+function references(text: string) {
+  return [...text.matchAll(/(?<![\p{L}\p{N}_/])#([1-9]\d*)(?![\p{L}\p{N}_])/gu)]
+    .map((m) => Number(m[1]))
+    .filter(Number.isSafeInteger)
+}
+
 // #42 é uma issue/PR já vinculada ao projeto. Não é o número local da tarefa.
 // Reconhecemos também a chave em branches como feature/orb-08-ajuste.
 function associate(
@@ -273,9 +354,7 @@ function associate(
       const taskId = local.get(Number(match[1]))
       if (taskId) ids.add(taskId)
     }
-    for (const match of text.matchAll(/(?<![\p{L}\p{N}_/])#([1-9]\d*)(?![\p{L}\p{N}_])/gu)) {
-      for (const id of refs.get(Number(match[1])) ?? []) ids.add(id)
-    }
+    for (const n of references(text)) for (const id of refs.get(n) ?? []) ids.add(id)
     for (const taskId of ids) {
       if (number && (details.kind === 'issue' || details.kind === 'pr')) bind(number, taskId)
       linked.set(taskId + details.url, { ...details, taskId })
@@ -290,28 +369,33 @@ const persist = `
 WITH incoming AS (
   SELECT e.*, t."projectId", t.number, p.key
   FROM jsonb_to_recordset($1::jsonb)
-    AS e("taskId" uuid,kind text,title text,url text,ref text,author text,state text,"createdAt" timestamptz,metadata jsonb)
+    AS e("taskId" uuid,kind text,title text,url text,ref text,author text,state text,"createdAt" timestamptz,metadata jsonb,"remoteUpdatedAt" timestamptz)
   JOIN nexo_tasks t ON t.id=e."taskId"
   JOIN nexo_projects p ON p.id=t."projectId"
   WHERE p.id=$2 AND p.repo=$3 AND NOT p.locked AND NOT t.locked AND p."deletedAt" IS NULL AND t."deletedAt" IS NULL
 ), changed AS (
-  INSERT INTO nexo_github_events AS g ("taskId",kind,title,url,ref,author,state,"createdAt",metadata,history)
-  SELECT "taskId",kind,title,url,ref,author,state,"createdAt",metadata,
+  INSERT INTO nexo_github_events AS g ("taskId",kind,title,url,ref,author,state,"createdAt",metadata,"remoteUpdatedAt",history)
+  SELECT "taskId",kind,title,url,ref,author,state,"createdAt",metadata,"remoteUpdatedAt",
     CASE WHEN state IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('state',state,
       'at',CASE WHEN state='open' THEN "createdAt" ELSE (metadata->>'stateAt')::timestamptz END)) END
   FROM incoming
   ON CONFLICT ("taskId",url) DO UPDATE
     SET title=EXCLUDED.title,state=EXCLUDED.state,author=EXCLUDED.author,metadata=EXCLUDED.metadata,
+        "remoteUpdatedAt"=EXCLUDED."remoteUpdatedAt",
         history=CASE WHEN g.state IS DISTINCT FROM EXCLUDED.state THEN
           g.history || jsonb_build_array(jsonb_build_object('state',EXCLUDED.state,'at',EXCLUDED.metadata->>'stateAt'))
           WHEN g.history='[]'::jsonb THEN EXCLUDED.history ELSE g.history END
-    WHERE (g.title,g.state,g.author,g.metadata-'updatedAt'-'stateAt') IS DISTINCT FROM
-          (EXCLUDED.title,EXCLUDED.state,EXCLUDED.author,EXCLUDED.metadata-'updatedAt'-'stateAt')
+    WHERE (EXCLUDED."remoteUpdatedAt" IS NULL OR EXCLUDED."remoteUpdatedAt" >=
+             COALESCE(g."remoteUpdatedAt",(g.metadata->>'updatedAt')::timestamptz,g."createdAt"))
+      AND (g.title,g.state,g.author,g.metadata-'updatedAt'-'stateAt',g."remoteUpdatedAt") IS DISTINCT FROM
+          (EXCLUDED.title,EXCLUDED.state,EXCLUDED.author,EXCLUDED.metadata-'updatedAt'-'stateAt',EXCLUDED."remoteUpdatedAt")
   RETURNING *
 ), delta AS (
   SELECT g.*,i."projectId",i.key,i.number,old.id IS NULL AS added,old.state AS previous
   FROM changed g JOIN incoming i USING ("taskId",url)
   LEFT JOIN nexo_github_events old ON old.id=g.id
+  WHERE old.id IS NULL OR (old.title,old.state,old.author,old.metadata-'updatedAt'-'stateAt') IS DISTINCT FROM
+    (g.title,g.state,g.author,g.metadata-'updatedAt'-'stateAt')
 ), feed AS (
   INSERT INTO nexo_activity ("projectId","taskId",actor,action)
   SELECT "projectId","taskId",CASE WHEN $4::timestamptz IS NULL THEN $5::text ELSE 'GitHub' END,
@@ -344,7 +428,7 @@ export class GithubEvents {
   async list({ projectId }: { projectId: string }): Promise<GitEvent[]> {
     const { rows } = await this.pool.query<{ event: GitEvent }>(
       `
-      SELECT to_jsonb(e) AS event FROM nexo_github_events e
+      SELECT to_jsonb(e)-'remoteUpdatedAt' AS event FROM nexo_github_events e
       JOIN nexo_tasks t ON t.id=e."taskId"
       JOIN nexo_projects p ON p.id=t."projectId"
       WHERE t."projectId"=$1 AND p."deletedAt" IS NULL AND t."deletedAt" IS NULL
@@ -367,26 +451,165 @@ export class GithubEvents {
     return project
   }
 
-  private async save(project: Project, rows: Linked[], checkpoint: Date | null) {
+  private async save(project: Project, rows: Linked[], checkpoint: Date | null, client?: PoolClient) {
     const {
       rows: [{ added, updated }],
-    } = await this.pool.query<{ added: number; updated: number }>(persist, [
+    } = await (client ?? this.pool).query<{ added: number; updated: number }>(persist, [
       JSON.stringify(rows),
       project.id,
       project.repo,
       checkpoint,
-      this.store.currentActor(),
+      client ? 'GitHub' : this.store.currentActor(),
     ])
     return { added, updated }
+  }
+
+  // O recibo e os eventos são confirmados juntos. Uma falha deixa a entrega
+  // disponível para reenvio e não avança o cursor da consulta periódica.
+  async deliver(input: {
+    projectId: string
+    repo: string
+    delivery: string
+    digest: string
+    kind: string
+    raw: unknown
+  }) {
+    const { projectId, repo, delivery, digest, kind, raw } = input
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='6s'")
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('nexo:github:' || $1::uuid::text, 0))",
+        [projectId],
+      )
+      const {
+        rows: [project],
+      } = await client.query<Project>(
+        'SELECT id,key,repo FROM nexo_projects WHERE id=$1 AND lower(repo)=$2 AND "deletedAt" IS NULL AND NOT locked FOR SHARE',
+        [projectId, repo],
+      )
+      if (!project || kind === 'ping') {
+        await client.query('COMMIT')
+        return project ? 204 : 403
+      }
+      const result = await client.query(
+        'INSERT INTO nexo_github_deliveries ("projectId",delivery,digest) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+        [projectId, delivery, digest],
+      )
+      if (!result.rowCount) {
+        const {
+          rows: [found],
+        } = await client.query<{ digest: string }>(
+          'SELECT digest FROM nexo_github_deliveries WHERE "projectId"=$1 AND delivery=$2',
+          [projectId, delivery],
+        )
+        await client.query('COMMIT')
+        return found?.digest === digest ? 204 : 409
+      }
+      await client.query(
+        `DELETE FROM nexo_github_deliveries WHERE "projectId"=$1 AND received<now()-interval '30 days'`,
+        [projectId],
+      )
+      await client.query(
+        `DELETE FROM nexo_github_pending WHERE "projectId"=$1 AND received<now()-interval '30 days'`,
+        [projectId],
+      )
+      const incoming = webhookSources(project.repo, kind, raw)
+      if (incoming.length) {
+        const tasks = await this.tasks(projectId, client)
+        await this.ingest(project, tasks, incoming, null, client)
+      }
+      await client.query('COMMIT')
+      return 204
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+
+  private async tasks(projectId: string, db: Pool | PoolClient) {
+    const { rows } = await db.query<Task>(
+      'SELECT id,number,"githubIssue" FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL AND NOT locked',
+      [projectId],
+    )
+    return rows
+  }
+
+  private async ingest(
+    project: Project,
+    tasks: Task[],
+    incoming: Source[],
+    checkpoint: Date | null,
+    client?: PoolClient,
+  ) {
+    const db = client ?? this.pool
+    // Um push ou comentário pode chegar antes do PR que o liga à tarefa.
+    // Guarde apenas os campos normalizados e os números necessários ao vínculo.
+    const parents = incoming
+      .filter((x) => x.details.kind === 'pr' || x.details.kind === 'issue')
+      .map((x) => x.number)
+    if (parents.length) {
+      const { rows } = await db.query<{ details: Details; refs: string[] }>(
+        `SELECT details,refs FROM nexo_github_pending
+         WHERE "projectId"=$1 AND lower(repo)=lower($2) AND refs && $3::bigint[]
+         AND received>=now()-interval '30 days'`,
+        [project.id, project.repo, parents],
+      )
+      const current = new Map(incoming.map((x) => [x.details.url, x]))
+      for (const { details, refs } of rows) {
+        const newer = current.get(details.url)
+        if (
+          newer &&
+          Date.parse(newer.details.remoteUpdatedAt ?? newer.details.createdAt) >=
+            Date.parse(details.remoteUpdatedAt ?? details.createdAt)
+        )
+          continue
+        incoming.push({ details, text: refs.map((n) => '#' + n).join(' ') })
+      }
+    }
+    const { rows: known } = await db.query<Pick<Linked, 'taskId' | 'kind' | 'url' | 'ref'>>(
+      `
+        SELECT e."taskId",e.kind,e.url,e.ref FROM nexo_github_events e JOIN nexo_tasks t ON t.id=e."taskId"
+        WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND NOT t.locked AND lower(split_part(e.url,'/',4)||'/'||split_part(e.url,'/',5))=lower($2)
+        AND (e.kind IN ('pr','issue') OR e.url=ANY($3::text[]))`,
+      [project.id, project.repo, incoming.map((row) => row.details.url)],
+    )
+    const linked = associate(project.key, tasks, known, incoming)
+    const matched = new Set(linked.map((x) => x.url))
+    if (client) {
+      const pending = incoming
+        .filter(
+          (x) => !matched.has(x.details.url) && (x.details.kind === 'commit' || x.details.kind === 'comment'),
+        )
+        .map(({ number, details, text }) => ({
+          details,
+          refs: [...new Set([...(number ? [number] : []), ...references(text)])],
+        }))
+        .filter((x) => x.refs.length)
+      if (pending.length)
+        await client.query(
+          `INSERT INTO nexo_github_pending AS p("projectId",repo,url,refs,details)
+         SELECT $1,$2,details->>'url',refs,details FROM jsonb_to_recordset($3::jsonb) AS x(details jsonb,refs bigint[])
+         ON CONFLICT ("projectId",url) DO UPDATE SET refs=EXCLUDED.refs,details=EXCLUDED.details,received=now()
+         WHERE (EXCLUDED.details->>'remoteUpdatedAt')::timestamptz > (p.details->>'remoteUpdatedAt')::timestamptz`,
+          [project.id, project.repo, JSON.stringify(pending)],
+        )
+    }
+    const result = await this.save(project, linked, checkpoint, client)
+    if (matched.size)
+      await db.query('DELETE FROM nexo_github_pending WHERE "projectId"=$1 AND url=ANY($2::text[])', [
+        project.id,
+        [...matched],
+      ])
+    return result
   }
 
   async sync({ projectId }: { projectId: string }): Promise<{ added: number; updated: number }> {
     return this.store.withGithubLock(projectId, async () => {
       const project = await this.project(projectId)
-      const { rows: tasks } = await this.pool.query<Task>(
-        'SELECT id,number,"githubIssue" FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL AND NOT locked',
-        [projectId],
-      )
+      const tasks = await this.tasks(projectId, this.pool)
       if (!tasks.length) return { added: 0, updated: 0 }
       const {
         rows: [cursor],
@@ -398,14 +621,7 @@ export class GithubEvents {
       const since = Math.max(start.getTime() - 30 * day, (cursor?.checkpoint.getTime() ?? 0) - 5 * 60000)
       const incoming = await recent(await githubApi(), project.repo, since)
       if (!incoming.length) return this.save(project, [], start)
-      const { rows: known } = await this.pool.query<Pick<Linked, 'taskId' | 'kind' | 'url' | 'ref'>>(
-        `
-        SELECT e."taskId",e.kind,e.url,e.ref FROM nexo_github_events e JOIN nexo_tasks t ON t.id=e."taskId"
-        WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND NOT t.locked AND lower(split_part(e.url,'/',4)||'/'||split_part(e.url,'/',5))=lower($2)
-        AND (e.kind IN ('pr','issue') OR e.url=ANY($3::text[]))`,
-        [projectId, project.repo, incoming.map((row) => row.details.url)],
-      )
-      return this.save(project, associate(project.key, tasks, known, incoming), start)
+      return this.ingest(project, tasks, incoming, start)
     })
   }
 
@@ -424,7 +640,7 @@ export class GithubEvents {
       const {
         rows: [row],
       } = await this.pool.query<{ event: GitEvent }>(
-        'SELECT to_jsonb(e) AS event FROM nexo_github_events e WHERE "taskId"=$1 AND url=$2',
+        `SELECT to_jsonb(e)-'remoteUpdatedAt' AS event FROM nexo_github_events e WHERE "taskId"=$1 AND url=$2`,
         [taskId, details.url],
       )
       if (!row) throw Object.assign(new Error('A tarefa mudou. Confira o vínculo.'), { status: 409 })

@@ -185,6 +185,36 @@ BEGIN
       ADD CONSTRAINT nexo_archive_locked CHECK (NOT archived OR locked);
   END IF;
 END $archive$;
+CREATE TABLE IF NOT EXISTS nexo_desktops(id uuid PRIMARY KEY, name text NOT NULL);
+DO $attention$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='nexo_tasks'::regclass AND attname='interventionMemberId' AND NOT attisdropped) THEN
+    ALTER TABLE nexo_tasks ADD COLUMN "interventionMemberId" uuid, ADD COLUMN "requestId" uuid;
+    UPDATE nexo_tasks SET "requestId"=gen_random_uuid() WHERE intervention IS NOT NULL;
+    -- Clientes stdio já conectados podem continuar enviando pedidos gerais no formato anterior.
+    CREATE FUNCTION nexo_request_identity() RETURNS trigger LANGUAGE plpgsql AS $request$
+    BEGIN
+      IF NEW.intervention IS NULL THEN
+        NEW."requestId" := NULL;
+        NEW."interventionMemberId" := NULL;
+      ELSIF TG_OP='INSERT' OR NEW.intervention IS DISTINCT FROM OLD.intervention
+         OR NEW."interventionMemberId" IS DISTINCT FROM OLD."interventionMemberId" THEN
+        NEW."requestId" := gen_random_uuid();
+      END IF;
+      RETURN NEW;
+    END $request$;
+    CREATE TRIGGER nexo_request_identity BEFORE INSERT OR UPDATE OF intervention,"interventionMemberId"
+      ON nexo_tasks FOR EACH ROW EXECUTE FUNCTION nexo_request_identity();
+    ALTER TABLE nexo_tasks ADD CONSTRAINT nexo_target_requires_request CHECK (
+      (intervention IS NULL AND "interventionMemberId" IS NULL AND "requestId" IS NULL)
+      OR (intervention IS NOT NULL AND "requestId" IS NOT NULL));
+    ALTER TABLE nexo_projects ADD COLUMN "pauseOnReview" boolean NOT NULL DEFAULT false;
+  END IF;
+END $attention$;
+CREATE INDEX IF NOT EXISTS nexo_note_page ON nexo_notes ("taskId","createdAt" DESC,id DESC);
+CREATE INDEX IF NOT EXISTS nexo_run_page ON nexo_sessions ("taskId","startedAt" DESC,id DESC);
+CREATE INDEX IF NOT EXISTS nexo_active_requests ON nexo_tasks ("interventionMemberId","updatedAt" DESC)
+ WHERE intervention IS NOT NULL AND "deletedAt" IS NULL AND status<>'done';
 CREATE INDEX IF NOT EXISTS nexo_dependencies ON nexo_tasks USING gin ("dependsOn");
 CREATE TABLE IF NOT EXISTS nexo_task_sequences (
   "projectId" uuid PRIMARY KEY REFERENCES nexo_projects(id) ON DELETE CASCADE,

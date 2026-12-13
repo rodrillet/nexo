@@ -18,7 +18,7 @@ import {
   NexoIcon,
 } from './icons'
 import { MarkGithubIcon } from '@primer/octicons-react'
-import type { Task, Project, Priority, Stage, Note } from '../server/types'
+import type { Task, Project, Priority, Stage } from '../server/types'
 import type { Actions } from '../server/actions'
 import type { Store } from '../server/store'
 export type Metrics = Awaited<ReturnType<Store['metrics']>>
@@ -190,7 +190,7 @@ export function Label({ text }: { text: string }) {
     </span>
   )
 }
-export function Metadata({ t, notes }: { t: Task; notes: Note[] }) {
+export function Metadata({ t, notes }: { t: Task; notes: number }) {
   const due = t.dueDate
   return (
     <div className="metadata">
@@ -199,10 +199,10 @@ export function Metadata({ t, notes }: { t: Task; notes: Note[] }) {
           {github(13)} #{t.githubIssue}
         </span>
       )}
-      {notes.length > 0 && (
+      {notes > 0 && (
         <span title="Comentários e análises">
           <MessageSquare size={13} />
-          {notes.length}
+          {notes}
         </span>
       )}
       {due && (

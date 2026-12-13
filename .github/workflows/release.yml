@@ -55,6 +55,7 @@ jobs:
       - run: npm test
       - run: npm run test:management
       - run: npm run test:workspace
+      - run: npm run test:flow
       - run: npm run test:native -- --ui
       - run: npm run test:install
       - run: node tests/github-ui.mjs

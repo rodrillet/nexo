@@ -1,3 +1,4 @@
+import { checkRecipient } from './attention.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { z } from 'zod'
@@ -36,6 +37,8 @@ import {
   type Snapshot,
   type Stage,
   type Storage,
+  type DetailPage,
+  type DetailCursor,
   type Task,
   type UpdateProject,
   type UpdateTask,
@@ -61,6 +64,7 @@ const projectFields = z.object({
   actor,
 })
 const newProject = projectFields.extend({
+  pauseOnReview: boardFields.pauseOnReview.default(false),
   columns: boardFields.columns.default(defaultColumns),
   allowedAgents: boardFields.allowedAgents.default([]),
   allowedProviders: boardFields.allowedProviders.default([]),
@@ -109,6 +113,7 @@ const newTask = taskFields.extend({
   columnId: taskOptions.columnId.default(null),
   dependsOn: taskOptions.dependsOn.default([]),
   intervention: taskOptions.intervention.default(null),
+  interventionMemberId: taskOptions.interventionMemberId.default(null),
   color: taskFields.shape.color.default(null),
   steps: taskFields.shape.steps.default([]),
   projectId: uuid,
@@ -144,7 +149,9 @@ type Change = { version: number; actor?: string; confirm?: boolean }
 const change = { version: positive, actor, confirm: z.boolean().optional() }
 const taskChange = z.object({ taskId: uuid, ...change })
 const projectChange = z.object({ projectId: uuid, ...change })
-const sessionActive = `s."endedAt" IS NULL AND s."lastSeenAt" > statement_timestamp() - interval '75 seconds'`
+const activeSql = (alias: 's' | 'x') =>
+  `${alias}."endedAt" IS NULL AND ${alias}."lastSeenAt" > statement_timestamp() - interval '75 seconds'`
+const sessionActive = activeSql('s')
 const sessionJson = `to_jsonb(s) || jsonb_build_object('active',${sessionActive})`
 type ClientIdentity = {
   processId: string
@@ -254,7 +261,7 @@ async function checkBoard(
 function checkInvitedAgent(
   actor: string,
   current?: Task,
-  changes?: Partial<Pick<Task, 'assignee' | 'intervention'>>,
+  changes?: Partial<Pick<Task, 'assignee' | 'intervention' | 'interventionMemberId'>>,
 ) {
   const identity = mcp.getStore()
   if (!identity?.authenticated) return
@@ -262,6 +269,13 @@ function checkInvitedAgent(
   if (current?.assignee && current.assignee !== actor) fail(403, 'A tarefa pertence a outro agente.')
   if (changes?.assignee && changes.assignee !== actor)
     fail(403, 'O convite não permite atribuir tarefas a outro agente.')
+  if (
+    current?.intervention &&
+    ((changes?.interventionMemberId !== undefined &&
+      changes.interventionMemberId !== current.interventionMemberId) ||
+      (changes?.intervention != null && changes.intervention !== current.intervention))
+  )
+    fail(403, 'Uma intervenção pendente deve ser revista pela pessoa responsável.')
   if (current?.intervention && changes?.intervention === null)
     fail(403, 'O convite não permite resolver uma intervenção.')
 }
@@ -317,6 +331,17 @@ async function lockProject(
   ).p
   await checkBoard(c, p, ref, options)
   return p
+}
+
+async function requestSummary(c: PoolClient, request: Task) {
+  if (!request.intervention) return null
+  const id = request.interventionMemberId
+  if (!id) return 'Pedido geral'
+  const result = await c.query(
+    'SELECT name FROM nexo_desktops WHERE id=$1 UNION ALL SELECT name FROM nexo_members WHERE id=$1 AND "projectId"=$2',
+    [id, request.projectId],
+  )
+  return 'Destinatário · ' + (result.rows[0]?.name || 'Perfil indisponível') + ' · ' + id.slice(0, 8)
 }
 
 async function record(
@@ -376,6 +401,7 @@ type QueueItem = Pick<
   | 'columnId'
   | 'locked'
   | 'intervention'
+  | 'interventionMemberId'
   | 'dependsOn'
   | 'handoffFrom'
   | 'handoffPending'
@@ -397,6 +423,7 @@ type Brief = {
         | 'handoffFrom'
         | 'handoffPending'
         | 'intervention'
+        | 'interventionMemberId'
         | 'locked'
       > & {
         key: string
@@ -767,32 +794,95 @@ export class Store implements Storage {
     return this.readBoard(true, projectId)
   }
 
-  private async readBoard(single: boolean, projectId?: string): Promise<Snapshot> {
+  boardSummary(projectId?: string): Promise<Snapshot> {
+    return this.readBoard(true, projectId, true)
+  }
+
+  private async readBoard(single: boolean, projectId?: string, summary = false): Promise<Snapshot> {
     // One statement gives every list the same MVCC snapshot, even over SSH.
     const id = parse(uuid.optional(), projectId)
     const { rows } = await this.pool.query<Snapshot>(
       `
       WITH boards AS (
-        SELECT id FROM nexo_projects WHERE "deletedAt" IS NULL AND ($1::uuid IS NULL OR id=$1)
+        SELECT id ${summary ? `,ARRAY(SELECT col->>'id' FROM jsonb_array_elements(columns) col) AS lanes` : ''}
+        FROM nexo_projects WHERE "deletedAt" IS NULL AND ($1::uuid IS NULL OR id=$1)
         ORDER BY "createdAt",id LIMIT $2
       )
       SELECT
         COALESCE((SELECT json_agg(p ORDER BY p."createdAt",p.id) FROM nexo_projects p WHERE p."deletedAt" IS NULL),'[]') AS projects,
         COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId" IN (SELECT id FROM boards)),'[]') AS agents,
         COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
-          FROM nexo_sessions s JOIN nexo_tasks t ON t.id=s."taskId" WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS sessions,
+          FROM nexo_sessions s JOIN nexo_tasks t ON t.id=s."taskId" WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards) ${summary ? ' AND ' + sessionActive : ''}),'[]') AS sessions,
+        ${
+          summary
+            ? `
+        COALESCE((SELECT json_agg(t ORDER BY array_position(b.lanes,t."laneKey"),t.position)
+          FROM nexo_tasks t JOIN boards b ON b.id=t."projectId" WHERE t."deletedAt" IS NULL),'[]') AS tasks,
+        '[]'::json AS notes,
+        COALESCE((SELECT json_object_agg(id,n) FROM (
+          SELECT t.id,count(*)::int AS n FROM nexo_tasks t JOIN nexo_notes n ON n."taskId"=t.id
+          WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)
+          GROUP BY t.id) counts),'{}') AS "noteCounts",`
+            : `
         COALESCE((SELECT json_agg(${taskJson} ORDER BY t."projectId",${columnOrder},t.position)
           FROM nexo_tasks t WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS tasks,
         COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
           FROM nexo_notes n JOIN nexo_tasks t ON n."taskId"=t.id
-          WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS notes,
-        COALESCE((SELECT json_agg(a ORDER BY a."createdAt" DESC) FROM boards b
-          CROSS JOIN LATERAL (SELECT * FROM nexo_activity WHERE "projectId"=b.id ORDER BY "createdAt" DESC LIMIT 100) a),'[]') AS activity
+          WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards)),'[]') AS notes,`
+        }
+        COALESCE((SELECT json_agg(a ORDER BY a."createdAt" DESC,a.id DESC) FROM boards b
+          CROSS JOIN LATERAL (SELECT * FROM nexo_activity WHERE "projectId"=b.id ORDER BY "createdAt" DESC,id DESC LIMIT 100) a),'[]') AS activity
       WHERE $1::uuid IS NULL OR EXISTS(SELECT 1 FROM boards)
     `,
       [id, single ? 1 : null],
     )
-    return rows[0] ?? fail(404, 'Projeto não encontrado.')
+    const snapshot = rows[0] ?? fail(404, 'Projeto não encontrado.')
+    if (summary) for (const task of snapshot.tasks) delete (task as Task & { laneKey?: string }).laneKey
+    return snapshot
+  }
+
+  // O cursor conserva os microssegundos do PostgreSQL, inclusive em empates.
+  async detailPage(input: unknown): Promise<DetailPage> {
+    const { taskId, tab, cursor, limit } = parse(
+      z
+        .object({
+          taskId: uuid,
+          tab: z.enum(['notes', 'sessions', 'history']),
+          cursor: z.object({ at: z.iso.datetime({ offset: true }), id: uuid }).nullish(),
+          limit: z.number().int().min(1).max(100).default(30),
+        })
+        .strict(),
+      input,
+    )
+    const history = tab === 'history',
+      runs = tab === 'sessions'
+    const source = history ? 'nexo_activity' : runs ? 'nexo_sessions' : 'nexo_notes'
+    const date = runs ? 'x."startedAt"' : 'x."createdAt"'
+    const page = await this.pool.query<{
+      item: DetailPage['items'][number]
+      linked: Session | null
+      position: DetailCursor
+    }>(
+      `
+      SELECT ${history ? `to_jsonb(x)||jsonb_build_object('previousHandoff',h.body)` : runs ? `to_jsonb(x)||jsonb_build_object('active',${activeSql('x')})` : 'to_jsonb(x)'} AS item,
+      ${history ? `CASE WHEN s.id IS NOT NULL THEN ${sessionJson} END` : 'NULL'} AS linked,
+      json_build_object('at',${date},'id',x.id) AS position
+      FROM ${source} x
+      ${history ? 'LEFT JOIN nexo_handoffs h ON h."activityId"=x.id LEFT JOIN nexo_sessions s ON s.id=x."sessionId"' : ''}
+      WHERE x."taskId"=$1 AND EXISTS(SELECT 1 FROM nexo_tasks t JOIN nexo_projects p ON p.id=t."projectId"
+      WHERE t.id=$1 AND t."deletedAt" IS NULL AND p."deletedAt" IS NULL)
+      ${cursor ? `AND (${date},x.id)<($3::timestamptz,$4::uuid)` : ''}
+      ORDER BY ${date} DESC,x.id DESC LIMIT $2`,
+      [taskId, limit + 1, ...(cursor ? [cursor.at, cursor.id] : [])],
+    )
+    const rows = page.rows.slice(0, limit)
+    return {
+      items: rows.map((r) => r.item),
+      sessions: [
+        ...new Map(rows.flatMap((r) => (r.linked ? [[r.linked.id, r.linked] as const] : []))).values(),
+      ],
+      next: page.rows.length > limit ? rows[limit - 1].position : null,
+    }
   }
 
   async listProjects(): Promise<Project[]> {
@@ -822,7 +912,7 @@ export class Store implements Storage {
     >(
       `
       SELECT id,number,title,status,position,assignee,priority,version,to_char("dueDate",'YYYY-MM-DD') AS "dueDate"
-      ,"columnId",intervention,locked,"dependsOn","handoffFrom","handoffPending","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
+      ,"columnId",intervention,"interventionMemberId",locked,"dependsOn","handoffFrom","handoffPending","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
       FROM nexo_tasks t WHERE "projectId"=$1 AND "deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)
       AND ($2::text IS NULL OR status=$2) AND ($3::text IS NULL OR assignee=$3)
       AND ($4::boolean IS NULL OR (intervention IS NOT NULL)=$4)
@@ -860,8 +950,8 @@ export class Store implements Storage {
       const { project } = await one<{ project: Project }>(
         c,
         `INSERT INTO nexo_projects AS p
-        (key,name,description,color,repo,columns,"allowedAgents","allowedProviders","labelColors")
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING to_jsonb(p) AS project`,
+        (key,name,description,color,repo,columns,"allowedAgents","allowedProviders","labelColors","pauseOnReview")
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING to_jsonb(p) AS project`,
         [
           p.key,
           p.name,
@@ -872,6 +962,7 @@ export class Store implements Storage {
           p.allowedAgents,
           p.allowedProviders,
           JSON.stringify(p.labelColors),
+          p.pauseOnReview,
         ],
       )
       await record(c, project.id, mcpActor(p.actor), 'criou o projeto ' + project.name)
@@ -890,7 +981,14 @@ export class Store implements Storage {
       if (stateChange && Object.keys(data).some((k) => !['projectId', 'version', field, 'actor'].includes(k)))
         fail(400, 'Altere o bloqueio ou arquivamento separadamente.')
       const old = await lockProject(c, data, { unlock: data.locked === false || data.archived === false })
-      if (data.version !== undefined || data.columns || data.labelColors || policy || stateChange)
+      if (
+        data.version !== undefined ||
+        data.columns ||
+        data.labelColors ||
+        data.pauseOnReview !== undefined ||
+        policy ||
+        stateChange
+      )
         checkVersion(old.version, data.version)
       if (old.archived && data.locked === false) fail(409, 'Desarquive o projeto para voltar a editá-lo.')
       if (!old.archived && data.archived === false) fail(409, 'O projeto não está arquivado.')
@@ -932,7 +1030,7 @@ export class Store implements Storage {
         c,
         `UPDATE nexo_projects p
         SET name=$2,description=$3,color=$4,repo=$5,"updatedAt"=clock_timestamp(),version=version+1,
-          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11 WHERE id=$1
+          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11,"pauseOnReview"=$12 WHERE id=$1
         RETURNING to_jsonb(p) AS project`,
         [
           old.id,
@@ -946,6 +1044,7 @@ export class Store implements Storage {
           JSON.stringify(p.labelColors),
           p.locked,
           p.archived,
+          p.pauseOnReview,
         ],
       )
       const action =
@@ -1138,7 +1237,7 @@ export class Store implements Storage {
     })
   }
 
-  async createTask(input: CreateTask) {
+  async createTask(input: CreateTask, creationId?: string) {
     const t = parse(newTask, input)
     return this.transaction(async (c) => {
       const project = await lockProject(c, t)
@@ -1148,6 +1247,7 @@ export class Store implements Storage {
       if (mcp.getStore() && t.status === 'doing' && input.assignee === undefined)
         t.assignee = mcpActor(t.actor)
       checkInvitedAgent(t.actor, undefined, t)
+      await checkRecipient(c, project.id, t.interventionMemberId, t.intervention)
       if (t.assignee) await authorize(c, project, t.assignee)
       if (t.status === 'done' && t.intervention)
         fail(409, 'Resolva o pedido de intervenção antes de concluir.')
@@ -1162,14 +1262,14 @@ export class Store implements Storage {
           RETURNING last_number
         ) INSERT INTO nexo_tasks AS t
         ("projectId",number,title,description,status,priority,labels,assignee,position,handoff,
-         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention)
+         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention,"interventionMemberId",id)
         VALUES ($1,
           (SELECT last_number FROM seq),
           $2,$3,$4,$5,$6,$7,
           (SELECT count(*) FROM nexo_tasks WHERE "projectId"=$1 AND "laneKey"=$15),
           $8,$9,$10,$11,
           CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END,
-          CASE WHEN $4='done' THEN clock_timestamp() END,$12,$13,$14,$15,$16,$17)
+          CASE WHEN $4='done' THEN clock_timestamp() END,$12,$13,$14,$15,$16,$17,$18,coalesce($19::uuid,gen_random_uuid()))
         RETURNING ${taskJson} AS task`,
         [
           t.projectId,
@@ -1189,6 +1289,8 @@ export class Store implements Storage {
           t.columnId,
           t.dependsOn,
           t.intervention,
+          t.interventionMemberId,
+          creationId ?? null,
         ],
       )
       const trace = await this.track(c, task, t.actor, 'create')
@@ -1200,9 +1302,28 @@ export class Store implements Storage {
         task.id,
         null,
         trace.sessionId,
-        { eventKind: 'create', toAgent: task.assignee },
+        { eventKind: 'create', toAgent: task.assignee, summary: await requestSummary(c, task) },
       )
       return task
+    })
+  }
+
+  async resolveRequest(input: unknown, member: { id: string; name: string; projectId: string }) {
+    const data = parse(z.object({ taskId: uuid, version: positive }).strict(), input)
+    return this.transaction(async (c) => {
+      const p = await lockProject(c, data)
+      if (p.id !== member.projectId) fail(403, 'Projeto inválido.')
+      const { old } = await one<{ old: Task }>(c, `SELECT ${taskJson} AS old FROM nexo_tasks t WHERE id=$1`, [
+        data.taskId,
+      ])
+      requireEditable(old)
+      const access = await c.query(
+        `SELECT id FROM nexo_members WHERE id=$1 AND "projectId"=$2 AND role='editor' AND "revokedAt" IS NULL AND "expiresAt">now() FOR SHARE`,
+        [member.id, p.id],
+      )
+      if (!access.rowCount || !old.intervention || old.interventionMemberId !== member.id)
+        fail(403, 'Somente o destinatário pode resolver este pedido.')
+      return this.edit(c, p, old, { ...data, intervention: null, actor: member.name })
     })
   }
 
@@ -1255,6 +1376,12 @@ export class Store implements Storage {
   ) {
     if (old.version !== data.version) fail(409, 'A tarefa mudou. Releia a versão atual antes de salvar.')
     const t = { ...old, ...data }
+    if (!t.intervention) {
+      if (data.interventionMemberId) fail(400, 'Informe o pedido de intervenção.')
+      t.interventionMemberId = null
+    }
+    if (t.interventionMemberId !== old.interventionMemberId || t.intervention !== old.intervention)
+      await checkRecipient(c, p.id, t.interventionMemberId, t.intervention)
     const column = destination(p, data, old)
     t.status = column.status
     t.columnId = column.id
@@ -1311,11 +1438,11 @@ export class Store implements Storage {
       `UPDATE nexo_tasks t
       SET title=$2,description=$3,status=$4,priority=$5,labels=$6,assignee=$7,position=$8,handoff=$9,
         "dueDate"=$10,"githubIssue"=$11,"githubHash"=$12,color=$13,steps=$14,version=version+1,"updatedAt"=clock_timestamp(),
-        "columnId"=$15,"dependsOn"=$16,intervention=$17,
+        "columnId"=$15,"dependsOn"=$16,intervention=$17,"interventionMemberId"=$18,
         "handoffPending"="handoffPending" AND $4='doing' AND assignee IS NOT DISTINCT FROM $7,
         "handoffFrom"=CASE WHEN $4='doing' AND assignee IS NOT DISTINCT FROM $7 THEN "handoffFrom" END,
-        "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL THEN ${timerTotal} ELSE "elapsedSeconds" END,
-        "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL THEN "timerStartedAt" END,
+        "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL OR $19::boolean THEN ${timerTotal} ELSE "elapsedSeconds" END,
+        "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL AND NOT $19::boolean THEN "timerStartedAt" END,
         "startedAt"=CASE WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
         "completedAt"=CASE WHEN $4='done' THEN COALESCE("completedAt",clock_timestamp()) END
       WHERE id=$1 RETURNING ${taskJson} AS task`,
@@ -1337,6 +1464,8 @@ export class Store implements Storage {
         t.columnId,
         t.dependsOn,
         t.intervention,
+        t.interventionMemberId,
+        !!p.pauseOnReview && old.status !== 'review' && t.status === 'review',
       ],
     )
     const trace = await this.track(c, task, t.actor, claim ? 'claim' : 'edit', old, replaceSessionId)
@@ -1358,12 +1487,14 @@ export class Store implements Storage {
       'steps',
       'dependsOn',
       'intervention',
+      'interventionMemberId',
+      'timerStartedAt',
       'handoffPending',
     ] as const
     const changes = fields.filter((field) => !isDeepStrictEqual(old[field], task[field]))
     const reassigned = changes.includes('assignee')
     const action =
-      t.intervention !== old.intervention
+      t.intervention !== old.intervention || t.interventionMemberId !== old.interventionMemberId
         ? (t.intervention ? 'solicitou intervenção em ' : 'resolveu a intervenção em ') + key
         : changes.includes('dependsOn')
           ? 'atualizou as dependências de ' + key
@@ -1400,6 +1531,8 @@ export class Store implements Storage {
         eventKind: claim ? 'claim' : reassigned ? 'assign' : 'update',
         fromAgent: reassigned ? old.assignee : null,
         toAgent: reassigned || claim ? task.assignee : null,
+        summary:
+          task.requestId !== old.requestId ? await requestSummary(c, task.intervention ? task : old) : null,
         changes,
       },
     )
@@ -1627,7 +1760,7 @@ export class Store implements Storage {
       SELECT p.locked AS "projectLocked", CASE WHEN t.id IS NOT NULL THEN json_build_object(
         'id',t.id,'key',p.key || '-' || t.number,'version',t.version,'title',t.title,'status',t.status,
         'assignee',t.assignee,'handoffFrom',t."handoffFrom",'handoffPending',t."handoffPending",
-        'locked',t.locked,'intervention',left(t.intervention,240),
+        'locked',t.locked,'intervention',left(t.intervention,240),'interventionMemberId',t."interventionMemberId",
         'context',left(coalesce(nullif(t.handoff,''),t.description),800),
         'truncated',length(coalesce(nullif(t.handoff,''),t.description))>800 OR coalesce(length(t.intervention)>240,false),
         'stepsDone',(SELECT count(*) FROM jsonb_array_elements(t.steps) step WHERE step->>'done'='true'),
@@ -1673,7 +1806,7 @@ export class Store implements Storage {
         COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
           FROM nexo_notes n JOIN current_task t ON t.id=n."taskId"),'[]') AS notes,
         COALESCE((SELECT json_agg(q) FROM (
-          SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention,"handoffPending","handoffFrom" FROM nexo_tasks t
+          SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention,"interventionMemberId","handoffPending","handoffFrom" FROM nexo_tasks t
           WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL
           ORDER BY ${columnOrder},position
         ) q),'[]') AS queue,

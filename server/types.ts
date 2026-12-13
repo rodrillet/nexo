@@ -35,6 +35,7 @@ export const defaultColumns: Column[] = [
   { id: 'done', name: 'Concluído', status: 'done', color: '#39b984' },
 ]
 export type Project = {
+  pauseOnReview?: boolean
   archived: boolean
   version: number
   locked: boolean
@@ -58,6 +59,8 @@ export type Task = {
   locked: boolean
   deletedAt: string | null
   dependsOn: string[]
+  interventionMemberId?: string | null
+  requestId?: string | null
   intervention: string | null
   timerStartedAt: string | null
   elapsedSeconds: number
@@ -126,7 +129,17 @@ export type Activity = {
   summary?: string | null
   createdAt: string
 }
+export type DetailTab = 'notes' | 'sessions' | 'history'
+export type DetailCursor = { at: string; id: string }
+export type DetailPage = {
+  items: (Session | Activity | Note)[]
+  sessions: Session[]
+  next: DetailCursor | null
+}
 export type Snapshot = {
+  noteCounts?: Record<string, number>
+  recipients?: import('./attention.js').Recipient[]
+  desktopId?: string
   projects: Project[]
   tasks: Task[]
   notes: Note[]
@@ -138,7 +151,14 @@ export type CreateProject = Pick<Project, 'name' | 'key'> &
   Partial<
     Pick<
       Project,
-      'description' | 'repo' | 'color' | 'columns' | 'allowedAgents' | 'allowedProviders' | 'labelColors'
+      | 'pauseOnReview'
+      | 'description'
+      | 'repo'
+      | 'color'
+      | 'columns'
+      | 'allowedAgents'
+      | 'allowedProviders'
+      | 'labelColors'
     >
   > & { actor?: string }
 export type UpdateProject = Partial<Omit<CreateProject, 'key'>> & {
@@ -154,6 +174,7 @@ export type CreateTask = Pick<Task, 'projectId' | 'title'> &
       | 'columnId'
       | 'dependsOn'
       | 'intervention'
+      | 'interventionMemberId'
       | 'description'
       | 'status'
       | 'priority'

@@ -1,3 +1,5 @@
+import { useInbox, RequestMenu } from './inbox'
+import type { PendingRequest } from '../server/attention'
 import { ContextMenu, type Anchor } from './context-menu'
 import { Admin, MonitorPanel, Library, Confirm, type ProjectTab } from './management'
 import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
@@ -101,6 +103,8 @@ function App() {
     if (narrow) setDrawer(!drawer)
     else save({ collapsed: !prefs.collapsed })
   }
+  const box = useInbox(prefs.sound !== false)
+  const jump = useRef<PendingRequest | undefined>(undefined)
   const [sessionsFirst, focusSessions] = useState(false)
   const [initial, I] = useState<ProjectTab>('columns'),
     [mine, mineOnly] = useState(false),
@@ -149,15 +153,19 @@ function App() {
     const old = new Map(last.tasks.map((t) => [t.id, t]))
     const changes = tasks.flatMap((t) => {
       const prior = old.get(t.id)
+      if (
+        t.requestId &&
+        prior?.requestId !== t.requestId &&
+        (!t.interventionMemberId || t.interventionMemberId === data.desktopId)
+      )
+        return []
       const action = !prior
         ? 'Nova tarefa'
-        : t.intervention && prior.intervention !== t.intervention
-          ? 'Precisa de você'
-          : t.assignee === actor && prior.assignee !== actor && t.status !== 'done'
-            ? 'Atribuída a você'
-            : t.status !== prior.status || t.columnId !== prior.columnId
-              ? 'Mudou de etapa'
-              : ''
+        : t.assignee === actor && prior.assignee !== actor && t.status !== 'done'
+          ? 'Atribuída a você'
+          : t.status !== prior.status || t.columnId !== prior.columnId
+            ? 'Mudou de etapa'
+            : ''
       return action ? [action + ' · ' + titleKey(p, t) + ' · ' + t.title] : []
     })
     if (changes.length) {
@@ -180,10 +188,18 @@ function App() {
       chosen.current = project
       setCurrent(project)
       setData(info)
+      if (jump.current?.projectId === project) {
+        const pending = jump.current
+        jump.current = undefined
+        const target = info.tasks.find((t) => t.id === pending.taskId && t.requestId === pending.id)
+        if (target && !document.querySelector('dialog[open]')) open(target)
+        else message('O pedido mudou ou foi resolvido. Confira as pendências.')
+      }
       fail('')
       setOnline(live.current)
     } catch (e) {
       if (token !== revision.current) return
+      jump.current = undefined
       setOnline(false)
       fail((e as Error).message)
       if (chosen.current && /encontrado|lixeira/.test((e as Error).message)) {
@@ -196,16 +212,43 @@ function App() {
     setGh(await call<GH>('github_status').catch(() => ({ connected: false })))
   }
   useEffect(() => {
-    let debounce = 0
+    let debounce = 0,
+      background = 0,
+      changes = 0
+    const updateInbox = () => void box.check().catch(() => {})
+    const backgroundChange = () => {
+      clearTimeout(background)
+      const version = ++changes
+      background = window.setTimeout(() => {
+        updateInbox()
+        void call<Project[]>('list_projects')
+          .then((projects) => {
+            if (changes === version) setData((prev) => (prev ? { ...prev, projects } : prev))
+          })
+          .catch(() => {})
+      }, 80)
+    }
     const schedule = () => {
       if (!ready.current) return
       clearTimeout(debounce)
-      debounce = window.setTimeout(refresh, 100)
+      debounce = window.setTimeout(() => {
+        updateInbox()
+        void refresh()
+      }, 100)
     }
     const stream = new EventSource('events')
     stream.onmessage = (e) => {
       if (e.data === 'reload' && ready.current) {
         location.reload()
+        return
+      }
+      if (
+        ready.current &&
+        e.data.startsWith('change:') &&
+        chosen.current &&
+        e.data.slice(7) !== chosen.current
+      ) {
+        backgroundChange()
         return
       }
       if (e.data === 'offline') {
@@ -230,6 +273,7 @@ function App() {
         if (!x.configured) return
         chosen.current = x.preferences.last || ''
         ready.current = true
+        updateInbox()
         await refresh()
       })
       .catch((e) => fail(e.message))
@@ -243,6 +287,7 @@ function App() {
     window.addEventListener('focus', schedule)
     return () => {
       stream.close()
+      clearTimeout(background)
       clearTimeout(debounce)
       clearInterval(polling)
       clearInterval(sessionsCheck)
@@ -281,7 +326,21 @@ function App() {
       return false
     }
   }
-  function switchTo(next: Project) {
+  async function openRequest(r: PendingRequest) {
+    if (document.querySelector('dialog[open]'))
+      return message('Feche o painel atual para abrir a pendência.', true)
+    const project = data?.projects.find((p) => p.id === r.projectId && !p.archived)
+    if (!project) return message('Projeto indisponível. Atualize as pendências.', true)
+    if (
+      prefs.hidden?.includes(project.id) &&
+      !(await save({ hidden: prefs.hidden.filter((id) => id !== project.id) }))
+    )
+      return
+    setDrawer(false)
+    switchTo(project, r)
+  }
+  function switchTo(next: Project, request?: PendingRequest) {
+    jump.current = request
     setMenu(undefined)
     setTarget(undefined)
     chosen.current = next.id
@@ -491,6 +550,8 @@ function App() {
   return (
     <Workspace.Provider
       value={{
+        recipients: data.recipients || [],
+        desktopId: data.desktopId,
         project: p,
         tasks,
         agents: data.agents || [],
@@ -743,7 +804,8 @@ function App() {
                 }}
               >
                 <Inbox />
-                Minhas tarefas<span className="nav-num">{tasks.filter((t) => needs(t, actor)).length}</span>
+                Minhas tarefas
+                <span className="nav-num">{tasks.filter((t) => needs(t, actor, data.desktopId)).length}</span>
               </button>
               <h4>
                 Projetos
@@ -901,6 +963,12 @@ function App() {
               </>
             )}
             <div className="spacer" />
+            <RequestMenu
+              box={box}
+              open={openRequest}
+              projects={projects}
+              showNotice={!dialog && !toast.text}
+            />
             <button
               className="icon keys-open"
               onClick={() => show('keys')}
@@ -1089,7 +1157,18 @@ function App() {
                   mine={mine}
                   resetMine={() => mineOnly(false)}
                   manage={() => manage('columns')}
-                  {...{ p, tasks, run, open, create, actor, agent, setAgent, agents, notes: data.notes }}
+                  {...{
+                    p,
+                    tasks,
+                    run,
+                    open,
+                    create,
+                    actor,
+                    agent,
+                    setAgent,
+                    agents,
+                    noteCounts: data.noteCounts || {},
+                  }}
                 />
               )}
               {page === 'Métricas' && (
@@ -1203,8 +1282,8 @@ function App() {
             sessionsFirst={sessionsFirst}
             columnId={columnId}
             {...{ p, t: active, stage, agents, run, actor, close }}
-            notes={data.notes.filter((n) => n.taskId === id)}
-            history={data.activity.filter((a) => a.taskId === id)}
+            noteCount={data.noteCounts?.[id] || 0}
+            eventId={data.activity.find((a) => a.taskId === id)?.id}
           />
         )}
         {p && dialog === 'search' && <Find {...{ p, tasks, open, close }} />}

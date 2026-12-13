@@ -121,3 +121,69 @@
     animation: none !important;
   }
 }
+
+.attention-bell {
+  position: relative;
+}
+.attention-bell > span {
+  position: absolute;
+  right: -5px;
+  top: -4px;
+  line-height: 16px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: white;
+  font-size: 10px;
+  font-weight: 650;
+  box-shadow: 0 0 0 2px var(--raised);
+}
+.top .pop:has(.attention-bell) .menu {
+  width: min(320px, 65vw);
+  max-height: min(410px, 65vh);
+  overflow: auto;
+}
+.inbox-empty {
+  color: var(--muted);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.app .inbox-option {
+  padding: 9px 10px;
+  text-align: left;
+  justify-content: space-between;
+}
+.app .inbox-option span,
+.request-toast span {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.inbox-option :is(strong, small),
+.request-toast :is(strong, small) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.inbox-option strong,
+.request-toast strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.app .request-toast {
+  width: min(370px, 80vw);
+  padding: 10px 12px;
+}
+.request-toast button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.request-toast button:first-child svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}

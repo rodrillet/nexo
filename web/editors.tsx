@@ -1,3 +1,4 @@
+import { useTaskPages } from './task-pages'
 import { TaskAudit, Transfers } from './transfers'
 import { GitLinks } from './github'
 import { TaskTools } from './management'
@@ -5,7 +6,15 @@ import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
 import { Select, Colors, useWorkspace } from './controls'
 import { useState, useEffect, type FormEvent } from 'react'
 import { ArrowUpRight, MessagesSquare, Pencil, Send, History } from './icons'
-import { type Project, type Task, type Note, type Stage, type Activity } from '../server/types'
+import {
+  type Project,
+  type Task,
+  type Note,
+  type Stage,
+  type Session,
+  type DetailTab,
+  type Activity,
+} from '../server/types'
 import {
   Overlay,
   github,
@@ -17,7 +26,6 @@ import {
   titleKey,
   date,
   time,
-  call,
   type Run,
   type GH,
 } from './ui'
@@ -166,11 +174,11 @@ export function TaskView({
   t,
   stage,
   agents,
-  notes,
+  noteCount,
   close,
   run,
   actor,
-  history,
+  eventId,
   sessionsFirst,
   columnId,
 }: {
@@ -180,8 +188,8 @@ export function TaskView({
   t?: Task
   stage: Stage
   agents: string[]
-  notes: Note[]
-  history: Activity[]
+  noteCount: number
+  eventId?: string
 } & FormProps) {
   const { sessions, git } = useWorkspace()
   const [editing, setEditing] = useState<Task>(),
@@ -189,46 +197,29 @@ export function TaskView({
     [kind, setKind] = useState('comment'),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(''),
-    [tab, setTab] = useState(sessionsFirst ? 'sessions' : 'notes')
+    [tab, setTab] = useState<DetailTab | 'github'>(sessionsFirst ? 'sessions' : 'notes')
   useEffect(() => {
     if (tab === 'sessions' || tab === 'history')
       document.querySelector('.detail .tabs')?.scrollIntoView({ block: 'start' })
   }, [tab])
-  const [events, setEvents] = useState<Activity[]>([])
-  useEffect(() => {
-    let stale = false
-    if (tab === 'history' && t)
-      void call<{ activity: Activity[] }>('get_task', { taskId: t.id })
-        .then((data) => {
-          if (!stale) setEvents(data.activity)
-        })
-        .catch(() => {
-          if (!stale) setEvents(history)
-        })
-    return () => {
-      stale = true
-    }
-  }, [tab, t?.version, history[0]?.id])
+  const signal = [t?.version, eventId, noteCount, sessions.find((s) => s.taskId === t?.id)?.lastSeenAt].join(
+    ':',
+  )
+  const { page, more, error: pageError, loading } = useTaskPages(editing ? undefined : t?.id, tab, signal)
   if (!t || editing)
     return (
-      <Overlay
-        kind="wizard"
-        title={t ? 'Editar ' + titleKey(p, t) : 'Nova tarefa'}
+      <TaskForm
+        key={p.id + ':' + (editing?.id ?? 'new')}
+        p={p}
+        t={editing}
+        stale={!!editing && editing.version !== t?.version}
+        status={editing?.status || stage}
+        columnId={editing ? undefined : columnId}
+        agents={agents}
         close={() => (editing ? setEditing(undefined) : close())}
-      >
-        <TaskForm
-          p={p}
-          t={editing}
-          stale={!!editing && editing.version !== t?.version}
-          status={editing?.status || stage}
-          columnId={editing ? undefined : columnId}
-          agents={agents}
-          close={() => (editing ? setEditing(undefined) : close())}
-          run={run}
-          actor={actor}
-          saved={() => (editing ? setEditing(undefined) : close())}
-        />
-      </Overlay>
+        run={run}
+        actor={actor}
+      />
     )
   const update = async (columnId: string) => {
     setBusy(true)
@@ -334,7 +325,7 @@ export function TaskView({
         <div className="tabs">
           <button className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}>
             <MessagesSquare />
-            Discussão ({notes.length})
+            Discussão ({noteCount})
           </button>
           <button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}>
             Sessões
@@ -348,7 +339,7 @@ export function TaskView({
           </button>
         </div>
         {tab === 'sessions' ? (
-          <Runs t={t} />
+          <Runs t={t} rows={page.items as Session[]} />
         ) : tab === 'github' ? (
           <GitLinks t={t} p={p} run={run} />
         ) : tab === 'notes' ? (
@@ -387,7 +378,7 @@ export function TaskView({
                 </button>
               </div>
             </form>
-            {[...notes].reverse().map((n) => (
+            {(page.items as Note[]).map((n) => (
               <article key={n.id}>
                 <div className="row">
                   <Logo name={n.author} />
@@ -410,7 +401,21 @@ export function TaskView({
             ))}
           </>
         ) : (
-          <TaskAudit events={events.length ? events : history} />
+          <TaskAudit events={page.items as Activity[]} sessions={page.sessions} />
+        )}
+        {tab !== 'github' && (
+          <>
+            {pageError && (
+              <p className="warning" role="alert">
+                {pageError}
+              </p>
+            )}
+            {(page.next || loading || pageError) && (
+              <button className="btn" disabled={loading} onClick={more}>
+                {loading ? 'Carregando…' : pageError ? 'Tentar de novo' : 'Carregar mais'}
+              </button>
+            )}
+          </>
         )}
         <small>
           Versão {t.version} · Atualizada em {time(t.updatedAt)}

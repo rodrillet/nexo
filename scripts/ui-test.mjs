@@ -1,3 +1,5 @@
+import { attentionTest } from './attention-test.mjs'
+import { draftsTest } from './drafts-test.mjs'
 import { workspaceTest } from './workspace-test.mjs'
 import { manageTest } from './management-test.mjs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -214,6 +216,8 @@ try {
     }
   }
   if (process.argv.includes('--workspace')) await workspaceTest(page, shot)
+  if (process.argv.includes('--drafts')) await draftsTest(page, shot, url)
+  if (process.argv.includes('--attention')) await attentionTest(page, shot, url)
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()

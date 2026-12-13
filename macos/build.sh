@@ -7,7 +7,7 @@ desktop=(
   dist/public/{claude-color,gemini-color,codex-color,openai,cursor,githubcopilot,grokbot,grok,mcp}.svg
   dist/public/{guest.html,guest.js,guest.css,install-db.sh,install-vps.sh}
 )
-service=(dist/public/deploy/{compose.yaml,Caddyfile,init.sql,provision.sh,remote.cjs,Nexo-LICENSE.txt})
+service=(dist/public/deploy/{compose.yaml,Caddyfile,init.sql,provision.sh,backup.sh,remote.cjs,Nexo-LICENSE.txt})
 guest=(dist/public/deploy/public/{guest.html,guest.js,guest.css,mark.svg,geist.woff2,licenses.txt})
 for asset in "${desktop[@]}" "${service[@]}" "${guest[@]}" dist/{server,mcp}.cjs macos/{Nexo.icns,NexoTemplate.svg}; do
   if [[ ! -f "$asset" || -L "$asset" || ! -s "$asset" ]]; then

@@ -18,14 +18,15 @@ const access = z
 const empty = z.object({}).strict()
 export const adminActions = {
   system_health: {
-    description: 'Verifique PostgreSQL e o último sinal do MCP remoto e Redis.',
+    description: 'Consulte PostgreSQL, o último backup verificado e os sinais do MCP remoto e Redis.',
     readOnly: true,
     schema: empty,
     async run(store: Store, input: unknown) {
       empty.parse(input)
-      const { checkedAt, postgres, remote } = await health(store)
+      const { checkedAt, postgres, remote, backup } = await health(store)
       return {
         checkedAt,
+        backup,
         postgres,
         remote: remote && {
           online: remote.online,

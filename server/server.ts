@@ -1,3 +1,5 @@
+import { desktopIdentity, inbox, listRecipients } from './attention.js'
+import { draftRequest, submitDraft } from './drafts.js'
 import { storageRequest } from './storage.js'
 import { appPermissions } from './admin-permissions.js'
 import { manageAccess } from './access.js'
@@ -75,7 +77,9 @@ async function listen(db: DB) {
     releaseListener = lost
     client.on('error', lost)
     client.on('end', lost)
-    client.on('notification', () => send('change'))
+    client.on('notification', ({ payload }) =>
+      send(payload && z.uuid().safeParse(payload).success ? 'change:' + payload : 'change'),
+    )
     try {
       await client.query('LISTEN nexo_change')
       online = true
@@ -99,7 +103,8 @@ const mime: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 }
 async function start() {
-  let db: DB | undefined
+  let db: DB | undefined,
+    desktopId = ''
   let mcp: Awaited<ReturnType<typeof localMcp>> | undefined
   let startupError = ''
   let dbConfig = readConfig()
@@ -110,7 +115,14 @@ async function start() {
       startupError = ''
       dbConfig = readConfig()
       if (!dbConfig) return
-      db = await database(dbConfig)
+      const source = await database(dbConfig)
+      try {
+        desktopId = await desktopIdentity(source.pool, readPreferences().name || 'Você')
+      } catch (e) {
+        await source.close()
+        throw e
+      }
+      db = source
       mcp = await localMcp(db).catch(() => undefined)
       void listen(db)
     } catch (e) {
@@ -201,6 +213,7 @@ async function start() {
           mcpServers: { nexo: { command: process.execPath, args: [join(__dirname, 'mcp.cjs')] } },
         }
         return end(200, {
+          desktopId,
           preferences,
           config,
           viaSSH: !!dbConfig?.NEXO_SSH_HOST,
@@ -217,6 +230,7 @@ async function start() {
         connecting = true
         const previous = db,
           previousMcp = mcp
+        desktopId = ''
         db = undefined
         mcp = undefined
         releaseListener?.()
@@ -236,19 +250,31 @@ async function start() {
       if (op === 'settings') {
         const prefs = { ...readPreferences(), ...settings.parse(data) }
         mkdirSync(home, { recursive: true, mode: 0o700 })
+        if (db && data.name) await desktopIdentity(db.pool, prefs.name || 'Você')
         writeFileSync(prefsFile, JSON.stringify(prefs), { mode: 0o600 })
         return end(200, prefs)
       }
       if (!db) return end(503, { message: 'Configure a conexão com o PostgreSQL.' })
+      if (op.startsWith('draft_')) return end(200, await draftRequest(db.store, op, data))
+      if ((op === 'create_task' || op === 'update_task') && data?.draftId)
+        return end(200, await submitDraft(db.store, op, data))
+      if (op === 'inbox') return end(200, await inbox(db.pool, desktopId))
       if (op === 'app_permissions') return end(200, appPermissions(db.pool, data))
       if (op.startsWith('storage_')) return end(200, await storageRequest(db.store, op, data))
       if (op === 'health') return end(200, await health(db, mcp?.url))
       if (['members', 'invite', 'revoke'].includes(op)) return end(200, await manageAccess(db, op, data))
+      if (op === 'task_page') return end(200, await db.store.detailPage(data))
       if (op === 'board') {
-        const snapshot = await db.store.board(z.uuid().optional().parse(data.projectId))
+        const snapshot = await db.store.boardSummary(z.uuid().optional().parse(data.projectId))
         const project = snapshot.projects.find((p) => p.id === data.projectId) || snapshot.projects[0]
         const git = project?.repo ? await actions.github_events.run(db.store, { projectId: project.id }) : []
-        return end(200, { ...snapshot, git, syncError: project && syncErrors.has(project.id) })
+        return end(200, {
+          ...snapshot,
+          desktopId,
+          recipients: project ? await listRecipients(db.pool, project.id) : [],
+          git,
+          syncError: project && syncErrors.has(project.id),
+        })
       }
       if (!Object.hasOwn(actions, op)) return end(404, {})
       const result = await actions[op as keyof typeof actions].run(db.store, data)

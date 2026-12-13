@@ -1,10 +1,16 @@
-# Nexo 0.4.0 · Guia de recursos
+# Nexo 0.5.0 · Guia de recursos
 
 O quadro abre no último projeto escolhido no Mac. Para começar um projeto, escolha uma sigla curta e cadastre os agentes pelo nome. Para que um agente retome o trabalho em outra sessão, peça que ele atualize o checklist e registre as decisões e o próximo passo na própria tarefa.
 
 [Instalação](../README.md#instalar-no-macos) · [Fluxo MCP](ARQUITETURA.md#ciclo-de-trabalho-por-mcp) · [GitHub](GITHUB.md) · [Outro computador ou VPS](VPS.md)
 
-## Novidades da versão 0.4.0
+## Novidades da versão 0.5.0
+
+Em **Plano de trabalho**, digite um pedido e escolha o destinatário. Convites de edição com o mesmo nome têm identificadores diferentes. O portal permite resolver apenas o pedido dirigido ao próprio convite. O proprietário pode cancelar ou redirecionar o pedido pelo cartão. O sino no Mac reúne pedidos gerais e pessoais em projetos ativos. Abrir um pedido de projeto oculto também o recoloca na barra lateral.
+
+Retome um rascunho ao voltar ao formulário no Mac. Ative a pausa opcional do cronômetro em **Configurar etapas**. Abra as abas da tarefa para carregar as notas, as sessões e o histórico em páginas de 30 itens. Consulte as [medições do quadro](DESEMPENHO.md), o [webhook do GitHub](GITHUB.md#webhook-na-vps) e o [backup da VPS](BACKUP.md).
+
+## Recursos da versão 0.4.0
 
 - **Menu de contexto**. Clique com o botão direito ou use Shift + F10 no item focado. A lateral oferece ações específicas para cada projeto e agente. O quadro oferece ações do cartão, da etapa ou da área livre. Navegue com as setas, confirme com Enter e saia com Esc.
 - **Arquivar**. No menu do projeto, arquive para toda a equipe. O Nexo interrompe sessões e cronômetros e bloqueia alterações. Use **Ocultos e lixeira → Desarquivar** para voltar. Ocultar muda apenas a barra lateral deste Mac.
@@ -30,7 +36,7 @@ O quadro abre no último projeto escolhido no Mac. Para começar um projeto, esc
 | **Auditoria** | Filtre os últimos 250 registros por identidade. O histórico de trabalho fica separado dos convites, entradas no portal e escritas de convidados. Consultas rotineiras e recusas anteriores à autorização não têm cobertura completa. |
 | **Ocultos e lixeira** | Ocultar afeta só este Mac. Mover para a lixeira afeta todos. Use ⌘⇧L para restaurar ou apagar de vez. Restauração de projeto pode reativar convites válidos. A exclusão local preserva os dados do GitHub. |
 | **Atividade e métricas** | Localize uma ação por pessoa, data ou tipo. Compare criações e entregas, ciclo, prazos e a distribuição entre responsáveis e etapas. Em projetos vinculados, consulte a atividade do GitHub e os cartões relacionados. |
-| **Sistema** | Confira tempo ativo e conexão com os serviços. O sinal da VPS é renovado a cada 15 segundos e vence em 45 segundos. O som do Mac avisa sobre criação, mudança de etapa, atribuição a você e pedido de intervenção no projeto aberto. |
+| **Sistema** | Confira tempo ativo e conexão com os serviços. O sinal da VPS é renovado a cada 15 segundos e vence em 45 segundos. O som do Mac avisa sobre criação, mudança de etapa, atribuição a você no projeto aberto e pedidos de intervenção nos projetos ativos. |
 | **Configurações** | Ajuste nome, foto, tema, densidade e conexão. Os dados de cada PostgreSQL continuam no servidor de origem. Trocar o perfil não copia os projetos entre bancos. |
 
 ## Vinte recursos adicionais implementados
@@ -63,12 +69,12 @@ O quadro abre no último projeto escolhido no Mac. Para começar um projeto, esc
 | Área | Implementação | Próxima melhoria |
 | --- | --- | --- |
 | [Quadro e lista](../web/board.tsx) | Cartões neutros, largura adaptada por coluna, menus por clique direito e teclado, contagens e índices locais de notas e eventos. | Virtualizar quadros extensos e adicionar operações em lote com prévia. |
-| [Formulários](../web/task-flow.tsx) e [controles](../web/controls.tsx) | Etapas guiadas, seletores, calendário e validação. [Ícones próprios](../web/icons.tsx) e [dicas de uso](../web/hints.tsx). | Rascunhos recuperáveis após encerrar e modelos de tarefa por projeto. |
-| [Administração](../web/management.tsx) e [portal](../web/guest.tsx) | Etapas, permissões, convites, auditoria, alertas, lixeira e painel de serviços. | Aprovação por identidade específica, contas com SSO, exportação e retenção configurável da auditoria. |
-| [PostgreSQL](../server/schema.ts) | Posições únicas por coluna, índices de sessões abertas, atividades, dependências e eventos. Transações por projeto e verificação de versão para edições concorrentes. | Paginar notas e sessões de projetos grandes. Medir planos com dados representativos e separar a conta de migração da conta de uso. |
-| [Atualização](../server/server.ts) | LISTEN/NOTIFY, eventos HTTP e agrupamento de avisos próximos. O portal consulta o estado a cada dez segundos. | Aplicar diferenças por tarefa e oferecer avisos de vários projetos. Hoje a gravação depende do banco online. |
-| [GitHub](GITHUB.md) | Busca incremental, eliminação de duplicatas, cache com ETag, histórico de estados e monitor de verificações. | Receber webhooks assinados e ampliar a paginação para repositórios de alto volume. Consulte a cobertura da API antes de planejar automações. |
-| [VPS](VPS.md) | SSH, Docker Compose, PostgreSQL, Redis, MCP remoto, portal, Caddy opcional e diagnóstico por sinal periódico. | Automatizar backups externos cifrados, alertas fora do Mac e histórico de disponibilidade por período. |
+| [Formulários](../web/task-flow.tsx) e [controles](../web/controls.tsx) | Etapas guiadas, seletores, calendário, validação e rascunhos locais recuperáveis. [Ícones próprios](../web/icons.tsx) e [dicas de uso](../web/hints.tsx). | Modelos de tarefa por projeto. |
+| [Administração](../web/management.tsx) e [portal](../web/guest.tsx) | Etapas, permissões, convites, intervenção por identidade, auditoria, alertas, lixeira e painel de serviços. | Contas com SSO, exportação e retenção configurável da auditoria. |
+| [PostgreSQL](../server/schema.ts) | Posições únicas por coluna, paginação por cursor, índices de sessões abertas, atividades, dependências e eventos. Transações por projeto e verificação de versão para edições concorrentes. | Separar a conta de migração da conta de uso. |
+| [Atualização](../server/server.ts) | LISTEN/NOTIFY, eventos HTTP e avisos entre projetos e agrupamento de avisos próximos. O portal consulta o estado a cada dez segundos. | Aplicar diferenças por tarefa. Hoje a gravação depende do banco online. |
+| [GitHub](GITHUB.md) | Webhook assinado, busca incremental, eliminação de duplicatas, cache com ETag, histórico de estados e monitor de verificações. | Ampliar a paginação para repositórios de alto volume. Consulte a cobertura da API antes de planejar automações. |
+| [VPS](VPS.md) | SSH, Docker Compose, PostgreSQL, Redis, MCP remoto, portal, Caddy opcional e diagnóstico por sinal periódico. [Backups verificados](BACKUP.md). | Alertas fora do Mac e histórico de disponibilidade por período. |
 | [Aplicativo macOS](../macos/RELEASE.md) | WebKit, fontes e Node locais. O menu do Mac mantém o acesso após ⌘W. ZIP com verificação SHA-256. | Assinatura Developer ID, notarização e distribuição universal para Intel e Apple Silicon. |
 
 A seção de melhorias descreve trabalho futuro. A instalação na VPS pressupõe uma máquina Linux e acesso SSH. A rede privada, o DNS e o domínio público são administrados pelo responsável pela instalação. O Nexo organiza o trabalho registrado. A execução de cada modelo continua no cliente de IA escolhido.

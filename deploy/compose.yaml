@@ -64,7 +64,7 @@ services:
       NEXO_HTTP_PORT: "${NEXO_HTTP_PORT:-47832}"
       NEXO_RELEASE: "${NEXO_RELEASE:-local}"
     command: ["node", "remote.cjs"]
-    secrets: [db_app, redis_password]
+    secrets: [db_app, redis_password, github_webhooks]
     ports:
       - "127.0.0.1:${NEXO_HTTP_PORT:-47832}:47832"
     volumes:
@@ -113,6 +113,8 @@ services:
       retries: 5
 
 secrets:
+  github_webhooks:
+    file: .secrets/github_webhooks.json
   db_admin:
     file: .secrets/db_admin
   db_app:

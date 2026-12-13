@@ -1,3 +1,4 @@
+import { useDraft } from './drafts'
 import { useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -17,13 +18,14 @@ import {
 import {
   providers,
   type Task,
+  type Session,
   type Agent,
   type Project,
   type Stage,
   type Step,
   type Priority,
 } from '../server/types'
-import { Logo, Overlay, Status, PriorityIcon, priorities, time, type Run } from './ui'
+import { Logo, Overlay, Status, PriorityIcon, priorities, time, titleKey, type Run } from './ui'
 import { Select, StepsNav, Colors, Deadline, useWorkspace, native } from './controls'
 
 type Common = { p: Project; close: () => void; run: Run }
@@ -234,10 +236,9 @@ export function TaskForm({
   status,
   columnId,
   agents,
-  close,
+  close: exit,
   run,
   actor,
-  saved,
   stale,
 }: {
   t?: Task
@@ -245,63 +246,79 @@ export function TaskForm({
   columnId?: string
   agents: string[]
   actor: string
-  saved: () => void
   stale: boolean
 } & Common) {
   const ctx = useWorkspace()
-  const [draft, setDraft] = useState('')
   const [index, go] = useState(0),
-    [busy, setBusy] = useState(false),
     [agentForm, setAgentForm] = useState(false)
-  const [title, setTitle] = useState(t?.title || ''),
-    [description, setDescription] = useState(t?.description || ''),
-    [labels, setLabels] = useState(t?.labels.join(', ') || ''),
-    [color, setColor] = useState(t?.color || '')
-  const [deps, setDeps] = useState(t?.dependsOn || []),
-    [request, setRequest] = useState(t?.intervention || '')
-  const [stage, setStage] = useState<string>(t?.columnId || columnId || status),
-    [priority, setPriority] = useState<Priority>(t?.priority || 'medium'),
-    [agent, setAgent] = useState(t?.assignee || ''),
-    [due, setDue] = useState(t?.dueDate || ''),
-    [steps, setSteps] = useState(t?.steps || []),
-    [handoff, setHandoff] = useState(t?.handoff || '')
+  const {
+    gate,
+    notice,
+    fields,
+    set,
+    busy,
+    close,
+    submit: send,
+  } = useDraft(
+    { projectId: p.id, taskId: t?.id ?? null },
+    t?.version ?? null,
+    {
+      title: t?.title || '',
+      description: t?.description || '',
+      labels: t?.labels.join(', ') || '',
+      color: t?.color || '',
+      deps: t?.dependsOn || [],
+      request: t?.intervention || '',
+      interventionMemberId: t?.interventionMemberId ?? null,
+      stage: t?.columnId || columnId || status,
+      priority: t?.priority || 'medium',
+      agent: t?.assignee || '',
+      due: t?.dueDate || '',
+      steps: t?.steps || [],
+      handoff: t?.handoff || '',
+      draft: '',
+    },
+    exit,
+    stale,
+  )
+  const {
+    title,
+    description,
+    labels,
+    color,
+    deps,
+    request,
+    interventionMemberId,
+    stage,
+    priority,
+    agent,
+    due,
+    steps,
+    handoff,
+    draft,
+  } = fields
+  const recipients = ctx.recipients
+  const recipientNames = new Map<string, number>()
+  for (const { name } of recipients) recipientNames.set(name, (recipientNames.get(name) ?? 0) + 1)
   const assigned = [...new Set([...agents, actor, ...(agent ? [agent] : [])])]
   const valid = !!title.trim() && !busy && !stale
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!valid) return
-    const task = {
-      actor,
-      title,
-      description,
-      labels: labels
-        .split(',')
-        .map((l) => l.trim())
-        .filter(Boolean),
-      color: color || null,
-      status: p.columns.find((c) => c.id === stage)?.status || status,
-      columnId: stage,
-      dependsOn: deps,
-      intervention: request.trim() || null,
-      priority,
-      assignee: agent || null,
-      dueDate: due || null,
-      steps: draft.trim() && steps.length < 200 ? [...steps, { title: draft.trim(), done: false }] : steps,
-      handoff,
-    }
-    setBusy(true)
-    const result = await run<Task>(
-      t ? 'update_task' : 'create_task',
-      t ? { ...task, taskId: t.id, version: t.version } : { ...task, projectId: p.id },
-      t ? 'Tarefa atualizada' : 'Tarefa criada',
-    )
-    setBusy(false)
-    if (result) saved()
+    await send(run, actor)
   }
+  const dialog = {
+    kind: 'wizard',
+    title: t ? 'Editar ' + titleKey(p, t) : 'Nova tarefa',
+    close,
+    locked: busy,
+  }
+  if (gate) return <Overlay {...dialog}>{gate}</Overlay>
   return (
-    <>
+    <Overlay {...dialog}>
       <form
         className="flow"
+        inert={busy}
         onSubmit={submit}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -330,7 +347,7 @@ export function TaskForm({
                   required
                   maxLength={512}
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => set('title')(e.target.value)}
                   placeholder="O que precisa ser feito?"
                 />
               </label>
@@ -338,16 +355,18 @@ export function TaskForm({
                 Descrição
                 <textarea
                   rows={4}
+                  maxLength={131072}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => set('description')(e.target.value)}
                   placeholder="Objetivo, contexto e critérios de conclusão"
                 />
               </label>
               <label>
                 Etiquetas
                 <input
+                  maxLength={131072}
                   value={labels}
-                  onChange={(e) => setLabels(e.target.value)}
+                  onChange={(e) => set('labels')(e.target.value)}
                   placeholder="Separe por vírgulas, ex. API, Backend"
                 />
               </label>
@@ -364,7 +383,7 @@ export function TaskForm({
                         type="button"
                         aria-pressed={list.includes(k)}
                         onClick={() =>
-                          setLabels(
+                          set('labels')(
                             (list.includes(k) ? list.filter((v) => v !== k) : [...list, k]).join(', '),
                           )
                         }
@@ -377,7 +396,7 @@ export function TaskForm({
               )}
               <div className="field">
                 Cor do cartão
-                <Colors auto value={color} change={setColor} />
+                <Colors auto value={color} change={set('color')} />
               </div>
             </>
           )}
@@ -388,7 +407,7 @@ export function TaskForm({
                 <Select
                   label="Responsável"
                   value={agent}
-                  onChange={setAgent}
+                  onChange={set('agent')}
                   items={[
                     { value: '', label: 'Sem responsável', icon: <Logo /> },
                     ...assigned.map((name) => ({
@@ -404,11 +423,11 @@ export function TaskForm({
               <div className="grid">
                 <div className="field">
                   Etapa
-                  <StageSelect value={stage} onChange={setStage} />
+                  <StageSelect value={stage} onChange={set('stage')} />
                 </div>
                 <div className="field">
                   Prazo
-                  <Deadline value={due} change={setDue} />
+                  <Deadline value={due} change={set('due')} />
                 </div>
               </div>
               <div className="field">
@@ -419,7 +438,7 @@ export function TaskForm({
                       key={x}
                       type="button"
                       aria-pressed={x === priority}
-                      onClick={() => setPriority(x)}
+                      onClick={() => set('priority')(x)}
                     >
                       <PriorityIcon value={x} />
                       {priorities[x]}
@@ -441,7 +460,8 @@ export function TaskForm({
                   label="Adicionar dependência"
                   value=""
                   placeholder="Aguardar outra tarefa"
-                  onChange={(id) => setDeps([...deps, id])}
+                  disabled={deps.length >= 100}
+                  onChange={(id) => set('deps')([...deps, id])}
                   items={ctx.tasks
                     .filter((x) => x.id !== t?.id && !deps.includes(x.id))
                     .map((x) => ({
@@ -455,7 +475,7 @@ export function TaskForm({
                     key={id}
                     className="row dep"
                     type="button"
-                    onClick={() => setDeps(deps.filter((v) => v !== id))}
+                    onClick={() => set('deps')(deps.filter((v) => v !== id))}
                   >
                     {ctx.tasks.find((x) => x.id === id)?.title || id}
                     <Trash2 size={14} />
@@ -468,27 +488,45 @@ export function TaskForm({
                   placeholder="Ex. Preciso da aprovação do orçamento"
                   maxLength={4000}
                   value={request}
-                  onChange={(e) => setRequest(e.target.value)}
+                  onChange={(e) => set('request')(e.target.value)}
                 />
                 <small>Preencha para pausar a fila e sinalizar em Minhas tarefas.</small>
               </label>
-              <Checklist steps={steps} update={setSteps} draft={draft} setDraft={setDraft} edit />
+              {request.trim() && (recipients.length > 0 || interventionMemberId) && (
+                <div className="field">
+                  Destinatário
+                  <Select
+                    label="Destinatário"
+                    value={interventionMemberId ?? ''}
+                    placeholder="Destinatário indisponível"
+                    onChange={(id) => set('interventionMemberId')(id || null)}
+                    items={[
+                      { value: '', label: 'Geral' },
+                      ...recipients.map(({ name, id }) => ({
+                        value: id,
+                        label: recipientNames.get(name)! > 1 ? name + ' · ' + id.slice(0, 6) : name,
+                        icon: <Logo name={name} />,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+              <Checklist steps={steps} update={set('steps')} draft={draft} setDraft={set('draft')} edit />
               <label>
                 Próximo passo
                 <textarea
                   rows={4}
+                  maxLength={131072}
                   value={handoff}
-                  onChange={(e) => setHandoff(e.target.value)}
+                  onChange={(e) => set('handoff')(e.target.value)}
                   placeholder="Onde retomar, decisões e bloqueios da sessão anterior"
                 />
               </label>
               <small>O agente recebe essas informações pelo MCP ao retomar a tarefa.</small>
             </>
           )}
-          {stale && (
-            <p className="warning">A tarefa mudou em outra sessão. Copie seu rascunho e reabra a edição.</p>
-          )}
         </div>
+        {notice}
         <footer>
           {index > 0 ? (
             <button type="button" className="btn" onClick={() => go(index - 1)}>
@@ -517,9 +555,9 @@ export function TaskForm({
         </footer>
       </form>
       {agentForm && (
-        <AgentForm {...{ p, run }} close={() => setAgentForm(false)} saved={(a) => setAgent(a.name)} />
+        <AgentForm {...{ p, run }} close={() => setAgentForm(false)} saved={(a) => set('agent')(a.name)} />
       )}
-    </>
+    </Overlay>
   )
 }
 export function Plan({ t, run, actor }: { t: Task; run: Run; actor: string }) {
@@ -561,9 +599,7 @@ function SessionKey({ label, value }: { label: string; value: string }) {
     </div>
   )
 }
-export function Runs({ t }: { t: Task }) {
-  const { sessions } = useWorkspace()
-  const rows = sessions.filter((s) => s.taskId === t.id)
+export function Runs({ t, rows }: { t: Task; rows: Session[] }) {
   return (
     <section className="runs">
       <div className="row">

@@ -2,7 +2,14 @@ import type { DB } from './connection.js'
 
 type Service = { online: boolean; latencyMs: number | null; uptimeSeconds: number | null }
 type Remote = { online: boolean; url: string; checkedAt: string; uptimeSeconds: number; redis: Service }
+type Backup = {
+  checkedAt: string
+  validAt: string | null
+  bytes: number | null
+  lastAttemptOk: boolean
+}
 export type Health = {
+  backup: Backup | null
   checkedAt: string
   uptimeSeconds: number
   localMcp: boolean
@@ -18,6 +25,7 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
     localMcp: !!mcpUrl,
     postgres: { online: false, latencyMs: null, uptimeSeconds: null, version: null },
     remote: null,
+    backup: null,
   }
   if (!db) return result
   try {
@@ -27,7 +35,8 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
     } = await db.pool.query(`
       SELECT current_setting('server_version') AS version,
         floor(extract(epoch FROM clock_timestamp()-pg_postmaster_start_time()))::int AS age,
-        to_regclass('nexo_service_health') IS NOT NULL AS monitored`)
+        to_regclass('nexo_service_health') IS NOT NULL AS monitored,
+        to_regclass('nexo_backup_health') IS NOT NULL AS backups`)
     result.postgres = {
       online: true,
       latencyMs: Math.round(performance.now() - start),
@@ -52,6 +61,20 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
             latencyMs: status.online ? status.redis_latency : null,
             uptimeSeconds: status.online ? status.redis_uptime : null,
           },
+        }
+    }
+    if (row.backups) {
+      const {
+        rows: [copy],
+      } = await db.pool.query(
+        'SELECT checked_at, valid_at, bytes, last_attempt_ok FROM nexo_backup_health WHERE singleton',
+      )
+      if (copy)
+        result.backup = {
+          checkedAt: copy.checked_at.toISOString(),
+          validAt: copy.valid_at?.toISOString() ?? null,
+          bytes: copy.bytes === null ? null : Number(copy.bytes),
+          lastAttemptOk: copy.last_attempt_ok,
         }
     }
   } catch {

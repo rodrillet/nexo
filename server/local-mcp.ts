@@ -11,6 +11,7 @@ import { authenticateMcp, gateFor, guestWeb } from './access.js'
 type RemoteOptions = {
   domain?: string
   hostPort: number
+  webhook?: (req: IncomingMessage) => Promise<number>
   ready: () => boolean
   admit: (address: string) => Promise<boolean>
 }
@@ -74,7 +75,8 @@ async function serve(
       }
       const path = req.url?.split('?', 1)[0] || ''
       const guest = path === '/guest' || path.startsWith('/guest/')
-      if (!guest && (req.url !== '/mcp' || req.headers.origin)) return fail(403)
+      const webhook = remote?.webhook && req.url === '/github/webhook'
+      if (!guest && ((!webhook && req.url !== '/mcp') || req.headers.origin)) return fail(403)
       if (remote) {
         const address =
           req.headers.host === remote.domain
@@ -84,6 +86,7 @@ async function serve(
                 .trim()
             : req.socket.remoteAddress || 'local'
         if (!(await remote.admit(address))) return fail(429)
+        if (webhook && remote.webhook) return fail(await remote.webhook(req))
       }
       if (guest) {
         await guestWeb(db, req, res)
