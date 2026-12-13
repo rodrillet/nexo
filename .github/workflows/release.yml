@@ -1,7 +1,13 @@
 name: Nexo para macOS
 
 on:
+  workflow_dispatch:
   push:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
     tags:
       - 'v*'
 
@@ -31,7 +37,7 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(node -p process.arch)" = arm64
           version="$(plutil -extract CFBundleShortVersionString raw macos/Info.plist)"
-          test "v$version" = "$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
           test "$version" = "$(node -p 'require("./package.json").version')"
           test "$version" = "$(node -p 'require("./package-lock.json").packages[""].version')"
           echo "ARCHIVE=Nexo-$version-arm64.zip" >> "$GITHUB_ENV"

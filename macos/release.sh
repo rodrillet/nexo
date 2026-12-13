@@ -34,7 +34,7 @@ if [[ "$(plutil -extract CFBundleIdentifier raw "$source_app/Contents/Info.plist
   exit 1
 fi
 for executable in Nexo node; do
-  lipo -verify_arch "$arch" "$source_app/Contents/MacOS/$executable"
+  lipo "$source_app/Contents/MacOS/$executable" -verify_arch "$arch"
 done
 codesign --verify --deep --strict "$source_app"
 

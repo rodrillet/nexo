@@ -18,7 +18,7 @@ done
 
 runtime="$(node -p 'process.execPath')"
 license="$(dirname "$runtime")/../LICENSE"
-if ! lipo -verify_arch "$(uname -m)" "$runtime"; then
+if ! lipo "$runtime" -verify_arch "$(uname -m)"; then
   echo "A arquitetura do Node.js deve coincidir com a do aplicativo." >&2
   exit 1
 fi
