@@ -26,13 +26,12 @@ import {
 } from './icons'
 import { stages, type Project, type Task, type Activity } from '../server/types'
 import { Select, useWorkspace } from './controls'
-import { Logo, Status, date, stageNames, titleKey, today, github } from './ui'
+import { Logo, Status, date, stageNames, titleKey, today, github, zone } from './ui'
 import './insights.css'
 
 type Shared = { p: Project; tasks: Task[]; open: (id: string) => void }
 type FeedProps = Shared & { data: Activity[] }
 type StatsProps = Shared & { fail: (s: string) => void }
-const zone = 'America/Sao_Paulo'
 const isoFormatter = new Intl.DateTimeFormat('sv-SE', { timeZone: zone })
 const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: zone })
 const iso = (stamp: string) => isoFormatter.format(new Date(stamp))

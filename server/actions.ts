@@ -292,8 +292,8 @@ export const actions = {
     (store, x) => store.addNote(x),
   ),
   metrics: define(
-    'Consulte andamento, entregas, ciclo, atrasos e carga por agente.',
-    projectId,
+    'Consulte andamento, entregas, ciclo, atrasos e carga por agente. timeZone (IANA) define o dia das entregas.',
+    { ...projectId, timeZone: z.string().max(64).optional() },
     true,
     (store, x) => store.metrics(x),
   ),
