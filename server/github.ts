@@ -123,12 +123,14 @@ class Api {
     return { data: parsed.data, headers: response.headers }
   }
 
-  async *pages<T>(path: string, spec: z.ZodType<T>, maxPages = Infinity) {
+  /** Lê até maxPages. Se ainda houver próxima página, marca window.truncated para o chamador retomar. */
+  async *pages<T>(path: string, spec: z.ZodType<T>, maxPages = Infinity, window?: { truncated: boolean }) {
     for (let page = 1; page <= maxPages; page++) {
       const { data, headers } = await this.request(path + '&per_page=100&page=' + page, z.array(spec))
       yield* data
       if (!headers.get('link')?.includes('rel="next"')) return
     }
+    if (window) window.truncated = true
   }
 }
 

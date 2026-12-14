@@ -144,6 +144,9 @@ const newNote = z.object({
 const busy = 'Já há uma sincronização em andamento. Tente novamente em instantes.'
 const githubKey = "hashtextextended('nexo:github:' || $1::uuid::text, 0)"
 const taskJson = "to_jsonb(t)-'laneKey'"
+// Teto das listas devolvidas ao MCP. O restante é lido com task_page.
+const detailLimit = 30
+const queueLimit = 100
 type TrashAction = 'trash' | 'restore' | 'purge'
 type Change = { version: number; actor?: string; confirm?: boolean }
 const change = { version: positive, actor, confirm: z.boolean().optional() }
@@ -446,6 +449,7 @@ type Context = {
   next: Task | null
   notes: Note[]
   queue: QueueItem[]
+  queueTotal: number
   activity: Activity[]
   agents: Agent[]
   sessions: Session[]
@@ -464,6 +468,20 @@ type Metrics = {
   averageCycleHours: number | null
   daily: { date: string; completed: number }[]
   byAssignee: { assignee: string | null; total: number; done: number }[]
+}
+
+const uniqueMessages: [RegExp, string][] = [
+  [/^nexo_projects_key_key$/, 'Já existe um projeto com essa sigla.'],
+  [/github|^nexo_github/i, 'Esta issue ou comentário já está vinculado.'],
+  [/^nexo_agents_/, 'Já existe um agente com esse nome neste projeto.'],
+  [/^nexo_running_task$/, 'A tarefa já está em execução em outra sessão.'],
+]
+/** Traduz uma violação de unicidade do PostgreSQL pelo nome da restrição. */
+export function uniqueMessage(constraint: string) {
+  return (
+    uniqueMessages.find(([pattern]) => pattern.test(constraint))?.[1] ??
+    'Outra alteração chegou antes. Releia e tente novamente.'
+  )
 }
 
 export class Store implements Storage {
@@ -485,9 +503,7 @@ export class Store implements Storage {
       }
       if (e && typeof e === 'object' && 'code' in e) {
         if (e.code === '23505') {
-          if ('constraint' in e && e.constraint === 'nexo_projects_key_key')
-            fail(409, 'Já existe um projeto com essa sigla.')
-          fail(409, 'Esta issue ou comentário já está vinculado.')
+          fail(409, uniqueMessage('constraint' in e ? String(e.constraint) : ''))
         }
         if (['23514', '22008', '22007', '22021'].includes(String(e.code))) fail(400, 'Dados inválidos.')
       }
@@ -931,13 +947,21 @@ export class Store implements Storage {
       notes: Note[]
       activity: Activity[]
       sessions: Session[]
+      totals: { notes: number; activity: number; sessions: number }
     }>(
       `
       SELECT ${taskJson} AS task,
-        COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC) FROM nexo_sessions s WHERE s."taskId"=$1),'[]') AS sessions,
-        COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM nexo_notes n WHERE n."taskId"=$1),'[]') AS notes,
+        COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC) FROM (SELECT * FROM nexo_sessions
+          WHERE "taskId"=$1 ORDER BY "lastSeenAt" DESC LIMIT ${detailLimit}) s),'[]') AS sessions,
+        COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM (SELECT * FROM nexo_notes WHERE "taskId"=$1
+          ORDER BY "createdAt" DESC LIMIT ${detailLimit}) n),'[]') AS notes,
         COALESCE((SELECT json_agg(to_jsonb(a) || jsonb_build_object('previousHandoff',h.body) ORDER BY a."createdAt" DESC)
-          FROM nexo_activity a LEFT JOIN nexo_handoffs h ON h."activityId"=a.id WHERE a."taskId"=$1),'[]') AS activity
+          FROM (SELECT * FROM nexo_activity WHERE "taskId"=$1 ORDER BY "createdAt" DESC LIMIT ${detailLimit}) a
+          LEFT JOIN nexo_handoffs h ON h."activityId"=a.id),'[]') AS activity,
+        json_build_object(
+          'notes',(SELECT count(*) FROM nexo_notes WHERE "taskId"=$1),
+          'activity',(SELECT count(*) FROM nexo_activity WHERE "taskId"=$1),
+          'sessions',(SELECT count(*) FROM nexo_sessions WHERE "taskId"=$1)) AS totals
       FROM nexo_tasks t WHERE t.id=$1 AND t."deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects p WHERE p.id=t."projectId" AND p."deletedAt" IS NULL)`,
       [taskId],
     )
@@ -1805,13 +1829,14 @@ export class Store implements Storage {
         (SELECT ${taskJson} FROM current_task t) AS current,
         (SELECT ${taskJson} FROM nexo_tasks t WHERE "projectId"=$1 AND (status='todo' OR "handoffPending") AND t."deletedAt" IS NULL AND ${eligible} AND NOT p.locked
           AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY "handoffPending" DESC,${columnOrder},position LIMIT 1) AS next,
-        COALESCE((SELECT json_agg(n ORDER BY n."createdAt")
-          FROM nexo_notes n JOIN current_task t ON t.id=n."taskId"),'[]') AS notes,
+        COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM (SELECT n.* FROM nexo_notes n
+          JOIN current_task t ON t.id=n."taskId" ORDER BY n."createdAt" DESC LIMIT ${detailLimit}) n),'[]') AS notes,
         COALESCE((SELECT json_agg(q) FROM (
           SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention,"interventionMemberId","handoffPending","handoffFrom" FROM nexo_tasks t
           WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL
-          ORDER BY ${columnOrder},position
+          ORDER BY ${columnOrder},position LIMIT ${queueLimit}
         ) q),'[]') AS queue,
+        (SELECT count(*)::int FROM nexo_tasks t WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL) AS "queueTotal",
         COALESCE((SELECT json_agg(a) FROM (
           SELECT * FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 30
         ) a),'[]') AS activity

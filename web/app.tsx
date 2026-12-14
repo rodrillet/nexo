@@ -101,7 +101,7 @@ function App() {
   }, [])
   function toggleSidebar() {
     if (narrow) setDrawer(!drawer)
-    else save({ collapsed: !prefs.collapsed })
+    else void save({ collapsed: !prefs.collapsed })
   }
   const box = useInbox(prefs.sound !== false)
   const jump = useRef<PendingRequest | undefined>(undefined)
@@ -344,7 +344,7 @@ function App() {
     setMenu(undefined)
     setTarget(undefined)
     chosen.current = next.id
-    save({ last: next.id })
+    void save({ last: next.id })
     setAgent('')
     mineOnly(false)
     go('Tarefas')
