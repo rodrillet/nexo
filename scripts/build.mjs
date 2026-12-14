@@ -50,7 +50,7 @@ for (const [pkg, info] of Object.entries(JSON.parse(readFileSync('package-lock.j
   else if (!reviewed.has(id)) throw Error('Falta o aviso de licença de ' + id)
 }
 writeFileSync(out + 'licenses.txt', licenses.join('\n\n'))
-await build({
+const web = await build({
   entryPoints: ['web/app.tsx', 'web/guest.tsx'],
   bundle: true,
   target: ['safari16.5', 'chrome116'],
@@ -59,7 +59,19 @@ await build({
   external: ['*.woff2'],
   define: { 'process.env.NODE_ENV': '"production"' },
   legalComments: 'inline',
+  metafile: true,
 })
+// Orçamento do bundle da interface. react-dom ocupa metade; divisão em chunks
+// economizaria pouco num app servido em localhost, então só barramos o crescimento.
+const budget = { 'app.js': 480 * 1024, 'guest.js': 260 * 1024 }
+for (const [file, info] of Object.entries(web.metafile.outputs)) {
+  const name = file.split('/').at(-1)
+  if (!(name in budget)) continue
+  if (info.bytes > budget[name])
+    throw Error(
+      `${name} tem ${(info.bytes / 1024).toFixed(0)} KB, acima do limite de ${budget[name] / 1024} KB.`,
+    )
+}
 
 copy('web/guest.html', 'guest.html')
 copy('scripts/install-vps.sh', 'install-vps.sh')

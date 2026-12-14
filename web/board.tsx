@@ -107,6 +107,9 @@ export function Board({
   resetMine,
 }: BoardProps) {
   const { sessions, git, desktopId, recipients } = useWorkspace()
+  // Movimento otimista: o cartão fica no destino enquanto a gravação não volta.
+  const [moved, O] = useState<{ id: string; columnId: string; status: Task['status']; position: number }>()
+  const cards = moved ? tasks.map((t) => (t.id === moved.id ? { ...t, ...moved } : t)) : tasks
   const running = new Map(sessions.filter((s) => s.active).map((s) => [s.taskId, s.agent]))
   const counts = new Map<string, number>()
   for (const e of git) counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
@@ -154,7 +157,7 @@ export function Board({
       !!prefs.bookmarks?.includes(t.id),
       !!t.handoffPending,
     ][toggles.indexOf(k)]
-  const filtered = tasks.filter(
+  const filtered = cards.filter(
     (t) =>
       (!mine || needs(t, actor, desktopId)) &&
       (!scope || scopes.find((s) => s[0] === scope)?.[2](t)) &&
@@ -167,29 +170,35 @@ export function Board({
   const at = Date.now()
   const elapsed = (t: Task) =>
     t.elapsedSeconds + (t.timerStartedAt ? Math.max(0, at - Date.parse(t.timerStartedAt)) / 1000 : 0)
+  // Agrupa uma vez por render em vez de filtrar a lista inteira para cada coluna.
+  const lanes = new Map<string, Task[]>()
+  for (const t of filtered) {
+    const lane = t.columnId || t.status
+    const list = lanes.get(lane)
+    if (list) list.push(t)
+    else lanes.set(lane, [t])
+  }
   const sorted = (id: string) =>
-    filtered
-      .filter((t) => (t.columnId || t.status) === id)
-      .sort((a, b) => {
-        switch (sort) {
-          case 'Prioridade':
-            return pr.indexOf(a.priority) - pr.indexOf(b.priority)
-          case 'Prazo':
-            return (a.dueDate || 'z').localeCompare(b.dueDate || 'z')
-          case 'Mais recentes':
-            return b.number - a.number
-          case 'Atualizadas':
-            return b.updatedAt.localeCompare(a.updatedAt)
-          case 'Progresso':
-            return (completion(b) || 0) - (completion(a) || 0)
-          case 'Tempo registrado':
-            return elapsed(b) - elapsed(a)
-          case 'Título':
-            return a.title.localeCompare(b.title)
-          default:
-            return a.position - b.position
-        }
-      })
+    [...(lanes.get(id) ?? [])].sort((a, b) => {
+      switch (sort) {
+        case 'Prioridade':
+          return pr.indexOf(a.priority) - pr.indexOf(b.priority)
+        case 'Prazo':
+          return (a.dueDate || 'z').localeCompare(b.dueDate || 'z')
+        case 'Mais recentes':
+          return b.number - a.number
+        case 'Atualizadas':
+          return b.updatedAt.localeCompare(a.updatedAt)
+        case 'Progresso':
+          return (completion(b) || 0) - (completion(a) || 0)
+        case 'Tempo registrado':
+          return elapsed(b) - elapsed(a)
+        case 'Título':
+          return a.title.localeCompare(b.title)
+        default:
+          return a.position - b.position
+      }
+    })
   const clear = () => {
     P([])
     L([])
@@ -219,6 +228,12 @@ export function Board({
       (sort !== sorts[0] || (list[list.findIndex((x) => x.id === t.id) + 1]?.id || null) === beforeId)
     )
       return
+    const anchor = beforeId ? list.find((x) => x.id === beforeId) : undefined
+    const position = anchor
+      ? anchor.position - 0.5
+      : Math.max(0, ...list.filter((x) => x.id !== t.id).map((x) => x.position)) + 1
+    O({ id: t.id, columnId: c.id, status: c.status, position })
+    // Em erro, run() avisa e recarrega o quadro; o cartão volta à origem.
     void run('update_task', {
       taskId: t.id,
       version: t.version,
@@ -226,7 +241,7 @@ export function Board({
       columnId: c.id,
       beforeId,
       actor,
-    })
+    }).finally(() => O(undefined))
   }
   useEffect(() => {
     if (!filter) return

@@ -99,6 +99,12 @@
   position: relative;
   min-width: 0;
 }
+/* Colunas longas: o navegador pula layout e pintura dos cartões fora da tela.
+   Só a partir de 80 cartões, porque a contenção corta sombras e anéis de foco. */
+.card-stack:has(> .slot:nth-child(80)) > .slot {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 92px;
+}
 .slot > .task {
   width: 100%;
   min-width: 0;

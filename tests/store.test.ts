@@ -253,6 +253,8 @@ test(
       const { id: projectId } = await store.createProject({ name: 'Métricas', key: 'MET' })
       const empty = await store.metrics({ projectId })
       assert.deepEqual(empty.byAssignee, [])
+      assert.equal((await store.metrics({ projectId, timeZone: 'Asia/Tokyo' })).total, 0)
+      await assert.rejects(store.metrics({ projectId, timeZone: "UTC'; DROP TABLE x;--" }), { status: 400 })
       assert.equal(empty.completionRate, 0)
       assert.equal(empty.averageCycleHours, null)
       const a = await store.createTask({

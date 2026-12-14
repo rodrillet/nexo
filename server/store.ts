@@ -1848,16 +1848,34 @@ export class Store implements Storage {
     return context
   }
 
-  async metrics(input: { projectId: string }): Promise<Metrics> {
-    const { projectId } = parse(z.object({ projectId: uuid }), input)
+  async metrics(input: { projectId: string; timeZone?: string }): Promise<Metrics> {
+    const { projectId, timeZone } = parse(
+      z.object({
+        projectId: uuid,
+        // Fuso IANA de quem consulta. Sem ele, vale o fuso do processo do Nexo.
+        timeZone: z
+          .string()
+          .max(64)
+          .refine((zone) => {
+            try {
+              new Intl.DateTimeFormat('en', { timeZone: zone })
+              return true
+            } catch {
+              return false
+            }
+          })
+          .default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+      }),
+      input,
+    )
     const { rows } = await this.pool.query<Metrics>(
       `
       WITH tasks AS (
         SELECT id,status,priority,assignee,"dueDate","completedAt","startedAt",steps,
-          ("completedAt" AT TIME ZONE 'America/Sao_Paulo')::date AS completed
+          ("completedAt" AT TIME ZONE $2)::date AS completed
         FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL
       ), calendar AS (
-        SELECT (now() AT TIME ZONE 'America/Sao_Paulo')::date - days AS day
+        SELECT (now() AT TIME ZONE $2)::date - days AS day
         FROM generate_series(13,0,-1) AS days
       ), stats AS (
         SELECT count(*)::int AS total,
@@ -1892,7 +1910,7 @@ export class Store implements Storage {
           GROUP BY assignee ORDER BY total DESC,assignee
         ) a),'[]') AS "byAssignee"
       FROM stats WHERE EXISTS (SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)`,
-      [projectId],
+      [projectId, timeZone],
     )
     return rows[0] ?? fail(404, 'Projeto não encontrado.')
   }

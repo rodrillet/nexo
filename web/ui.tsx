@@ -63,7 +63,10 @@ export const priorities = { urgent: 'Urgente', high: 'Alta', medium: 'Média', l
 export const sample = (p: Project) =>
   p.key === 'ORB' && p.description.startsWith('Projeto de exemplo do Nexo.')
 export const titleKey = (p: Project, t: Task) => p.key + '-' + String(t.number).padStart(2, '0')
-export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+/** Fuso do sistema de quem usa o app. Todas as datas da interface seguem este valor. */
+export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+export const locale = 'pt-BR'
+export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: zone })
 export function date(s: string, year = false) {
   return new Date(s + (s.length === 10 ? 'T12:00:00' : ''))
     .toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) })

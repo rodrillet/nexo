@@ -814,7 +814,7 @@ function Members({ p, init, audit }: { p: Project; init: Init; audit: boolean })
     void call<Health>('health')
       .then((x) => H(x.remote?.url || ''))
       .catch(() => {})
-    const id = setInterval(reload, 12000)
+    const id = setInterval(() => !document.hidden && reload(), 12000)
     return () => clearInterval(id)
   }, [p.id])
   const url = remote || init.connections.active?.remoteUrl || init.mcpUrl || ''
@@ -1056,7 +1056,7 @@ export function MonitorPanel({
   }
   useEffect(() => {
     load()
-    const id = setInterval(load, 15000)
+    const id = setInterval(() => !document.hidden && load(), 15000)
     return () => clearInterval(id)
   }, [])
   const service = (name: string, on: boolean, age: number | null, ms?: number | null) => (
