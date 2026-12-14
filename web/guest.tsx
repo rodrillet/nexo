@@ -60,7 +60,7 @@ function Guest() {
   }
   useEffect(() => {
     if (!space) return
-    const id = setInterval(() => void sync(), 10000)
+    const id = setInterval(() => !document.hidden && void sync(), 10000)
     return () => clearInterval(id)
   }, [space?.project.id, key])
   const task = space?.tasks.find((t) => t.id === taskId),

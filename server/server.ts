@@ -5,7 +5,7 @@ import { appPermissions } from './admin-permissions.js'
 import { manageAccess } from './access.js'
 import { health } from './health.js'
 import { createServer, type ServerResponse } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { z } from 'zod'
@@ -268,13 +268,17 @@ async function start() {
         const snapshot = await db.store.boardSummary(z.uuid().optional().parse(data.projectId))
         const project = snapshot.projects.find((p) => p.id === data.projectId) || snapshot.projects[0]
         const git = project?.repo ? await actions.github_events.run(db.store, { projectId: project.id }) : []
-        return end(200, {
+        const board = {
           ...snapshot,
           desktopId,
           recipients: project ? await listRecipients(db.pool, project.id) : [],
           git,
           syncError: project && syncErrors.has(project.id),
-        })
+        }
+        // Avisos de mudança sem efeito no quadro não reenviam nem re-renderizam o snapshot.
+        const etag = createHash('sha1').update(JSON.stringify(board)).digest('base64url')
+        if (data.etag === etag) return end(200, { unchanged: true, etag })
+        return end(200, { ...board, etag })
       }
       if (!Object.hasOwn(actions, op)) return end(404, {})
       const result = await actions[op as keyof typeof actions].run(db.store, data)

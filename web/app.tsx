@@ -5,7 +5,7 @@ import { Admin, MonitorPanel, Library, Confirm, type ProjectTab } from './manage
 import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
 import { StoragePanel } from './storage'
 import { Hints } from './hints'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
@@ -144,6 +144,21 @@ function App() {
     if (data && !p && projects.length && current === chosen.current) switchTo(projects[0])
   }, [data, p, prefs.hidden])
   const actor = prefs.name || 'Você'
+  // Valor estável: toasts e menus do App não re-renderizam todos os consumidores do quadro.
+  const workspace = useMemo(
+    () => ({
+      recipients: data?.recipients || [],
+      desktopId: data?.desktopId,
+      project: p!,
+      tasks,
+      agents: data?.agents || [],
+      sessions: data?.sessions || [],
+      git: data?.git || [],
+      actor,
+      photo: prefs.photo,
+    }),
+    [data, p, actor, prefs.photo],
+  )
   const previous = useRef<{ id: string; tasks: Task[] } | null>(null)
   useEffect(() => {
     if (!data || !p) return
@@ -179,11 +194,25 @@ function App() {
     setToast({ text, error })
     timer.current = window.setTimeout(() => setToast({ text: '', error: false }), error ? 7500 : 2800)
   }
+  const etagFor = useRef<{ project?: string; etag?: string }>({})
   async function refresh() {
     const token = ++revision.current
     try {
-      const info = await call<Snapshot>('board', { projectId: chosen.current || undefined })
+      const projectId = chosen.current || undefined
+      // Sem pedido pendente, o servidor pode responder só que nada mudou.
+      const etag = !jump.current && etagFor.current.project === projectId ? etagFor.current.etag : undefined
+      const reply = await call<Snapshot & { etag?: string; unchanged?: boolean }>('board', {
+        projectId,
+        etag,
+      })
       if (token !== revision.current) return
+      if (reply.unchanged) {
+        fail('')
+        setOnline(live.current)
+        return
+      }
+      const { etag: next, ...info } = reply
+      etagFor.current = { project: projectId, etag: next }
       const project = chosen.current || info.projects[0]?.id || ''
       chosen.current = project
       setCurrent(project)
@@ -548,19 +577,7 @@ function App() {
   const sidebar = narrow ? drawer : !prefs.collapsed
   const activeSessions = data.sessions?.filter((s) => s.active) || []
   return (
-    <Workspace.Provider
-      value={{
-        recipients: data.recipients || [],
-        desktopId: data.desktopId,
-        project: p,
-        tasks,
-        agents: data.agents || [],
-        sessions: data.sessions || [],
-        git: data.git || [],
-        actor,
-        photo: prefs.photo,
-      }}
-    >
+    <Workspace.Provider value={workspace}>
       <div
         onContextMenu={(event) => {
           const el = event.target as Element
