@@ -3,6 +3,7 @@ import { applyMigration } from './migrations.js'
 import { z } from 'zod'
 import { githubApi, repoName } from './github.js'
 import type { Store } from './store.js'
+import { mcp } from './store-support.js'
 
 export type GitMetadata = {
   labels: string[]
@@ -29,8 +30,19 @@ export type GitEvent = {
 }
 type Details = Omit<GitEvent, 'id' | 'taskId'> & { remoteUpdatedAt?: string }
 type Linked = Details & { taskId: string }
-type Source = { details: Details; text: string; number?: number }
+type Source = { details: Details; text: string; number?: number; review?: string }
 type Task = { id: string; number: number; githubIssue: number | null }
+// Linha alterada de fato pelo persist. Só ela pode mover a tarefa, então reler não move de novo.
+type Delta = {
+  taskId: string
+  url: string
+  state: string | null
+  previous: string | null
+  added: boolean
+  draft: boolean
+  wasDraft: boolean
+}
+type Move = { taskId: string; to: 'review' | 'doing' | 'done'; ref: string }
 type Project = { id: string; key: string; repo: string }
 type Api = Awaited<ReturnType<typeof githubApi>>
 
@@ -116,6 +128,14 @@ const commentSpec = z.object({
   html_url: z.string(),
   issue_url: z.string().optional(),
   pull_request_url: z.string().optional(),
+})
+const reviewSpec = z.object({
+  id,
+  user,
+  body: z.string().nullish(),
+  state: z.string(),
+  submitted_at: time.nullish(),
+  html_url: z.string(),
 })
 const signature = z.object({ name: z.string(), date: time })
 const commitSpec = z.object({
@@ -236,6 +256,35 @@ function webhookSources(repo: string, kind: string, raw: unknown): Source[] {
   }
   if (kind === 'pull_request') {
     return [issue(repo, z.object({ pull_request: prSpec }).parse(raw).pull_request)]
+  }
+  if (kind === 'pull_request_review') {
+    // Só a revisão enviada conta. Edição ou descarte não mudam a etapa.
+    if (action !== 'submitted') return []
+    const data = z.object({ review: reviewSpec, pull_request: prSpec }).parse(raw)
+    const { review, pull_request: pr } = data
+    const url = `https://github.com/${repo}/pull/${pr.number}#pullrequestreview-${review.id}`
+    if (review.html_url.toLowerCase() !== url.toLowerCase()) invalid()
+    const state = review.state.toLowerCase()
+    const at = review.submitted_at ?? pr.updated_at
+    return [
+      {
+        details: {
+          kind: 'comment',
+          remoteUpdatedAt: at,
+          title: summary(
+            review.body || (state === 'changes_requested' ? 'Alterações solicitadas' : 'Revisão'),
+          ),
+          url,
+          ref: '#' + pr.number,
+          author: review.user?.login || 'ghost',
+          state: null,
+          createdAt: at,
+        },
+        text: [pr.title, pr.body, pr.head.ref].join('\n'),
+        number: pr.number,
+        review: state,
+      },
+    ]
   }
   const review = kind === 'pull_request_review_comment'
   const parent = z.object({ number: id })
@@ -401,6 +450,40 @@ function associate(
   return [...linked.values()]
 }
 
+// "Closes ORB-12" ou "Fecha ORB-12" no título ou corpo do PR conclui a tarefa ao integrar.
+function closes(key: string, text: string) {
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|fecha|corrige|resolve)\\s*:?\\s+${key}-0*([1-9]\\d*)(?![\\p{L}\\p{N}])`,
+    'giu',
+  )
+  return new Set([...text.matchAll(pattern)].map((m) => Number(m[1])))
+}
+
+// Traduz as mudanças gravadas em movimentos. PR pronto leva doing a review,
+// alterações solicitadas devolvem review a doing e o merge que fecha a chave conclui.
+function plan(key: string, tasks: Task[], incoming: Source[], deltas: Delta[]): Move[] {
+  const number = new Map(tasks.map((t) => [t.id, t.number]))
+  const source = new Map(incoming.map((x) => [x.details.url, x]))
+  const moves: Move[] = []
+  for (const d of deltas) {
+    const from = source.get(d.url)
+    if (!from) continue
+    const ref = from.details.ref
+    if (from.details.kind === 'pr') {
+      if (d.state === 'open' && !d.draft && (d.added || d.previous !== 'open' || d.wasDraft))
+        moves.push({ taskId: d.taskId, to: 'review', ref })
+      if (
+        d.state === 'merged' &&
+        d.previous !== 'merged' &&
+        closes(key, from.text).has(number.get(d.taskId)!)
+      )
+        moves.push({ taskId: d.taskId, to: 'done', ref })
+    } else if (d.added && from.review === 'changes_requested')
+      moves.push({ taskId: d.taskId, to: 'doing', ref })
+  }
+  return moves
+}
+
 // Um único comando grava alterações, atividade, checkpoint e notificação
 // na mesma transação. Releituras sem alterações não alimentam o histórico.
 const persist = `
@@ -429,7 +512,8 @@ WITH incoming AS (
           (EXCLUDED.title,EXCLUDED.state,EXCLUDED.author,EXCLUDED.metadata-'updatedAt'-'stateAt',EXCLUDED."remoteUpdatedAt")
   RETURNING *
 ), delta AS (
-  SELECT g.*,i."projectId",i.key,i.number,old.id IS NULL AS added,old.state AS previous
+  SELECT g.*,i."projectId",i.key,i.number,old.id IS NULL AS added,old.state AS previous,
+    coalesce((old.metadata->>'draft')::boolean,false) AS "wasDraft"
   FROM changed g JOIN incoming i USING ("taskId",url)
   LEFT JOIN nexo_github_events old ON old.id=g.id
   WHERE old.id IS NULL OR (old.title,old.state,old.author,old.metadata-'updatedAt'-'stateAt') IS DISTINCT FROM
@@ -450,7 +534,10 @@ WITH incoming AS (
   ON CONFLICT ("projectId") DO UPDATE SET repo=EXCLUDED.repo,checkpoint=EXCLUDED.checkpoint
 )
 SELECT count(*) FILTER (WHERE added)::int AS added,count(*) FILTER (WHERE NOT added)::int AS updated,
-       CASE WHEN count(*)>0 THEN pg_notify('nexo_change',$2::uuid::text) END
+       CASE WHEN count(*)>0 THEN pg_notify('nexo_change',$2::uuid::text) END,
+       coalesce(jsonb_agg(jsonb_build_object('taskId',"taskId",'url',url,'state',state,'previous',previous,
+         'added',added,'draft',coalesce((metadata->>'draft')::boolean,false),'wasDraft',"wasDraft"))
+         FILTER (WHERE kind IN ('pr','comment')),'[]'::jsonb) AS deltas
 FROM delta
 `
 
@@ -522,15 +609,80 @@ export class GithubEvents {
     actor?: string,
   ) {
     const {
-      rows: [{ added, updated }],
-    } = await (client ?? this.pool).query<{ added: number; updated: number }>(persist, [
+      rows: [{ added, updated, deltas }],
+    } = await (client ?? this.pool).query<{ added: number; updated: number; deltas: Delta[] }>(persist, [
       JSON.stringify(rows),
       project.id,
       project.repo,
       checkpoint,
       actor ?? (client ? 'GitHub' : this.store.currentActor()),
     ])
-    return { added, updated }
+    return { added, updated, deltas }
+  }
+
+  // Roda depois do COMMIT, fora do contexto MCP: o GitHub age como sistema, sem
+  // herdar o convite de quem pediu a sync. Cada tarefa é relida e conflitos só pulam.
+  private async advance(project: Project, moves: Move[]) {
+    if (!moves.length) return
+    await mcp.exit(async () => {
+      for (const move of moves) {
+        try {
+          await this.move(project, move)
+        } catch (error) {
+          const status = error instanceof Error && 'status' in error ? error.status : null
+          if (status !== 409 && status !== 404)
+            console.warn('[nexo] GitHub não moveu a tarefa %s: %s', move.taskId, String(error))
+        }
+      }
+    })
+  }
+
+  private async move(project: Project, { taskId, to, ref }: Move) {
+    const {
+      rows: [task],
+    } = await this.pool.query<{
+      version: number
+      status: string
+      number: number
+      open: number
+      waiting: number
+      columns: { id: string; status: string }[]
+    }>(
+      `SELECT t.version,t.status,t.number,p.columns,
+        (SELECT count(*)::int FROM jsonb_array_elements(to_jsonb(t.steps)) s WHERE NOT coalesce((s->>'done')::boolean,false)) AS open,
+        (SELECT count(*)::int FROM nexo_tasks d WHERE d.id=ANY(t."dependsOn") AND (d.status<>'done' OR d."deletedAt" IS NOT NULL)) AS waiting
+       FROM nexo_tasks t JOIN nexo_projects p ON p.id=t."projectId"
+       WHERE t.id=$1 AND p.id=$2 AND NOT t.locked AND NOT p.locked AND t."deletedAt" IS NULL
+         AND p."deletedAt" IS NULL AND t.intervention IS NULL AND t.status<>'done'`,
+      [taskId, project.id],
+    )
+    if (!task || task.status === to) return
+    if (to === 'review' && task.status !== 'doing') return
+    if (to === 'doing' && task.status !== 'review') return
+    if (to === 'done' && (task.open || task.waiting)) {
+      const reasons = [
+        task.open ? task.open + (task.open > 1 ? ' etapas abertas' : ' etapa aberta') : '',
+        task.waiting
+          ? task.waiting + (task.waiting > 1 ? ' dependências pendentes' : ' dependência pendente')
+          : '',
+      ].filter(Boolean)
+      const body = `PR ${ref} integrado, mas ${project.key}-${task.number} não foi concluída: ${reasons.join(' e ')}.`
+      const seen = await this.pool.query(
+        `SELECT 1 FROM nexo_notes WHERE "taskId"=$1 AND author='GitHub' AND body=$2`,
+        [taskId, body],
+      )
+      if (!seen.rowCount) await this.store.addNote({ taskId, author: 'GitHub', kind: 'analysis', body })
+      return
+    }
+    const column = task.columns.find((c) => c.status === to)
+    if (!column) return
+    await this.store.updateTask({
+      taskId,
+      version: task.version,
+      status: to,
+      columnId: column.id,
+      actor: 'GitHub',
+    })
   }
 
   // O recibo e os eventos são confirmados juntos. Uma falha deixa a entrega
@@ -545,6 +697,7 @@ export class GithubEvents {
   }) {
     const { projectId, repo, delivery, digest, kind, raw } = input
     const client = await this.pool.connect()
+    let moved: { project: Project; moves: Move[] } | null = null
     try {
       await client.query("BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='6s'")
       await client.query(
@@ -586,16 +739,19 @@ export class GithubEvents {
       const incoming = webhookSources(project.repo, kind, raw)
       if (incoming.length) {
         const tasks = await this.tasks(projectId, client)
-        await this.ingest(project, tasks, incoming, null, client)
+        const { moves } = await this.ingest(project, tasks, incoming, null, client)
+        moved = { project, moves }
       }
       await client.query('COMMIT')
-      return 204
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {})
       throw error
     } finally {
       client.release()
     }
+    // O recibo já foi confirmado: mover a tarefa não pode pedir reenvio.
+    if (moved) await this.advance(moved.project, moved.moves)
+    return 204
   }
 
   private async tasks(projectId: string, db: Pool | PoolClient) {
@@ -667,13 +823,13 @@ export class GithubEvents {
           [project.id, project.repo, JSON.stringify(pending)],
         )
     }
-    const result = await this.save(project, linked, checkpoint, client, actor)
+    const { added, updated, deltas } = await this.save(project, linked, checkpoint, client, actor)
     if (matched.size)
       await db.query('DELETE FROM nexo_github_pending WHERE "projectId"=$1 AND url=ANY($2::text[])', [
         project.id,
         [...matched],
       ])
-    return result
+    return { added, updated, moves: plan(project.key, tasks, incoming, deltas) }
   }
 
   async sync({ projectId }: { projectId: string }): Promise<{ added: number; updated: number }> {
@@ -697,9 +853,16 @@ export class GithubEvents {
           ? start
           : new Date(Math.max(found.horizon, (cursor?.checkpoint.getTime() ?? 0) + 1000))
       const actor = this.store.currentActor()
-      if (!found.items.length) return this.save(project, [], checkpoint, undefined, actor)
+      if (!found.items.length) {
+        const { added, updated } = await this.save(project, [], checkpoint, undefined, actor)
+        return { added, updated }
+      }
       // A API já respondeu: vínculos, pendências e checkpoint entram juntos ou nada entra.
-      return this.atomic((client) => this.ingest(project, tasks, found.items, checkpoint, client, actor))
+      const { added, updated, moves } = await this.atomic((client) =>
+        this.ingest(project, tasks, found.items, checkpoint, client, actor),
+      )
+      await this.advance(project, moves)
+      return { added, updated }
     })
   }
 

@@ -82,8 +82,16 @@ const reads = new Set<Op>([
   'metrics',
   'github_events',
   'list_sessions',
+  'search_tasks',
 ])
-const writes = new Set<Op>(['create_task', 'update_task', 'add_note', 'start_timer', 'stop_timer'])
+const writes = new Set<Op>([
+  'create_task',
+  'update_task',
+  'add_note',
+  'start_timer',
+  'stop_timer',
+  'github_link',
+])
 const agentOps = new Set<Op>(['claim_next', 'release_session', 'handoff_task', 'accept_handoff'])
 export function canUseTool(role: Access['role'], name: Op) {
   return (
@@ -142,6 +150,8 @@ export function gateFor(db: DB, a: Access) {
     )
       return deny()
     if (name === 'list_projects') return (await db.store.listProjects()).filter((p) => p.id === pid)
+    // Sem projectId a busca cobre todos os projetos. O convite fica preso ao seu.
+    if (name === 'search_tasks') x.projectId = pid
     if (name === 'get_context' || name === 'get_brief' || agentOps.has(name)) x.agent = a.name
     if (name === 'handoff_task') x.actor = a.name
     if (name === 'add_note') x.author = a.name
