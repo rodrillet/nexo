@@ -23,7 +23,8 @@ import type { Actions } from '../server/actions'
 import type { Store } from '../server/store'
 export type Metrics = Awaited<ReturnType<Store['metrics']>>
 export type Prefs = {
-  theme?: 'dark' | 'light'
+  theme?: 'dark' | 'light' | 'system'
+  layouts?: Record<string, { view: 'board' | 'list'; collapsed: string[] }>
   last?: string
   name?: string
   collapsed?: boolean
@@ -66,6 +67,20 @@ export const titleKey = (p: Project, t: Task) => p.key + '-' + String(t.number).
 /** Fuso do sistema de quem usa o app. Todas as datas da interface seguem este valor. */
 export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const locale = 'pt-BR'
+const darkQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
+/** Tema efetivo: Sistema segue o macOS; sem preferência, o padrão é escuro. */
+export function useTheme(theme?: Prefs['theme']) {
+  const [dark, setDark] = useState(darkQuery?.matches ?? true)
+  useEffect(() => {
+    if (!darkQuery) return
+    const change = () => setDark(darkQuery.matches)
+    darkQuery.addEventListener('change', change)
+    return () => darkQuery.removeEventListener('change', change)
+  }, [])
+  if (theme === 'system') return dark ? 'dark' : 'light'
+  return theme || 'dark'
+}
+export const systemTheme = () => (darkQuery?.matches === false ? 'light' : 'dark')
 /** Minúsculas sem acentos, para comparar textos digitados. */
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: zone })

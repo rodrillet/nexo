@@ -1,6 +1,10 @@
 import { strict as assert } from 'node:assert'
 export async function manageTest(page, shot, url, browser) {
-  const by = (name, el = page) => el.getByRole('button', { name, exact: true }).first()
+  const by = (name, el = page) =>
+    el
+      .getByRole('button', { name, exact: true })
+      .or(el.getByRole('menuitem', { name, exact: true }))
+      .first()
   const dialog = page.locator('dialog[open]').last()
   const esc = () => page.keyboard.press('Escape')
   const task = page.locator('[data-card]').first()

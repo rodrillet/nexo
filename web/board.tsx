@@ -113,7 +113,9 @@ export function Board({
   const running = new Map(sessions.filter((s) => s.active).map((s) => [s.taskId, s.agent]))
   const counts = new Map<string, number>()
   for (const e of git) counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
-  const [view, V] = useState('board'),
+  // Modo e colunas recolhidas voltam por projeto ao trocar de quadro ou reabrir o app.
+  const layout = prefs.layouts?.[p.id]
+  const [view, setView] = useState<'board' | 'list'>(layout?.view ?? 'board'),
     [sort, S] = useState(sorts[0]),
     [priority, P] = useState<string[]>([]),
     [label, L] = useState<string[]>([]),
@@ -122,9 +124,29 @@ export function Board({
     [filter, H] = useState(false)
   const [moving, M] = useState<Task>(),
     [hover, U] = useState(''),
-    [collapsed, C] = useState<string[]>([]),
-    [menu, A] = useState<{ task: Task; x: number; y: number }>(),
+    [collapsed, setCollapsed] = useState<string[]>(layout?.collapsed ?? []),
+    [menu, setMenu] = useState<{ task: Task; x: number; y: number }>(),
+    [menuPanel, setMenuPanel] = useState<'main' | 'move'>('main'),
     [remove, R] = useState<Task>()
+  const remember = (next: { view?: 'board' | 'list'; collapsed?: string[] }) =>
+    void save({
+      layouts: {
+        ...prefs.layouts,
+        [p.id]: { view: next.view ?? view, collapsed: next.collapsed ?? collapsed },
+      },
+    })
+  const V = (next: 'board' | 'list') => {
+    setView(next)
+    remember({ view: next })
+  }
+  const C = (next: string[]) => {
+    setCollapsed(next)
+    remember({ collapsed: next })
+  }
+  const A = (next?: { task: Task; x: number; y: number }) => {
+    setMenuPanel('main')
+    setMenu(next)
+  }
   const bookmarks = prefs.bookmarks || [],
     preset = prefs.views?.[p.id]
   const panel = useRef<HTMLDivElement>(null)
@@ -688,57 +710,8 @@ export function Board({
           <b>
             {titleKey(p, menu.task)} · {menu.task.title}
           </b>
-          <button
-            className="option"
-            onClick={() => {
-              open(menu.task)
-              A(undefined)
-            }}
-          >
-            <ClipboardList size={15} />
-            Abrir detalhes
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              const key = titleKey(p, menu.task)
-              if (!native('nexoCopy', key)) void navigator.clipboard.writeText(key)
-              A(undefined)
-            }}
-          >
-            <Copy size={15} />
-            Copiar chave
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              void save({ bookmarks: toggle(bookmarks, menu.task.id) })
-              A(undefined)
-            }}
-          >
-            <Bookmark />
-            {bookmarks.includes(menu.task.id) ? 'Remover dos favoritos' : 'Favoritar tarefa'}
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              const t = menu.task
-              const text = [
-                titleKey(p, t) + ' · ' + t.title,
-                t.description,
-                'Próximo passo · ' + t.handoff,
-                ...t.steps.map((step) => '- [' + (step.done ? 'x' : ' ') + '] ' + step.title),
-              ].join('\n')
-              if (!native('nexoCopy', text)) void navigator.clipboard.writeText(text)
-              A(undefined)
-            }}
-          >
-            <Copy />
-            Copiar resumo em Markdown
-          </button>
-          {!menu.task.locked && !p.locked && (
+          {menuPanel === 'move' ? (
             <>
-              <hr />
               <small className="menu-group">Mover para</small>
               {p.columns
                 .filter((c) => c.id !== (menu.task.columnId || menu.task.status))
@@ -784,14 +757,78 @@ export function Board({
                   </button>
                 ))}
             </>
+          ) : (
+            <>
+              <button
+                className="option"
+                onClick={() => {
+                  open(menu.task)
+                  A(undefined)
+                }}
+              >
+                <ClipboardList size={15} />
+                Abrir detalhes
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  const key = titleKey(p, menu.task)
+                  if (!native('nexoCopy', key)) void navigator.clipboard.writeText(key)
+                  A(undefined)
+                }}
+              >
+                <Copy size={15} />
+                Copiar chave
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  void save({ bookmarks: toggle(bookmarks, menu.task.id) })
+                  A(undefined)
+                }}
+              >
+                <Bookmark />
+                {bookmarks.includes(menu.task.id) ? 'Remover dos favoritos' : 'Favoritar tarefa'}
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  const t = menu.task
+                  const text = [
+                    titleKey(p, t) + ' · ' + t.title,
+                    t.description,
+                    'Próximo passo · ' + t.handoff,
+                    ...t.steps.map((step) => '- [' + (step.done ? 'x' : ' ') + '] ' + step.title),
+                  ].join('\n')
+                  if (!native('nexoCopy', text)) void navigator.clipboard.writeText(text)
+                  A(undefined)
+                }}
+              >
+                <Copy />
+                Copiar resumo em Markdown
+              </button>
+              {!menu.task.locked && !p.locked && (
+                <button
+                  className="option"
+                  onClick={(e) => {
+                    // Troca o conteúdo do menu sem fechá-lo.
+                    e.stopPropagation()
+                    setMenuPanel('move')
+                  }}
+                >
+                  <ArrowRightLeft size={15} />
+                  Mover ou priorizar…
+                </button>
+              )}
+              <hr />
+              <TaskActions
+                t={menu.task}
+                {...{ run, p, actor }}
+                close={() => A(undefined)}
+                remove={() => R(menu.task)}
+              />
+            </>
           )}
-          <hr />
-          <TaskActions
-            t={menu.task}
-            {...{ run, p, actor }}
-            close={() => A(undefined)}
-            remove={() => R(menu.task)}
-          />
         </ContextMenu>
       )}
       {remove && <Confirm target={remove} run={run} actor={actor} close={() => R(undefined)} />}

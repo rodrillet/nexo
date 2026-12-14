@@ -37,7 +37,11 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') console.log(m.text().slice(0, 140))
   })
-  const button = (name) => page.getByRole('button', { name, exact: true }).first()
+  const button = (name) =>
+    page
+      .getByRole('button', { name, exact: true })
+      .or(page.getByRole('menuitem', { name, exact: true }))
+      .first()
   const shot = async (name, pageOverride) => {
     const target = pageOverride || page
     await page.evaluate(() => document.fonts.ready)
@@ -68,6 +72,8 @@ try {
     await page.setViewportSize({ width: 1024, height: 670 })
     await shot('list-small')
     await page.setViewportSize({ width: 1440, height: 900 })
+    // O modo fica salvo por projeto: volte ao Kanban para os próximos passos.
+    await button('Kanban').click()
     await button('Atividade').click()
     await shot('activity')
     await button('Métricas').click()

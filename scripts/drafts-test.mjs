@@ -10,7 +10,13 @@ export async function draftsTest(page, shot, url) {
   const { id: projectId } = await post('create_project', { key: 'RST', name: 'Restauração' })
   const side = page.locator('[data-project="' + projectId + '"]')
   const editor = page.locator('dialog.wizard[open]')
-  const button = (name) => page.getByRole('dialog').getByRole('button', { name, exact: true }).first()
+  const button = (name) => {
+    const root = page.getByRole('dialog')
+    return root
+      .getByRole('button', { name, exact: true })
+      .or(root.getByRole('menuitem', { name, exact: true }))
+      .first()
+  }
   const field = (name) => editor.getByLabel(name)
   const title = field('Título')
   const create = async () => {

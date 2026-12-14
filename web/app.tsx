@@ -51,6 +51,8 @@ import {
   type Run,
   type GH,
   titleKey,
+  useTheme,
+  systemTheme,
 } from './ui'
 import { ProjectForm, TaskView, Find } from './editors'
 import { MCP, GitHubPanel } from './panels'
@@ -146,6 +148,7 @@ function App() {
     if (data && !p && projects.length && current === chosen.current) switchTo(projects[0])
   }, [data, p, prefs.hidden])
   const actor = prefs.name || 'Você'
+  const theme = useTheme(prefs.theme)
   // Valor estável: toasts e menus do App não re-renderizam todos os consumidores do quadro.
   const workspace = useMemo(
     () => ({
@@ -251,7 +254,14 @@ function App() {
     let debounce = 0,
       background = 0,
       changes = 0
-    const updateInbox = () => void box.check().catch(() => {})
+    // Falhas em segundo plano aparecem uma vez por minuto, sem inundar a tela.
+    let warned = 0
+    const stale = (what: string) => {
+      if (Date.now() - warned < 60000) return
+      warned = Date.now()
+      message(what + ' desatualizadas. O Nexo tenta de novo sozinho.', true)
+    }
+    const updateInbox = () => void box.check().catch(() => stale('Pendências'))
     const backgroundChange = () => {
       clearTimeout(background)
       const version = ++changes
@@ -261,7 +271,7 @@ function App() {
           .then((projects) => {
             if (changes === version) setData((prev) => (prev ? { ...prev, projects } : prev))
           })
-          .catch(() => {})
+          .catch(() => stale('Listas de projetos'))
       }, 80)
     }
     const schedule = () => {
@@ -577,13 +587,13 @@ function App() {
   }, [toast, dialog])
   if (init && !init.configured)
     return (
-      <div className="app onboarding" data-theme={prefs.theme || 'dark'}>
+      <div className="app onboarding" data-theme={theme}>
         <Setup init={init} first />
       </div>
     )
   if (!data || !init)
     return (
-      <div className="startup">
+      <div className="startup" data-theme={init ? theme : systemTheme()}>
         <img src="mark.svg" width="40" alt="Nexo" />
         {error ? (
           <>
@@ -639,7 +649,7 @@ function App() {
         }}
         data-density={prefs.density || 'normal'}
         className={'app ' + (init.desktop ? 'desktop ' : '') + (sidebar ? '' : 'collapsed')}
-        data-theme={prefs.theme || 'dark'}
+        data-theme={theme}
       >
         {menu && (
           <ContextMenu anchor={menu} close={() => setMenu(undefined)}>

@@ -32,7 +32,13 @@ const settings = z.object({
       }),
     )
     .optional(),
-  theme: z.enum(['dark', 'light']).optional(),
+  theme: z.enum(['dark', 'light', 'system']).optional(),
+  layouts: z
+    .record(
+      z.uuid(),
+      z.object({ view: z.enum(['board', 'list']), collapsed: z.array(z.string().max(64)).max(64) }).strict(),
+    )
+    .optional(),
   name: z.string().trim().min(1).max(120).optional(),
   collapsed: z.boolean().optional(),
   photo: z

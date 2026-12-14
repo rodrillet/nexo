@@ -72,7 +72,8 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
-.app[data-theme='light'] {
+.app[data-theme='light'],
+.startup[data-theme='light'] {
   color-scheme: light;
   --base: #f8f9fb;
   --side: #f1f2f6;
