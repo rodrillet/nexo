@@ -214,7 +214,10 @@ export async function record(
   taskId: string | null = null,
   previous: string | null = null,
   sessionId: string | null = null,
-  event: Pick<Activity, 'eventKind' | 'fromAgent' | 'toAgent' | 'changes' | 'summary'> = {},
+  event: Pick<
+    Activity,
+    'eventKind' | 'fromAgent' | 'toAgent' | 'changes' | 'summary' | 'fromStatus' | 'toStatus'
+  > = {},
 ) {
   const identity = mcp.getStore()
   const model = identity?.operation?.startsWith('github_') ? null : identity?.model
@@ -222,8 +225,8 @@ export async function record(
     `WITH reported AS (
     UPDATE nexo_sessions SET model=$10 WHERE id=$6 AND $10::text IS NOT NULL AND model IS DISTINCT FROM $10
   ), event AS (
-    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId","eventKind","fromAgent","toAgent",model,changes,summary)
-    VALUES ($1,$2,$3,$4,$6,$7,$8,$9,COALESCE($10,(SELECT model FROM nexo_sessions WHERE id=$6)),$11,$12)
+    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId","eventKind","fromAgent","toAgent",model,changes,summary,"fromStatus","toStatus")
+    VALUES ($1,$2,$3,$4,$6,$7,$8,$9,COALESCE($10,(SELECT model FROM nexo_sessions WHERE id=$6)),$11,$12,$13,$14)
     RETURNING id
   ), archive AS (
     INSERT INTO nexo_handoffs ("activityId",body) SELECT id,$5 FROM event WHERE NULLIF($5::text,'') IS NOT NULL
@@ -241,6 +244,8 @@ export async function record(
       model,
       event.changes ?? [],
       event.summary,
+      event.fromStatus ?? null,
+      event.toStatus ?? null,
     ],
   )
 }
@@ -322,7 +327,18 @@ export type Metrics = {
   completionRate: number
   overdue: number
   completedLast7Days: number
+  /** Média e mediana de início a conclusão, em horas, sobre cycleSample tarefas. */
   averageCycleHours: number | null
+  medianCycleHours: number | null
+  cycleSample: number
+  /** Da criação à conclusão, em horas. */
+  averageLeadHours: number | null
+  /** Total de reaberturas de tarefas concluídas. */
+  reopened: number
+  /** Janela, em dias, de daily e completedInWindow. */
+  days: number
+  completedInWindow: number
+  byColumn: Record<string, number>
   /** Concluídas com etapas abertas: legado anterior à verificação do checklist. */
   doneWithOpenSteps: number
   daily: { date: string; completed: number }[]

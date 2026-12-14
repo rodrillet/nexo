@@ -422,7 +422,42 @@ test(
       assert.equal(typeof metrics.averageCycleHours, 'number')
       const reopened = await store.updateTask({ taskId: a.id, version: done.version, status: 'todo' })
       assert.equal(reopened.completedAt, null)
-      assert.equal((await store.metrics({ projectId })).overdue, 1)
+      // Reabrir zera o início: o próximo ciclo não herda semanas paradas.
+      assert.equal(reopened.startedAt, null)
+      assert.equal(reopened.reopenCount, 1)
+      const after = await store.metrics({ projectId, days: 30 })
+      assert.equal(after.overdue, 1)
+      assert.equal(after.reopened, 1)
+      assert.equal(after.days, 30)
+      assert.equal(after.daily.length, 30)
+      assert.equal(after.byColumn.todo, 2)
+      await assert.rejects(store.metrics({ projectId, days: 3 }), { status: 400 })
+      await assert.rejects(store.metrics({ projectId, timeZone: 'America/Not_A_Zone' }), { status: 400 })
+
+      // Entrega credita quem era responsável ao concluir, não quem assumiu depois.
+      const b = await store.createTask({ projectId, title: 'Entrega', assignee: 'Vega', status: 'doing' })
+      const shipped = await store.updateTask({ taskId: b.id, version: b.version, status: 'done' })
+      assert.equal(shipped.completedBy, 'Vega')
+      await store.updateTask({ taskId: b.id, version: shipped.version, assignee: 'Ana' })
+      const credit = await store.metrics({ projectId })
+      assert.deepEqual(
+        credit.byAssignee.find((x) => x.assignee === 'Vega'),
+        { assignee: 'Vega', total: 1, done: 1 },
+      )
+      assert.equal(credit.cycleSample, 1)
+      assert.equal(typeof credit.medianCycleHours, 'number')
+      assert.equal(typeof credit.averageLeadHours, 'number')
+
+      // Mudanças de fase ficam registradas como dado.
+      const { activity } = await store.board(projectId)
+      const moves = activity
+        .filter((x) => x.taskId === a.id && x.toStatus)
+        .map((x) => [x.fromStatus, x.toStatus])
+      assert.deepEqual(moves.reverse(), [
+        [null, 'doing'],
+        ['doing', 'done'],
+        ['done', 'todo'],
+      ])
     })
 
     await t.test(

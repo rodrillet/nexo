@@ -312,8 +312,12 @@ export const actions = {
     (store, x) => store.addNote(x),
   ),
   metrics: define(
-    'Consulte andamento, entregas, ciclo, atrasos e carga por agente. timeZone (IANA) define o dia das entregas.',
-    { ...projectId, timeZone: z.string().max(64).optional() },
+    'Consulte andamento, entregas, ciclo (média, mediana e amostra), lead time, reaberturas, atrasos e carga por agente. timeZone (IANA) define o dia das entregas; days (7–90, padrão 14) define a janela.',
+    {
+      ...projectId,
+      timeZone: z.string().max(64).optional(),
+      days: z.number().int().min(7).max(90).optional(),
+    },
     true,
     (store, x) => store.metrics(x),
   ),

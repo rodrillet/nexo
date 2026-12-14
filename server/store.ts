@@ -206,6 +206,19 @@ export class Store implements Storage {
       '005-templates',
       `ALTER TABLE nexo_projects ADD COLUMN IF NOT EXISTS templates jsonb NOT NULL DEFAULT '[]'::jsonb`,
     )
+    // Transições de status como dado, autoria da conclusão e reaberturas:
+    // base para tempo em revisão, retrabalho e entregas por agente.
+    await applyMigration(
+      this.pool,
+      '006-tracking',
+      `ALTER TABLE nexo_activity ADD COLUMN IF NOT EXISTS "fromStatus" text, ADD COLUMN IF NOT EXISTS "toStatus" text;
+      ALTER TABLE nexo_tasks ADD COLUMN IF NOT EXISTS "completedBy" text,
+        ADD COLUMN IF NOT EXISTS "reopenCount" integer NOT NULL DEFAULT 0;
+      UPDATE nexo_tasks SET "completedBy"=assignee WHERE status='done' AND "completedBy" IS NULL;
+      CREATE INDEX IF NOT EXISTS nexo_activity_kind ON nexo_activity ("projectId","eventKind","createdAt" DESC);
+      CREATE INDEX IF NOT EXISTS nexo_tasks_completed ON nexo_tasks ("projectId","completedAt")
+        WHERE "deletedAt" IS NULL AND "completedAt" IS NOT NULL;`,
+    )
   }
 
   // Scope the caller to one request, including concurrent Streamable HTTP
@@ -1015,7 +1028,9 @@ export class Store implements Storage {
           [p.id, old.number],
         )
         await c.query('DELETE FROM nexo_tasks WHERE id=$1 AND "deletedAt" IS NOT NULL', [old.id])
-        await record(c, p.id, mcpActor(x.actor), 'excluiu definitivamente ' + key)
+        await record(c, p.id, mcpActor(x.actor), 'excluiu definitivamente ' + key, null, null, null, {
+          eventKind: 'purge',
+        })
         return { id: old.id, purged: true }
       }
       let pos = old.position
@@ -1053,6 +1068,9 @@ export class Store implements Storage {
         mcpActor(x.actor),
         action === 'trash' ? 'moveu ' + key + ' para a lixeira' : 'restaurou ' + key,
         old.id,
+        null,
+        null,
+        { eventKind: action },
       )
       return task
     })
@@ -1142,7 +1160,7 @@ export class Store implements Storage {
           RETURNING last_number
         ) INSERT INTO nexo_tasks AS t
         ("projectId",number,title,description,status,priority,labels,assignee,position,handoff,
-         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention,"interventionMemberId",id,"createdAt")
+         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention,"interventionMemberId",id,"createdAt","completedBy")
         VALUES ($1,
           (SELECT last_number FROM seq),
           $2,$3,$4,$5,$6,$7,
@@ -1150,7 +1168,7 @@ export class Store implements Storage {
           $8,$9,$10,$11,
           CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END,
           CASE WHEN $4='done' THEN COALESCE($20::timestamptz,clock_timestamp()) END,$12,$13,$14,$15,$16,$17,$18,coalesce($19::uuid,gen_random_uuid()),
-          COALESCE($21::timestamptz,clock_timestamp()))
+          COALESCE($21::timestamptz,clock_timestamp()),CASE WHEN $4='done' THEN $7 END)
         RETURNING ${taskJson} AS task`,
         [
           t.projectId,
@@ -1185,7 +1203,12 @@ export class Store implements Storage {
         task.id,
         null,
         trace.sessionId,
-        { eventKind: 'create', toAgent: task.assignee, summary: await requestSummary(c, task) },
+        {
+          eventKind: 'create',
+          toAgent: task.assignee,
+          summary: await requestSummary(c, task),
+          toStatus: task.status,
+        },
       )
       return task
     })
@@ -1327,8 +1350,12 @@ export class Store implements Storage {
         "handoffFrom"=CASE WHEN $4='doing' AND assignee IS NOT DISTINCT FROM $7 THEN "handoffFrom" END,
         "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL OR $19::boolean THEN ${timerTotal} ELSE "elapsedSeconds" END,
         "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL AND NOT $19::boolean THEN "timerStartedAt" END,
-        "startedAt"=CASE WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
-        "completedAt"=CASE WHEN $4='done' THEN COALESCE("completedAt",clock_timestamp()) END
+        "startedAt"=CASE
+          WHEN status='done' AND $4<>'done' THEN CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END
+          WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
+        "completedAt"=CASE WHEN $4='done' THEN COALESCE("completedAt",clock_timestamp()) END,
+        "completedBy"=CASE WHEN $4='done' THEN CASE WHEN status='done' THEN "completedBy" ELSE $7 END END,
+        "reopenCount"="reopenCount"+(status='done' AND $4<>'done')::int
       WHERE id=$1 RETURNING ${taskJson} AS task`,
       [
         t.id,
@@ -1412,7 +1439,17 @@ export class Store implements Storage {
       t.handoff !== old.handoff ? old.handoff : null,
       trace.sessionId,
       {
-        eventKind: claim ? 'claim' : reassigned ? 'assign' : 'update',
+        eventKind: claim
+          ? 'claim'
+          : t.intervention !== old.intervention
+            ? t.intervention
+              ? 'request'
+              : 'resolve'
+            : reassigned
+              ? 'assign'
+              : 'update',
+        fromStatus: old.status !== task.status ? old.status : null,
+        toStatus: old.status !== task.status ? task.status : null,
         fromAgent: reassigned ? old.assignee : null,
         toAgent: reassigned || claim ? task.assignee : null,
         summary:
@@ -1706,11 +1743,11 @@ export class Store implements Storage {
     return context
   }
 
-  async metrics(input: { projectId: string; timeZone?: string }): Promise<Metrics> {
-    const { projectId, timeZone } = parse(
+  async metrics(input: { projectId: string; timeZone?: string; days?: number }): Promise<Metrics> {
+    const { projectId, timeZone, days } = parse(
       z.object({
         projectId: uuid,
-        // Fuso IANA de quem consulta. Sem ele, vale o fuso do processo do Nexo.
+        // Fuso IANA de quem consulta. Sem ele, vale o fuso do processo do Nexo (TZ).
         timeZone: z
           .string()
           .max(64)
@@ -1723,18 +1760,21 @@ export class Store implements Storage {
             }
           })
           .default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+        days: z.number().int().min(7).max(90).default(14),
       }),
       input,
     )
-    const { rows } = await this.pool.query<Metrics>(
+    const query = this.pool.query<Metrics>(
       `
       WITH tasks AS (
-        SELECT id,status,priority,assignee,"dueDate","completedAt","startedAt",steps,
-          ("completedAt" AT TIME ZONE $2)::date AS completed
+        SELECT id,status,priority,assignee,"dueDate","completedAt","startedAt","createdAt",steps,"columnId",
+          "completedBy","reopenCount",
+          ("completedAt" AT TIME ZONE $2)::date AS completed,
+          extract(epoch FROM "completedAt"-"startedAt")/3600 AS cycle
         FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL
       ), calendar AS (
-        SELECT (now() AT TIME ZONE $2)::date - days AS day
-        FROM generate_series(13,0,-1) AS days
+        SELECT (now() AT TIME ZONE $2)::date - n AS day
+        FROM generate_series($3::int-1,0,-1) AS n
       ), stats AS (
         SELECT count(*)::int AS total,
           json_build_object(
@@ -1752,11 +1792,17 @@ export class Store implements Storage {
           COALESCE(round(100.0 * count("completedAt")/nullif(count(*),0)),0)::int AS "completionRate",
           (count(*) FILTER (WHERE status <> 'done' AND "dueDate" < (SELECT max(day) FROM calendar)))::int AS overdue,
           (count(*) FILTER (WHERE completed >= (SELECT max(day)-6 FROM calendar)))::int AS "completedLast7Days",
-          round(avg(extract(epoch FROM "completedAt"-"startedAt")/3600),2)::float8 AS "averageCycleHours",
+          (count(*) FILTER (WHERE completed >= (SELECT min(day) FROM calendar)))::int AS "completedInWindow",
+          round(avg(cycle)::numeric,2)::float8 AS "averageCycleHours",
+          round((percentile_cont(0.5) WITHIN GROUP (ORDER BY cycle))::numeric,2)::float8 AS "medianCycleHours",
+          count(cycle)::int AS "cycleSample",
+          round(avg(extract(epoch FROM "completedAt"-"createdAt")/3600)::numeric,2)::float8 AS "averageLeadHours",
+          COALESCE(sum("reopenCount"),0)::int AS reopened,
           (count(*) FILTER (WHERE status='done' AND steps @> '[{"done":false}]'))::int AS "doneWithOpenSteps"
         FROM tasks
       )
       SELECT stats.*,
+        $3::int AS days,
         (SELECT count(*)::int FROM nexo_agents WHERE "projectId"=$1) AS agents,
         (SELECT count(*)::int FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId" WHERE ${sessionActive}) AS "activeSessions",
         (SELECT COALESCE(sum(jsonb_array_length(steps)),0)::int FROM tasks) AS "totalSteps",
@@ -1764,12 +1810,22 @@ export class Store implements Storage {
         (SELECT json_agg(d ORDER BY date) FROM (
           SELECT day AS date,count(completed) AS completed FROM calendar LEFT JOIN tasks ON completed=day GROUP BY day
         ) d) AS daily,
+        COALESCE((SELECT json_object_agg(lane,n) FROM (
+          SELECT COALESCE("columnId",status) AS lane,count(*)::int AS n FROM tasks GROUP BY 1
+        ) l),'{}') AS "byColumn",
         COALESCE((SELECT json_agg(a) FROM (
-          SELECT assignee,count(*) AS total,count(completed) AS done FROM tasks
-          GROUP BY assignee ORDER BY total DESC,assignee
+          -- Entregas contam para quem era responsável ao concluir; o aberto, para o atual.
+          SELECT who AS assignee,count(*)::int AS total,count(*) FILTER (WHERE status='done')::int AS done
+          FROM (SELECT CASE WHEN status='done' THEN COALESCE("completedBy",assignee) ELSE assignee END AS who,status FROM tasks) x
+          GROUP BY who ORDER BY total DESC,who
         ) a),'[]') AS "byAssignee"
       FROM stats WHERE EXISTS (SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)`,
-      [projectId, timeZone],
+      [projectId, timeZone, days],
+    )
+    // O Node e o PostgreSQL têm listas de fusos distintas: um nome aceito aqui
+    // e recusado lá é erro de entrada, não falha do servidor.
+    const { rows } = await query.catch((error: { code?: string }) =>
+      error.code === '22023' ? fail(400, 'Fuso horário desconhecido: ' + timeZone) : Promise.reject(error),
     )
     return rows[0] ?? fail(404, 'Projeto não encontrado.')
   }
