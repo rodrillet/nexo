@@ -150,12 +150,15 @@ export function Board({
   const [picked, setPicked] = useState<string[]>([])
   const pickCard = (id: string) =>
     setPicked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
-  const pickedTasks = cards.filter((t) => picked.includes(t.id) && !t.locked)
-  /** Aplica a mesma mudança a cada tarefa selecionada, uma por vez, com a versão de cada uma. */
+  /**
+   * Aplica a mesma mudança a cada tarefa selecionada e visível, com a versão de
+   * cada uma, e recarrega o quadro só no fim.
+   */
   async function batch(change: Record<string, unknown>, text: string) {
     const list = pickedTasks
     setPicked([])
-    for (const [i, t] of list.entries())
+    for (const [i, t] of list.entries()) {
+      const last = i === list.length - 1
       await run(
         'update_task',
         {
@@ -165,8 +168,10 @@ export function Board({
           completeSteps: change.status === 'done' || undefined,
           ...change,
         },
-        i === list.length - 1 ? text.replace('{n}', String(list.length)) : undefined,
+        last ? text.replace('{n}', String(list.length)) : undefined,
+        last,
       )
+    }
   }
   useEffect(() => {
     if (!picked.length) return
@@ -215,6 +220,9 @@ export function Board({
       (!label.length || label.some((l) => t.labels.includes(l))) &&
       special.every((k) => matches(t, k)),
   )
+  // O lote age só sobre o que está à vista: filtros não escondem efeitos.
+  const pickedTasks = filtered.filter((t) => picked.includes(t.id) && !t.locked)
+  const pickedHidden = picked.length - pickedTasks.length
   const pr = Object.keys(priorities)
   const at = Date.now()
   const elapsed = (t: Task) =>
@@ -326,6 +334,11 @@ export function Board({
       <strong>
         {pickedTasks.length} {pickedTasks.length === 1 ? 'tarefa selecionada' : 'tarefas selecionadas'}
       </strong>
+      {pickedHidden > 0 && (
+        <small>
+          {pickedHidden} {pickedHidden === 1 ? 'fica de fora' : 'ficam de fora'} (filtro ou trava)
+        </small>
+      )}
       <Select
         label="Mover selecionadas"
         value=""

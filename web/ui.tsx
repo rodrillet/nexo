@@ -104,7 +104,13 @@ export async function call<T = unknown>(op: string, input: object = {}): Promise
   return result
 }
 export type Command = keyof Actions
-export type Run = <T>(op: Command, input?: object, message?: string) => Promise<T | undefined>
+/** refresh false adia a recarga do quadro, para lotes que recarregam uma vez no fim. */
+export type Run = <T>(
+  op: Command,
+  input?: object,
+  message?: string,
+  refresh?: boolean,
+) => Promise<T | undefined>
 export function github(size = 16) {
   return <MarkGithubIcon size={size} />
 }

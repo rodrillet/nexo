@@ -163,13 +163,18 @@ function App() {
     [data, p, actor, prefs.photo],
   )
   const previous = useRef<{ id: string; tasks: Task[] } | null>(null)
+  // Tarefas alteradas por esta janela nos últimos segundos: não viram aviso nem som.
+  const ownEdits = useRef(new Map<string, number>())
   useEffect(() => {
     if (!data || !p) return
     const last = previous.current
     previous.current = { id: p.id, tasks }
     if (!last || last.id !== p.id || last.tasks === tasks) return
     const old = new Map(last.tasks.map((t) => [t.id, t]))
+    const recent = Date.now() - 15000
+    for (const [id, at] of ownEdits.current) if (at < recent) ownEdits.current.delete(id)
     const changes = tasks.flatMap((t) => {
+      if (ownEdits.current.has(t.id)) return []
       const prior = old.get(t.id)
       if (
         t.requestId &&
@@ -345,14 +350,18 @@ function App() {
         !init.configured ? (init.startupError ? 'unavailable' : 'setup') : online ? 'online' : 'offline',
       )
   }, [init, online])
-  const run: Run = async <T,>(op: Parameters<Run>[0], input: object = {}, text?: string) => {
+  const run: Run = async <T,>(op: Parameters<Run>[0], input: object = {}, text?: string, reload = true) => {
     try {
+      const own = (input as { taskId?: unknown }).taskId
+      if (typeof own === 'string') ownEdits.current.set(own, Date.now())
       const value = await call<T>(op, input)
+      const made = op === 'create_task' && (value as { id?: unknown } | undefined)?.id
+      if (typeof made === 'string') ownEdits.current.set(made, Date.now())
       if (op === 'trash_project' && (input as { projectId: string }).projectId === current) {
         chosen.current = projects.find((x) => x.id !== current)?.id || ''
         void save({ last: chosen.current || undefined })
       }
-      if (!['github_repos', 'github_status'].includes(op)) await refresh()
+      if (reload && !['github_repos', 'github_status'].includes(op)) await refresh()
       if (text) message(text)
       return value
     } catch (e) {
@@ -532,6 +541,7 @@ function App() {
         }
         if (['1', '2', '3'].includes(e.key) && p) {
           e.preventDefault()
+          mineOnly(false)
           go((['Tarefas', 'Atividade', 'Métricas'] as const)[Number(e.key) - 1])
         }
         if (e.key.toLowerCase() === 'n') {
