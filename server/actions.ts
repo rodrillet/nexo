@@ -4,7 +4,7 @@ import { adminActions } from './admin-tools.js'
 import { storageActions } from './storage.js'
 import { Github } from './github.js'
 import type { Store } from './store.js'
-import { boardFields, taskOptions } from './management.js'
+import { boardFields, taskBase, taskOptions } from './management.js'
 import { GithubMonitor } from './github-monitor.js'
 import { GithubEvents } from './github-events.js'
 import { stages, providers, type Task } from './types.js'
@@ -54,24 +54,11 @@ const task = {
   ...z.object(taskOptions).partial().shape,
   ...execution,
   compact,
-  steps: z
-    .array(z.object({ title: z.string().trim().min(1).max(512), done: z.boolean() }).strict())
-    .max(200)
-    .optional(),
-  color: z
-    .string()
-    .regex(/^#[0-9a-f]{6}$/i)
-    .nullable()
-    .optional(),
-  title: z.string().trim().min(1).max(512),
-  description: text.optional(),
+  ...z.object(taskBase).partial().shape,
+  title: taskBase.title,
   actor,
-  status: z.enum(stages).optional(),
-  priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
-  labels: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
   assignee: name.nullable().optional(),
-  dueDate: z.iso.date().nullable().optional(),
-  handoff: text
+  handoff: taskBase.handoff
     .optional()
     .describe('Estado verificável, decisões, bloqueios e próximo passo para outra sessão.'),
 }

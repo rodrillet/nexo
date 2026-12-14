@@ -49,6 +49,22 @@ export const taskOptions = {
     .describe('UUID de list_recipients. Use null para um pedido geral.'),
   intervention: z.string().trim().min(1).max(4000).nullable(),
 }
+export const priorityLevels = ['urgent', 'high', 'medium', 'low'] as const
+/** Limites dos campos de tarefa, compartilhados pelo MCP, pelo HTTP e pelo Store. */
+export const taskBase = {
+  title: z.string().trim().min(1).max(512),
+  description: z.string().max(131072),
+  steps: z.array(z.object({ title: z.string().trim().min(1).max(512), done: z.boolean() }).strict()).max(200),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable(),
+  status: z.enum(stages),
+  priority: z.enum(priorityLevels),
+  labels: z.array(z.string().trim().min(1).max(64)).max(50),
+  dueDate: z.iso.date().nullable(),
+  handoff: z.string().max(131072),
+}
 export function fail(status: number, message: string): never {
   throw Object.assign(new Error(message), { status })
 }

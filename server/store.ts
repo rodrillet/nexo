@@ -1,14 +1,10 @@
 import { checkRecipient } from './attention.js'
 import { applyMigration } from './migrations.js'
-import { AsyncLocalStorage } from 'node:async_hooks'
-import type { Pool, PoolClient, QueryResultRow } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { z } from 'zod'
 import { isDeepStrictEqual } from 'node:util'
-import { adminEnabled } from './admin-permissions.js'
 import { schema } from './schema.js'
 import {
-  boardFields,
-  taskOptions,
   fail,
   checkVersion,
   checkDependencies,
@@ -23,12 +19,10 @@ import {
 } from './management.js'
 import {
   stages,
-  defaultColumns,
   type Trash,
   providers,
   type Agent,
   type Session,
-  type Provider,
   type Activity,
   type AddNote,
   type CreateProject,
@@ -45,431 +39,58 @@ import {
   type UpdateTask,
 } from './types.js'
 
-const uuid = z.uuid().toLowerCase()
-const positive = z.number().int().positive().safe()
-const person = z.string().trim().min(1).max(120)
-const actor = person.default('Você')
-const prose = z.string().max(131072)
-const body = prose.refine((value) => value.trim().length > 0, 'Escreva uma mensagem.')
-const projectFields = z.object({
-  ...boardFields,
-  name: z.string().trim().min(1).max(120),
-  description: prose,
-  color: z.string().regex(/^#[0-9a-f]{6}$/i),
-  repo: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9-]+\/[a-z0-9._-]+$/i)
-    .refine((s) => !['.', '..'].includes(s.split('/')[1]))
-    .nullable(),
-  actor,
-})
-const newProject = projectFields.extend({
-  pauseOnReview: boardFields.pauseOnReview.default(false),
-  columns: boardFields.columns.default(defaultColumns),
-  allowedAgents: boardFields.allowedAgents.default([]),
-  allowedProviders: boardFields.allowedProviders.default([]),
-  labelColors: boardFields.labelColors.default({}),
-  key: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z0-9]{2,8}$/),
-  description: prose.default(''),
-  color: projectFields.shape.color.default('#6366f1'),
-  repo: projectFields.shape.repo.default(null),
-})
-const projectPatch = projectFields.partial().extend({
-  projectId: uuid,
-  actor,
-  version: positive.optional(),
-  locked: z.boolean().optional(),
-  archived: z.boolean().optional(),
-})
-const taskFields = z.object({
-  ...taskOptions,
-  color: projectFields.shape.color.nullable(),
-  steps: z.array(z.object({ title: z.string().trim().min(1).max(512), done: z.boolean() }).strict()).max(200),
-  title: z.string().trim().min(1).max(512),
-  description: prose,
-  status: z.enum(stages),
-  priority: z.enum(['urgent', 'high', 'medium', 'low']),
-  labels: z
-    .array(z.string().trim().min(1).max(64))
-    .max(50)
-    .transform((v) => [...new Set(v)]),
-  assignee: z
-    .string()
-    .trim()
-    .max(120)
-    .nullable()
-    .transform((v) => v || null),
-  dueDate: z.iso.date().nullable(),
-  handoff: prose,
-  githubHash: z.string().max(128).nullable(),
-  githubIssue: positive.max(2147483647).nullable(),
-  actor,
-})
-const newTask = taskFields.extend({
-  columnId: taskOptions.columnId.default(null),
-  dependsOn: taskOptions.dependsOn.default([]),
-  intervention: taskOptions.intervention.default(null),
-  interventionMemberId: taskOptions.interventionMemberId.default(null),
-  color: taskFields.shape.color.default(null),
-  steps: taskFields.shape.steps.default([]),
-  projectId: uuid,
-  description: prose.default(''),
-  status: taskFields.shape.status.default('todo'),
-  priority: taskFields.shape.priority.default('medium'),
-  labels: taskFields.shape.labels.default([]),
-  assignee: taskFields.shape.assignee.default(null),
-  dueDate: taskFields.shape.dueDate.default(null),
-  handoff: prose.default(''),
-  githubHash: taskFields.shape.githubHash.default(null),
-  githubIssue: taskFields.shape.githubIssue.default(null),
-})
-const taskPatch = taskFields.partial().extend({
-  taskId: uuid,
-  version: positive,
-  beforeId: uuid.nullable().optional(),
-  locked: z.boolean().optional(),
-  actor,
-})
-const newNote = z.object({
-  taskId: uuid,
-  author: person,
+import {
+  uuid,
+  positive,
+  person,
   body,
-  kind: z.enum(['analysis', 'comment']).default('comment'),
-  githubCommentId: positive.nullable().default(null),
-})
-const busy = 'Já há uma sincronização em andamento. Tente novamente em instantes.'
-const githubKey = "hashtextextended('nexo:github:' || $1::uuid::text, 0)"
-const taskJson = "to_jsonb(t)-'laneKey'"
-// Teto das listas devolvidas ao MCP. O restante é lido com task_page.
-const detailLimit = 30
-const queueLimit = 100
-type TrashAction = 'trash' | 'restore' | 'purge'
-type Change = { version: number; actor?: string; confirm?: boolean }
-const change = { version: positive, actor, confirm: z.boolean().optional() }
-const taskChange = z.object({ taskId: uuid, ...change })
-const projectChange = z.object({ projectId: uuid, ...change })
-const activeSql = (alias: 's' | 'x') =>
-  `${alias}."endedAt" IS NULL AND ${alias}."lastSeenAt" > statement_timestamp() - interval '75 seconds'`
-const sessionActive = activeSql('s')
-const sessionJson = `to_jsonb(s) || jsonb_build_object('active',${sessionActive})`
-type ClientIdentity = {
-  processId: string
-  client: string
-  externalId: string | null
-  operation?: string
-  actor?: string
-  authenticated?: boolean
-  model?: string
-}
-const mcp = new AsyncLocalStorage<ClientIdentity>()
-function canAdmin(projectId: string, pool: Pool) {
-  const client = mcp.getStore()
-  return !client || (!client.authenticated && adminEnabled(projectId, pool))
-}
-function requireAccepted(task: Task) {
-  if (task.handoffPending && mcp.getStore())
-    fail(409, 'Aceite a transferência com accept_handoff antes de editar.')
-}
-const receive = z.object({ taskId: uuid, version: positive, agent: person })
-const transfer = receive.extend({ actor, toAgent: person, handoff: z.string().trim().min(1).max(4000) })
-const briefInput = z.object({ projectId: uuid, agent: person, taskId: uuid.optional() })
-function mcpActor(actor: string) {
-  const identity = mcp.getStore()
-  if (!identity || identity.authenticated || actor !== 'Você') return actor
-  const provider = providerFor(identity.client)
-  return provider === 'Outro' ? identity.client : provider
-}
-function providerFor(name: string): Provider {
-  // O CLI se identifica por antigravity-client. O modelo declarado pode ser Gemini ou Claude.
-  if (/^(?:google[ ._-]+)?(?:antigravity|agy)(?:$|[ ./_-])/i.test(name)) return 'Antigravity'
-  return providers.find((p) => p !== 'Antigravity' && name.toLowerCase().includes(p.toLowerCase())) ?? 'Outro'
-}
-async function rememberAgent(
-  c: PoolClient,
-  projectId: string,
-  name: string,
-  provider: Provider,
-  explicit = false,
-) {
-  // Invited agents already have a provider selected by the owner. Client
-  // metadata must never change that registration, even on an open board.
-  if (mcp.getStore()?.authenticated) return
-  await c.query(
-    `INSERT INTO nexo_agents ("projectId",name,provider) VALUES ($1,$2,$3)
-    ON CONFLICT ("projectId",name) DO UPDATE SET provider=excluded.provider
-    WHERE nexo_agents.provider='Outro' AND excluded.provider<>'Outro'
-      AND ($4 OR NOT EXISTS (SELECT 1 FROM nexo_projects p WHERE p.id=$1
-        AND (cardinality(p."allowedAgents")>0 OR cardinality(p."allowedProviders")>0)))`,
-    [projectId, name, provider, explicit],
-  )
-}
-
-function restricted(p: Project) {
-  return !!(p.allowedAgents.length || p.allowedProviders.length)
-}
-async function authorize(c: PoolClient, p: Project, name: string | undefined, client?: string) {
-  if (!restricted(p)) return
-  if (p.allowedAgents.length && (!name || !p.allowedAgents.includes(name)))
-    fail(403, 'Agente não autorizado no projeto.')
-  const provider = client ? providerFor(client) : undefined
-  if (provider && p.allowedProviders.length && !p.allowedProviders.includes(provider))
-    fail(403, 'Provedor não autorizado no projeto.')
-  if (!name) return
-  const { rows } = await c.query<{ provider: string }>(
-    `SELECT provider FROM nexo_agents WHERE "projectId"=$1 AND name=$2`,
-    [p.id, name],
-  )
-  const saved = rows[0]?.provider
-  if (!saved && (!client || p.allowedAgents.length)) fail(403, 'Cadastre o agente no projeto primeiro.')
-  if (
-    saved &&
-    ((provider && provider !== saved) || (p.allowedProviders.length && !p.allowedProviders.includes(saved)))
-  ) {
-    fail(403, 'O provedor do agente não é permitido neste projeto.')
-  }
-}
-async function checkBoard(
-  c: PoolClient,
-  p: Project,
-  ref: object,
-  options: { trash?: boolean; unlock?: boolean } = {},
-) {
-  if (!!p.deletedAt !== !!options.trash) fail(409, 'O projeto não está disponível nesta área.')
-  if (p.locked && !options.unlock)
-    fail(409, p.archived ? 'O projeto está arquivado.' : 'O projeto está bloqueado.')
-  const identity = mcp.getStore()
-  if (!identity || !restricted(p)) return
-  const args = ref as { actor?: string; agent?: string; author?: string; taskId?: string }
-  let name = identity.actor ?? args.agent ?? args.author ?? args.actor
-  if (!identity.authenticated && (!name || name === 'Você') && args.taskId) {
-    name = (
-      await c.query(
-        `SELECT agent FROM nexo_sessions s WHERE "taskId"=$1 AND "processId"=$2 AND ${sessionActive}`,
-        [args.taskId, identity.processId],
-      )
-    ).rows[0]?.agent
-  }
-  await authorize(
-    c,
-    p,
-    !identity.authenticated && name === 'Você' ? undefined : name,
-    identity.authenticated ? undefined : identity.client,
-  )
-}
-
-// Called with the project locked. The HTTP gate supplies the authenticated
-// actor, but only this transaction knows the current owner and intervention.
-function checkInvitedAgent(
-  actor: string,
-  current?: Task,
-  changes?: Partial<Pick<Task, 'assignee' | 'intervention' | 'interventionMemberId'>>,
-) {
-  const identity = mcp.getStore()
-  if (!identity?.authenticated) return
-  if (actor !== identity.actor) fail(403, 'O agente não corresponde ao convite.')
-  if (current?.assignee && current.assignee !== actor) fail(403, 'A tarefa pertence a outro agente.')
-  if (changes?.assignee && changes.assignee !== actor)
-    fail(403, 'O convite não permite atribuir tarefas a outro agente.')
-  if (
-    current?.intervention &&
-    ((changes?.interventionMemberId !== undefined &&
-      changes.interventionMemberId !== current.interventionMemberId) ||
-      (changes?.intervention != null && changes.intervention !== current.intervention))
-  )
-    fail(403, 'Uma intervenção pendente deve ser revista pela pessoa responsável.')
-  if (current?.intervention && changes?.intervention === null)
-    fail(403, 'O convite não permite resolver uma intervenção.')
-}
-
-async function lockIntegrations(c: PoolClient, id: string) {
-  if (!(await one<{ ok: boolean }>(c, `SELECT pg_try_advisory_xact_lock(${githubKey}) AS ok`, [id])).ok)
-    fail(409, busy)
-}
-async function requireLease(c: PoolClient, id: string) {
-  const identity = mcp.getStore()
-  if (!identity) return
-  const foreign = await c.query(
-    `SELECT 1 FROM nexo_sessions s WHERE "taskId"=$1 AND "processId"<>$2 AND ${sessionActive}`,
-    [id, identity.processId],
-  )
-  if (foreign.rowCount) fail(409, 'Outra sessão está executando a tarefa.')
-}
-
-function parse<S extends z.ZodTypeAny>(schema: S, input: unknown): z.output<S> {
-  const parsed = schema.safeParse(input)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    fail(400, 'Valor inválido em ' + (issue.path.join('.') || 'dados') + '.')
-  }
-  return parsed.data
-}
-
-async function one<T extends QueryResultRow>(c: PoolClient, sql: string, args: unknown[] = []): Promise<T> {
-  const { rows } = await c.query<T>(sql, args)
-  return rows[0] ?? fail(404, 'Registro não encontrado.')
-}
-
-// The project row is the sole write lock for this board. Take it before
-// reading versions or positions, including on the MCP claim path.
-async function lockProject(
-  c: PoolClient,
-  ref: { projectId: string } | { taskId: string } | { noteId: string },
-  options: { trash?: boolean; unlock?: boolean } = {},
-): Promise<Project> {
-  const lookup =
-    'projectId' in ref
-      ? '$1'
-      : 'taskId' in ref
-        ? '(SELECT "projectId" FROM nexo_tasks WHERE id=$1)'
-        : '(SELECT "projectId" FROM nexo_tasks JOIN nexo_notes ON nexo_tasks.id="taskId" WHERE nexo_notes.id=$1)'
-  const id = 'projectId' in ref ? ref.projectId : 'taskId' in ref ? ref.taskId : ref.noteId
-  const p = (
-    await one<{ p: Project }>(
-      c,
-      `SELECT to_jsonb(p) AS p FROM nexo_projects p WHERE id=${lookup} FOR UPDATE`,
-      [id],
-    )
-  ).p
-  await checkBoard(c, p, ref, options)
-  return p
-}
-
-async function requestSummary(c: PoolClient, request: Task) {
-  if (!request.intervention) return null
-  const id = request.interventionMemberId
-  if (!id) return 'Pedido geral'
-  const result = await c.query(
-    'SELECT name FROM nexo_desktops WHERE id=$1 UNION ALL SELECT name FROM nexo_members WHERE id=$1 AND "projectId"=$2',
-    [id, request.projectId],
-  )
-  return 'Destinatário · ' + (result.rows[0]?.name || 'Perfil indisponível') + ' · ' + id.slice(0, 8)
-}
-
-async function record(
-  c: PoolClient,
-  projectId: string,
-  actor: string,
-  action: string,
-  taskId: string | null = null,
-  previous: string | null = null,
-  sessionId: string | null = null,
-  event: Pick<Activity, 'eventKind' | 'fromAgent' | 'toAgent' | 'changes' | 'summary'> = {},
-) {
-  const identity = mcp.getStore()
-  const model = identity?.operation?.startsWith('github_') ? null : identity?.model
-  await c.query(
-    `WITH reported AS (
-    UPDATE nexo_sessions SET model=$10 WHERE id=$6 AND $10::text IS NOT NULL AND model IS DISTINCT FROM $10
-  ), event AS (
-    INSERT INTO nexo_activity ("projectId","taskId",actor,action,"sessionId","eventKind","fromAgent","toAgent",model,changes,summary)
-    VALUES ($1,$2,$3,$4,$6,$7,$8,$9,COALESCE($10,(SELECT model FROM nexo_sessions WHERE id=$6)),$11,$12)
-    RETURNING id
-  ), archive AS (
-    INSERT INTO nexo_handoffs ("activityId",body) SELECT id,$5 FROM event WHERE NULLIF($5::text,'') IS NOT NULL
-  ) SELECT pg_notify('nexo_change',$1::uuid::text)`,
-    [
-      projectId,
-      taskId,
-      actor,
-      action,
-      previous,
-      sessionId,
-      event.eventKind,
-      event.fromAgent,
-      event.toAgent,
-      model,
-      event.changes ?? [],
-      event.summary,
-    ],
-  )
-}
-
-function checkGithub(project: Project, task: Pick<Task, 'githubIssue' | 'githubHash'>) {
-  if (task.githubIssue && !project.repo) fail(400, 'Conecte um repositório antes de vincular uma issue.')
-  if (task.githubHash && !task.githubIssue) fail(400, 'O hash exige uma issue vinculada.')
-}
-
-type QueueItem = Pick<
-  Task,
-  | 'id'
-  | 'number'
-  | 'title'
-  | 'status'
-  | 'assignee'
-  | 'priority'
-  | 'version'
-  | 'position'
-  | 'columnId'
-  | 'locked'
-  | 'intervention'
-  | 'interventionMemberId'
-  | 'dependsOn'
-  | 'handoffFrom'
-  | 'handoffPending'
->
-const nextEligible = `
-  FROM nexo_tasks t
-  WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
-    OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
-  ORDER BY (status='doing') DESC,"handoffPending",${columnOrder},position LIMIT 1`
-type Brief = {
-  task:
-    | (Pick<
-        Task,
-        | 'id'
-        | 'version'
-        | 'title'
-        | 'status'
-        | 'assignee'
-        | 'handoffFrom'
-        | 'handoffPending'
-        | 'intervention'
-        | 'interventionMemberId'
-        | 'locked'
-      > & {
-        key: string
-        context: string
-        truncated: boolean
-        stepsDone: number
-        stepsTotal: number
-        nextStep: string | null
-        activeAgent: string | null
-      })
-    | null
-  projectLocked: boolean
-  nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
-}
-type Context = {
-  project: Project
-  current: Task | null
-  next: Task | null
-  notes: Note[]
-  queue: QueueItem[]
-  queueTotal: number
-  activity: Activity[]
-  agents: Agent[]
-  sessions: Session[]
-}
-type Metrics = {
-  total: number
-  totalSteps: number
-  doneSteps: number
-  activeSessions: number
-  agents: number
-  byStatus: Record<Stage, number>
-  byPriority: Record<Task['priority'], number>
-  completionRate: number
-  overdue: number
-  completedLast7Days: number
-  averageCycleHours: number | null
-  daily: { date: string; completed: number }[]
-  byAssignee: { assignee: string | null; total: number; done: number }[]
-}
+  newProject,
+  projectPatch,
+  newTask,
+  taskPatch,
+  newNote,
+  busy,
+  githubKey,
+  taskJson,
+  detailLimit,
+  queueLimit,
+  TrashAction,
+  Change,
+  taskChange,
+  projectChange,
+  receive,
+  transfer,
+  briefInput,
+  parse,
+} from './store-schemas.js'
+import {
+  activeSql,
+  sessionActive,
+  sessionJson,
+  ClientIdentity,
+  mcp,
+  canAdmin,
+  requireAccepted,
+  mcpActor,
+  providerFor,
+  rememberAgent,
+  restricted,
+  authorize,
+  checkBoard,
+  checkInvitedAgent,
+  lockIntegrations,
+  requireLease,
+  one,
+  lockProject,
+  requestSummary,
+  record,
+  checkGithub,
+  QueueItem,
+  nextEligible,
+  Brief,
+  Context,
+  Metrics,
+} from './store-support.js'
 
 const uniqueMessages: [RegExp, string][] = [
   [/^nexo_projects_key_key$/, 'Já existe um projeto com essa sigla.'],
