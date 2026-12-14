@@ -64,8 +64,6 @@ import type { GitEvent } from '../server/github-events'
 import { Board, needs } from './board'
 import './style.css'
 import './workspace.css'
-import './v3.css'
-import './depth.css'
 
 type Dialog =
   | 'admin'
