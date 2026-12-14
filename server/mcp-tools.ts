@@ -33,6 +33,10 @@ export function createMcpServer(
   let timer: NodeJS.Timeout | undefined
   let stopped = false
   let beating = false
+  // Sem chamadas por este tempo, a conexão deixa de renovar a execução: uma
+  // janela esquecida não segura a tarefa nem bloqueia transferências.
+  const idleLimit = 30 * 60 * 1000
+  let lastCall = Date.now()
   const pending = new Set<Promise<unknown>>()
   const tracked = new Set([
     'create_task',
@@ -46,6 +50,7 @@ export function createMcpServer(
   const sessionId = z.string().trim().min(1).max(256)
 
   async function invoke(name: keyof typeof actions, input: unknown) {
+    lastCall = Date.now()
     const connection = await connect()
     if (stopped) throw Error('Conexão encerrada.')
     const tool = actions[name]
@@ -69,9 +74,9 @@ export function createMcpServer(
         if (stopped || beating || !db) return
         beating = true
         try {
-          if (await canRenew()) await db.store.heartbeat(processId)
+          if (Date.now() - lastCall < idleLimit && (await canRenew())) await db.store.heartbeat(processId)
           else {
-            // An idle HTTP transport is reusable. Stop extending the execution lease.
+            // An idle transport is reusable. Stop extending the execution lease.
             clearInterval(timer)
             timer = undefined
             await db.store.endSessions(processId)

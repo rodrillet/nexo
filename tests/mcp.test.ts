@@ -189,7 +189,9 @@ test(
         })
         const ref = { taskId: queued.id }
         assert.equal(queued.columnId, 'triagem')
-        assert.equal(await call(client, 'claim_next', { ...scope, agent }), null)
+        const empty = await call<{ task: null; reason: string }>(client, 'claim_next', { ...scope, agent })
+        assert.equal(empty.task, null)
+        assert.ok(empty.reason)
         const waiting = await call<Task[]>(client, 'list_tasks', { ...scope, needsIntervention: true })
         assert.deepEqual(
           waiting.map((t) => t.id),

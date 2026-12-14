@@ -319,6 +319,20 @@ test(
       assert.deepEqual(new Set(claims.map((t) => t?.id)), new Set([a.id, b.id]))
       assert.equal(await store.claimNext({ projectId, agent: 'Leo' }), null)
       assert.equal((await store.context({ projectId, agent: 'Theo' })).next?.id, reserved.id)
+      // Fila vazia explica o que espera em vez de só devolver null.
+      const status = await store.queueStatus({ projectId, agent: 'Leo' })
+      assert.deepEqual(
+        status.waiting.map((w) => [w.key, w.reason]),
+        [['AG-1', 'assigned']],
+      )
+      // Execução sem sessão viva há mais de 30 minutos aparece como parada.
+      await pool.query(`UPDATE nexo_tasks SET "updatedAt"=now()-interval '2 hours' WHERE id=$1`, [a.id])
+      await pool.query(`UPDATE nexo_sessions SET "lastSeenAt"=now()-interval '2 hours' WHERE "taskId"=$1`, [
+        a.id,
+      ])
+      const stale = (await store.queueStatus({ projectId, agent: 'Leo' })).stale
+      assert.equal(stale.length, 1)
+      assert.ok(stale[0].idleMinutes! >= 119)
       const task = claims[0]!
       const edits = await Promise.allSettled(
         ['Versão A', 'Versão B'].map((handoff) =>
@@ -549,6 +563,13 @@ test(
       })
       assert.equal(cleared.color, null)
       assert.deepEqual(cleared.steps, [])
+    })
+
+    await t.test('Urgente fura a ordem manual da fila', async () => {
+      const { id: projectId } = await store.createProject({ key: 'URG', name: 'Urgência' })
+      await store.createTask({ projectId, title: 'Primeira na fila' })
+      const urgent = await store.createTask({ projectId, title: 'Incidente', priority: 'urgent' })
+      assert.equal((await store.claimNext({ projectId, agent: 'Ana' }))?.id, urgent.id)
     })
 
     await t.test('Concluir exige etapas verificadas e stepOps marca etapa isolada', async () => {

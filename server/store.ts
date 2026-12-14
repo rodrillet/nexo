@@ -1576,6 +1576,49 @@ export class Store implements Storage {
     })
   }
 
+  /**
+   * Explica uma fila vazia: o que espera e por quê, e execuções sem sessão
+   * viva há mais de 30 minutos. Não reatribui nada: a pessoa decide.
+   */
+  async queueStatus(input: { projectId: string; agent: string }) {
+    const data = parse(z.object({ projectId: uuid, agent: person }), input)
+    const { rows } = await this.pool.query<{
+      key: string
+      title: string
+      status: Stage
+      assignee: string | null
+      reason: 'locked' | 'intervention' | 'dependencies' | 'assigned' | 'stale'
+      idleMinutes: number | null
+    }>(
+      `SELECT p.key||'-'||t.number AS key,t.title,t.status,t.assignee,
+        CASE WHEN t.status='doing' THEN 'stale'
+          WHEN t.locked THEN 'locked'
+          WHEN t.intervention IS NOT NULL THEN 'intervention'
+          WHEN NOT (${eligible}) THEN 'dependencies'
+          ELSE 'assigned' END AS reason,
+        CASE WHEN t.status='doing' THEN (extract(epoch FROM statement_timestamp()-
+          COALESCE((SELECT max(s."lastSeenAt") FROM nexo_sessions s WHERE s."taskId"=t.id),t."updatedAt"))/60)::int END AS "idleMinutes"
+      FROM nexo_tasks t JOIN nexo_projects p ON p.id=t."projectId"
+      WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND (
+        (t.status='todo' AND (NOT (${eligible}) OR t.assignee<>$2))
+        OR (t.status='doing' AND t.assignee IS DISTINCT FROM $2 AND NOT t."handoffPending"
+          AND NOT EXISTS (SELECT 1 FROM nexo_sessions s WHERE s."taskId"=t.id AND ${sessionActive})
+          AND COALESCE((SELECT max(s."lastSeenAt") FROM nexo_sessions s WHERE s."taskId"=t.id),t."updatedAt")
+            < statement_timestamp()-interval '30 minutes'))
+      ORDER BY (t.status='doing') DESC,${laneOrder('$1')},t.position LIMIT 10`,
+      [data.projectId, data.agent],
+    )
+    const waiting = rows.filter((r) => r.reason !== 'stale').map(({ idleMinutes: _, ...r }) => r)
+    const stale = rows.filter((r) => r.reason === 'stale').map(({ reason: _, status: __, ...r }) => r)
+    return {
+      task: null,
+      reason:
+        waiting.length || stale.length ? 'Nenhuma tarefa elegível para este agente.' : 'A fila está vazia.',
+      waiting,
+      stale,
+    }
+  }
+
   async claimNext(input: { projectId: string; agent: string; replaceSessionId?: string }) {
     const data = parse(z.object({ projectId: uuid, agent: person, replaceSessionId: uuid.optional() }), input)
     return this.transaction(async (c) => {

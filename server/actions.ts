@@ -297,7 +297,7 @@ export const actions = {
         ),
     },
     false,
-    (store, x) => taskResult(store.claimNext(x), x.compact),
+    async (store, x) => (await taskResult(store.claimNext(x), x.compact)) ?? store.queueStatus(x),
   ),
   add_note: define(
     'Registre comentário ou análise interna. Nenhuma publicação externa.',

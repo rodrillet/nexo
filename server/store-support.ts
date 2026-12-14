@@ -277,7 +277,7 @@ export const nextEligible = `
   FROM nexo_tasks t
   WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
     OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
-  ORDER BY (status='doing') DESC,"handoffPending",${laneOrder('$1')},position LIMIT 1`
+  ORDER BY (status='doing') DESC,"handoffPending",(priority='urgent') DESC,${laneOrder('$1')},position LIMIT 1`
 export type Brief = {
   task:
     | (Pick<
