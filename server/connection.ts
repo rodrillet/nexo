@@ -54,7 +54,8 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
   let started: (() => void) | undefined
   let closed = false
   const options: pg.PoolConfig = {
-    max: 6,
+    // O remoto atende até 64 sessões MCP; ajuste com NEXO_DB_POOL_MAX (2 a 50).
+    max: Math.min(50, Math.max(2, Number(process.env.NEXO_DB_POOL_MAX) || 6)),
     application_name: 'nexo',
     connectionTimeoutMillis: 9000,
     idleTimeoutMillis: 20000,

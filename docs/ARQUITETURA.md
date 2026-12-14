@@ -15,7 +15,7 @@ O [conector](../server/connection.ts) usa `NEXO_DATABASE_URL` quando definida. C
 
 O pool aceita até seis conexões por processo. A conexão pode ser direta, inclusive por VPN, ou usar o túnel SSH configurado. Nesse modo, um socket Unix em diretório temporário privado encaminha o tráfego até o PostgreSQL em loopback no servidor. O aplicativo tenta restabelecer o túnel após uma queda. Escritas exigem acesso ao banco, sem fila offline.
 
-Na [VPS](../server/remote.ts), o Redis limita o tráfego a 600 requisições por minuto por identificador derivado do endereço de origem. As chaves expiram em 120 segundos. O Redis é dispensável no fluxo local. O [monitor](../server/health.ts) atualiza o sinal do serviço remoto no PostgreSQL a cada 15 segundos. O painel considera o serviço online quando o sinal tem menos de 45 segundos e o Redis respondeu. Essa verificação interna não garante que o domínio ou certificado público estejam acessíveis.
+Na [VPS](../server/remote.ts), o Redis limita o tráfego a 600 requisições por minuto por identificador derivado do endereço de origem. As chaves expiram em 120 segundos. O Redis é dispensável no fluxo local. Na VPS, se o Redis cair, o serviço segue no ar (fail-open) e o limite passa a ser contado na memória do processo. O pool do PostgreSQL usa 6 conexões por padrão; ajuste com `NEXO_DB_POOL_MAX` (2 a 50). Convites válidos ficam 10 segundos em cache; revogar limpa o cache do processo que revogou. O [monitor](../server/health.ts) atualiza o sinal do serviço remoto no PostgreSQL a cada 15 segundos. O painel considera o serviço online quando o sinal tem menos de 45 segundos e o Redis respondeu. Essa verificação interna não garante que o domínio ou certificado público estejam acessíveis.
 
 ## Relações e integridade
 
