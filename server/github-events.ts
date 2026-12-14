@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { applyMigration } from './migrations.js'
 import { z } from 'zod'
 import { githubApi, repoName } from './github.js'
 import type { Store } from './store.js'
@@ -458,7 +459,7 @@ export class GithubEvents {
     private store: Store,
   ) {}
   async migrate() {
-    await this.pool.query(schema)
+    await applyMigration(this.pool, '003-github', schema)
   }
 
   async list({ projectId }: { projectId: string }): Promise<GitEvent[]> {

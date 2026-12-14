@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { version } from './version.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { canUseTool, type gateFor } from './access.js'
 import { actions, problem } from './actions.js'
@@ -16,7 +17,7 @@ export function createMcpServer(
 ) {
   const processId = randomUUID()
   const server = new McpServer(
-    { name: 'nexo', version: '0.5.1' },
+    { name: 'nexo', version },
     {
       instructions: [
         'Use list_projects, list_agents e get_brief. Recorra a get_task ou get_context se precisar de detalhes.',

@@ -3,7 +3,7 @@ import type { DraftFields, DraftSource, TaskDraft } from '../server/drafts'
 import type { Task } from '../server/types'
 import { call, time, type Run } from './ui'
 import { Check, History, Trash2 } from './icons'
-import { Copy } from './management'
+import { Copy } from './admin'
 import './drafts.css'
 
 declare global {

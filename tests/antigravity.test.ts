@@ -49,7 +49,9 @@ test('Antigravity no PostgreSQL e no MCP', { skip: !connectionString, timeout: 3
   await t.test('Migração da versão 0.5.0 preserva agentes e políticas em aberturas simultâneas', async () => {
     await pool.query(`ALTER TABLE nexo_agents DROP CONSTRAINT nexo_agents_provider_check,
       ADD CONSTRAINT nexo_agents_provider_check CHECK (provider IN
-        ('Codex','Claude','Gemini','Grokbot','Grok','Cursor','Copilot','Outro'))`)
+        ('Codex','Claude','Gemini','Grokbot','Grok','Cursor','Copilot','Outro'));
+      -- Um banco da 0.5.0 ainda não tem o registro de migrações.
+      DROP TABLE nexo_schema_migrations`)
     const { id: projectId } = await store.createProject({
       key: 'OLD',
       name: 'Legado',
