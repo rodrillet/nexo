@@ -122,3 +122,18 @@ Informe a arquitetura, a versão mínima do macOS, o tipo de assinatura e o esta
 ## Autoria e redistribuição
 
 O Nexo é distribuído sob a [licença MIT](../LICENSE), que permite modificações, redistribuição e uso comercial. Inclua os avisos de direitos autorais de **Rodrigues ([@rodrillet](https://github.com/rodrillet))** e dos colaboradores, o texto da licença e os avisos de terceiros nos pacotes distribuídos.
+
+## Assinar e notarizar no GitHub Actions
+
+O workflow de release assina com Developer ID e notariza quando estes segredos existem no repositório. Sem eles, o ZIP sai com assinatura ad hoc, como antes.
+
+| Segredo | Conteúdo |
+| --- | --- |
+| `NEXO_CERT_P12` | Certificado Developer ID Application exportado em .p12, codificado em base64 |
+| `NEXO_CERT_PASSWORD` | Senha do .p12 |
+| `NEXO_SIGN_IDENTITY` | Nome da identidade, por exemplo `Developer ID Application: Nome (TEAMID)` |
+| `NEXO_NOTARY_APPLE_ID` | Apple ID usado no notarytool |
+| `NEXO_NOTARY_TEAM_ID` | Team ID da conta de desenvolvedor |
+| `NEXO_NOTARY_PASSWORD` | Senha de app gerada em appleid.apple.com |
+
+O app consulta a última release do GitHub uma vez por dia e mostra "Atualização disponível" no menu da barra quando houver versão mais nova.

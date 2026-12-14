@@ -531,6 +531,7 @@ function App() {
         else show('project')
       }
       if (action === 'settings' || action === 'mcp') show(action)
+      if (action === 'search' && p) show('search')
     }
     window.addEventListener('nexo-command', command)
     window.addEventListener('keydown', key)

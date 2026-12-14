@@ -57,7 +57,8 @@ fi
 
 if "$notarize"; then
   ditto -c -k --keepParent --sequesterRsrc "$app" "$stage/submission.zip"
-  xcrun notarytool submit "$stage/submission.zip" --keychain-profile "$NEXO_NOTARY_PROFILE" --wait
+  xcrun notarytool submit "$stage/submission.zip" --keychain-profile "$NEXO_NOTARY_PROFILE" \
+    ${NEXO_NOTARY_KEYCHAIN:+--keychain "$NEXO_NOTARY_KEYCHAIN"} --wait
   xcrun stapler staple "$app"
   xcrun stapler validate "$app"
   spctl --assess --type execute --verbose=2 "$app"
