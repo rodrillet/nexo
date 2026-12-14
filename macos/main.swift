@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ServiceManagement
 import UniformTypeIdentifiers
 import UserNotifications
@@ -30,6 +31,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private let loginItem = NSMenuItem(title: "Abrir ao iniciar sessão", action: #selector(toggleLogin), keyEquivalent: "")
     private var notificationsAllowed: Bool?
     private static let zoomKey = "pageZoom"
+    private static let hotKeyPref = "globalHotKey"
+    private let hotKeyItem = NSMenuItem(title: "Atalho global ⌃⌥N", action: #selector(toggleHotKey), keyEquivalent: "")
+    private var hotKey: EventHotKeyRef?
     private static let releases = URL(string: "https://github.com/rodrillet/nexo/releases/latest")!
     private struct Requests: Decodable {
         struct Item: Decodable { let id: UUID; let title: String }
@@ -71,6 +75,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         UNUserNotificationCenter.current().delegate = self
+        installHotKeyHandler()
+        setHotKey(UserDefaults.standard.bool(forKey: Self.hotKeyPref))
         start()
         checkForUpdate()
     }
@@ -281,6 +287,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         loginItem.target = self
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         app.addItem(loginItem)
+        hotKeyItem.target = self
+        app.addItem(hotKeyItem)
         app.addItem(.separator())
         app.addItem(withTitle: "Ocultar Nexo", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Ocultar outros", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
@@ -348,6 +356,38 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         loginItem.state = service.status == .enabled ? .on : .off
     }
+
+    // MARK: Atalho global
+
+    /// ⌃⌥N mostra o Nexo de qualquer app. Desligado por padrão para não disputar atalhos.
+    @objc private func toggleHotKey() {
+        let on = hotKey == nil
+        setHotKey(on)
+        UserDefaults.standard.set(on, forKey: Self.hotKeyPref)
+    }
+
+    private func setHotKey(_ on: Bool) {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+        if on {
+            var ref: EventHotKeyRef?
+            let id = EventHotKeyID(signature: OSType(0x4E58_4F4B), id: 1) // "NXOK"
+            let status = RegisterEventHotKey(UInt32(kVK_ANSI_N), UInt32(controlKey | optionKey), id,
+                                             GetApplicationEventTarget(), 0, &ref)
+            if status == noErr { hotKey = ref }
+        }
+        hotKeyItem.state = hotKey == nil ? .off : .on
+    }
+
+    private func installHotKeyHandler() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { desktop.showFromHotKey() } }
+            return noErr
+        }, 1, &spec, nil, nil)
+    }
+
+    func showFromHotKey() { showWindow() }
 
     // MARK: Notificações
 
