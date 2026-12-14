@@ -54,5 +54,5 @@ elif [[ "${1:-}" = "ui" ]]; then
   node --import tsx scripts/example.mjs
   node scripts/ui-test.mjs "${@:2}"
 else
-  node --import tsx --test tests/*.test.ts
+  node --import tsx --test ${NEXO_TEST_COVERAGE:+--experimental-test-coverage} ${NEXO_TEST_FILES:-tests/*.test.ts}
 fi

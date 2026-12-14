@@ -20,7 +20,9 @@
     "test:native": "bash scripts/test-native.sh",
     "test:install": "bash scripts/test-install.sh",
     "test:workspace": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --workspace",
-    "test:management": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full --manage"
+    "test:management": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full --manage",
+    "lint": "eslint . && prettier --check server web tests scripts eslint.config.js",
+    "format": "prettier --write server web tests scripts eslint.config.js"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
@@ -41,10 +43,12 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
     "playwright-core": "^1.66.0",
     "prettier": "^3.10.2",
     "tsx": "^4.23.16",
-    "typescript": "5.9"
+    "typescript": "5.9",
+    "typescript-eslint": "^8.75.0"
   },
   "license": "MIT"
 }
