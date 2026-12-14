@@ -3,6 +3,17 @@ import { mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync } from
 const out = 'dist/public/'
 mkdirSync(out, { recursive: true })
 const copy = (from, to) => copyFileSync(from, out + to)
+// package.json é a fonte da versão. Arquivos que não importam módulos JS precisam repeti-la:
+// o build falha se divergirem, em vez de publicar versões trocadas.
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+const pinned = {
+  'macos/Info.plist': /CFBundleShortVersionString<\/key><string>([^<]+)</,
+  'scripts/install.sh': /^version=(.+)$/m,
+}
+for (const [file, pattern] of Object.entries(pinned)) {
+  const found = readFileSync(file, 'utf8').match(pattern)?.[1]
+  if (found !== version) throw Error(`${file} declara ${found}, mas package.json está em ${version}.`)
+}
 await build({
   entryPoints: ['server/server.ts', 'server/mcp.ts', 'server/remote.ts'],
   platform: 'node',

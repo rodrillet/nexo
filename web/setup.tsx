@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { version } from '../server/version'
 import {
   Monitor,
   Database,
@@ -609,7 +610,7 @@ export function Settings({
             </>
           )}
           <footer>
-            <small>Nexo 0.5.1</small>
+            <small>Nexo {version}</small>
             <div className="spacer" />
             <button className="btn primary" disabled={locked || !name.trim()}>
               Salvar

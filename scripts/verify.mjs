@@ -6,8 +6,9 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { strict as assert } from 'node:assert'
+const expected = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 const app = process.argv.slice(2).find((x) => !x.startsWith('--')) || join(homedir(), 'Applications/Nexo.app')
-const client = new Client({ name: 'nexo-diagnostics', version: '0.5.1' })
+const client = new Client({ name: 'nexo-diagnostics', version: expected })
 const transport = new StdioClientTransport({
   command: join(app, 'Contents/MacOS/node'),
   args: [join(app, 'Contents/Resources/mcp.cjs')],
@@ -16,7 +17,7 @@ const start = Date.now()
 try {
   await client.connect(transport)
   const version = client.getServerVersion()?.version
-  assert.equal(version, '0.5.1')
+  assert.equal(version, expected)
   console.log('MCP', version, 'pronto em', Date.now() - start, 'ms')
   const { tools } = await client.listTools()
   assert.equal(tools.length, 43)
@@ -48,7 +49,7 @@ try {
     const http = new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: 'Bearer ' + token } },
     })
-    const local = new Client({ name: 'nexo-diagnostics', version: '0.5.1' })
+    const local = new Client({ name: 'nexo-diagnostics', version: expected })
     try {
       await local.connect(http)
       assert.equal(local.getServerVersion()?.version, version)

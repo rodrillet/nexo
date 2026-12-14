@@ -7,7 +7,7 @@ A [versão 0.5.1](https://github.com/rodrillet/nexo/releases/tag/v0.5.1) usa o i
 ## Preparar uma versão
 
 1. Use um Mac com Xcode, Swift 6, SDK do macOS 14 ou posterior e a distribuição oficial do Node.js 24 para a arquitetura do computador. Os testes usam os executáveis do PostgreSQL e o Google Chrome. As verificações dos instaladores também usam Docker local com Compose v2.
-2. Confira `CFBundleShortVersionString` em [Info.plist](Info.plist), as versões de [package.json](../package.json), [package-lock.json](../package-lock.json), do [instalador](../scripts/install.sh), do [assistente](../web/setup.tsx) e do [servidor MCP](../server/mcp-tools.ts). Para uma nova versão, mantenha esses valores alinhados e incremente o inteiro `CFBundleVersion`. A versão 0.5.1 usa o número de compilação 6.
+2. A versão vem de [package.json](../package.json): o servidor MCP, o assistente e o diagnóstico a importam de `server/version.ts`. Para uma nova versão, rode `npm version <x.y.z> --no-git-tag-version`, atualize `CFBundleShortVersionString` em [Info.plist](Info.plist) e `version=` no [instalador](../scripts/install.sh), e incremente o inteiro `CFBundleVersion`. O build falha se Info.plist ou o instalador divergirem do package.json. A versão 0.5.1 usa o número de compilação 6.
 3. Revise as [instruções que acompanham o ZIP](INSTALAR.txt), o [README](../README.md), os [recursos](../docs/RECURSOS.md), a [arquitetura](../docs/ARQUITETURA.md) e as [integrações do GitHub](../docs/GITHUB.md). Se modificar a identidade visual, confira `macos/mark.svg` e `macos/NexoTemplate.svg` e regenere o ícone com `swift macos/icon.swift`.
 
 ## Validar e compilar
