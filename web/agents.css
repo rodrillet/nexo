@@ -12,8 +12,14 @@
   display: grid;
   gap: 3px;
   flex: 1;
+  min-width: 0;
+}
+.install-all small {
+  white-space: normal;
 }
 .install-all code {
+  white-space: normal;
+  word-break: break-all;
   overflow-wrap: anywhere;
   font-size: 11.5px;
 }
