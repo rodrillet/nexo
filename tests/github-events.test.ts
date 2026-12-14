@@ -67,6 +67,7 @@ test(
       requests.push(target)
       const endpoint = target.pathname.slice(prefix.length)
       const data = responses.get(endpoint)
+      if (typeof data === 'function') return (data as (u: URL) => Response)(target)
       if (data instanceof Response) return data
       return data === undefined ? Response.json({}, { status: 404 }) : Response.json(data)
     })
@@ -154,6 +155,35 @@ test(
           assert.equal(notifications.length, 2)
         },
       )
+
+      await t.test('Janela com mais de 3 páginas retoma do último item lido', async () => {
+        const horizon = new Date(Date.now() - 3600000).toISOString()
+        const page = () =>
+          Response.json([{ ...issue, number: 900, updated_at: horizon }], {
+            headers: { link: '<https://api.github.com/next>; rel="next"' },
+          })
+        responses.set('issues', page)
+        responses.set('pulls', [])
+        responses.set('commits', [])
+        responses.set('issues/comments', [])
+        responses.set('pulls/comments', [])
+        await pool.query(
+          `UPDATE nexo_github_sync SET checkpoint=now()-interval '2 hours' WHERE "projectId"=$1`,
+          [projectId],
+        )
+        const before = requests.length
+        await github.sync({ projectId })
+        const issuePages = requests.slice(before).filter((r) => r.pathname.endsWith('/issues'))
+        assert.equal(issuePages.length, 3)
+        assert.equal(issuePages[0].searchParams.get('direction'), 'asc')
+        const {
+          rows: [row],
+        } = await pool.query<{ checkpoint: Date }>(
+          'SELECT checkpoint FROM nexo_github_sync WHERE "projectId"=$1',
+          [projectId],
+        )
+        assert.ok(Math.abs(row.checkpoint.getTime() - Date.parse(horizon)) < 2000)
+      })
 
       await t.test(
         'Vínculo manual verifica a origem e o retorno, expande SHA e grava uma atividade por evento',

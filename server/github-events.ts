@@ -287,35 +287,71 @@ async function resolveLink(api: Api, repo: string, url: string): Promise<Details
   return issue(repo, data).details
 }
 
-// A primeira leitura cobre 30 dias. Depois, sobrepomos 5 min ao último início
-// bem-sucedido. Cada consulta lê no máximo 3 páginas de 100. A listagem de PRs
-// não aceita since, então interrompemos ao alcançar o primeiro PR mais antigo.
+// A primeira leitura cobre 30 dias. Depois, sobrepomos 5 min ao último ponto
+// lido. Issues e comentários vêm em ordem crescente de atualização: se a janela
+// passar de 3 páginas, o checkpoint para no último item lido e a próxima sync
+// continua dali. A listagem de PRs não aceita since nem retomada, então lê até
+// 10 páginas em ordem decrescente e para no primeiro PR mais antigo.
 const day = 86400000
-async function recent(api: Api, repo: string, since: number) {
+type Window = { items: Source[]; horizon: number | null; partial: boolean }
+async function recent(api: Api, repo: string, since: number): Promise<Window> {
   const path = `repos/${repo}/`
-  const result: Source[] = []
+  const items: Source[] = []
+  let horizon: number | null = null
+  let partial = false
+  const stop = (at: string) => {
+    const t = Date.parse(at)
+    horizon = horizon === null ? t : Math.min(horizon, t)
+  }
   const after = '&since=' + encodeURIComponent(new Date(since).toISOString())
-  const sort = 'sort=updated&direction=desc'
-  for await (const item of api.pages(path + 'issues?state=all&' + sort + after, issueSpec, 3)) {
-    if (!item.pull_request) result.push(issue(repo, item))
+  const ascending = 'sort=updated&direction=asc'
+  const issues = { truncated: false }
+  let last = ''
+  for await (const item of api.pages(path + 'issues?state=all&' + ascending + after, issueSpec, 3, issues)) {
+    last = item.updated_at
+    if (!item.pull_request) items.push(issue(repo, item))
   }
-  for await (const item of api.pages(path + 'pulls?state=all&' + sort, prSpec, 3)) {
-    if (Date.parse(item.updated_at) < since) break
-    result.push(issue(repo, item))
+  if (issues.truncated) stop(last)
+  const pulls = { truncated: false }
+  let reached = false
+  for await (const item of api.pages(
+    path + 'pulls?state=all&sort=updated&direction=desc',
+    prSpec,
+    10,
+    pulls,
+  )) {
+    if (Date.parse(item.updated_at) < since) {
+      reached = true
+      break
+    }
+    items.push(issue(repo, item))
   }
+  if (pulls.truncated && !reached) partial = true
+  const commits = { truncated: false }
   try {
-    for await (const item of api.pages(path + 'commits?' + after.slice(1), commitSpec, 3))
-      result.push(commit(repo, item))
+    for await (const item of api.pages(path + 'commits?' + after.slice(1), commitSpec, 10, commits))
+      items.push(commit(repo, item))
   } catch (error) {
     // O GitHub responde 409 ao listar commits de um repositório vazio.
     if (!(error instanceof Error && 'githubStatus' in error && error.githubStatus === 409)) throw error
   }
+  if (commits.truncated) partial = true
   for (const type of ['issues', 'pulls']) {
-    for await (const item of api.pages(path + type + '/comments?' + sort + after, commentSpec, 3)) {
-      result.push(comment(repo, item))
+    const comments = { truncated: false }
+    let at = ''
+    for await (const item of api.pages(
+      path + type + '/comments?' + ascending + after,
+      commentSpec,
+      3,
+      comments,
+    )) {
+      at = item.updated_at
+      items.push(comment(repo, item))
     }
+    if (comments.truncated) stop(at)
   }
-  return result
+  if (partial) console.warn('[nexo] sync do GitHub em %s passou de 1.000 PRs ou commits na janela.', repo)
+  return { items, horizon, partial }
 }
 
 function references(text: string) {
@@ -451,7 +487,29 @@ export class GithubEvents {
     return project
   }
 
-  private async save(project: Project, rows: Linked[], checkpoint: Date | null, client?: PoolClient) {
+  /** Grava tudo numa transação curta. Chame dentro de withGithubLock, que já serializa com o webhook. */
+  private async atomic<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      await client.query("BEGIN; SET LOCAL lock_timeout='3s'")
+      const result = await fn(client)
+      await client.query('COMMIT')
+      return result
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+
+  private async save(
+    project: Project,
+    rows: Linked[],
+    checkpoint: Date | null,
+    client?: PoolClient,
+    actor?: string,
+  ) {
     const {
       rows: [{ added, updated }],
     } = await (client ?? this.pool).query<{ added: number; updated: number }>(persist, [
@@ -459,7 +517,7 @@ export class GithubEvents {
       project.id,
       project.repo,
       checkpoint,
-      client ? 'GitHub' : this.store.currentActor(),
+      actor ?? (client ? 'GitHub' : this.store.currentActor()),
     ])
     return { added, updated }
   }
@@ -543,6 +601,7 @@ export class GithubEvents {
     incoming: Source[],
     checkpoint: Date | null,
     client?: PoolClient,
+    actor?: string,
   ) {
     const db = client ?? this.pool
     // Um push ou comentário pode chegar antes do PR que o liga à tarefa.
@@ -597,7 +656,7 @@ export class GithubEvents {
           [project.id, project.repo, JSON.stringify(pending)],
         )
     }
-    const result = await this.save(project, linked, checkpoint, client)
+    const result = await this.save(project, linked, checkpoint, client, actor)
     if (matched.size)
       await db.query('DELETE FROM nexo_github_pending WHERE "projectId"=$1 AND url=ANY($2::text[])', [
         project.id,
@@ -619,9 +678,17 @@ export class GithubEvents {
       )
       const start = new Date()
       const since = Math.max(start.getTime() - 30 * day, (cursor?.checkpoint.getTime() ?? 0) - 5 * 60000)
-      const incoming = await recent(await githubApi(), project.repo, since)
-      if (!incoming.length) return this.save(project, [], start)
-      return this.ingest(project, tasks, incoming, start)
+      const found = await recent(await githubApi(), project.repo, since)
+      // Janela incompleta: avança só até o último item lido para retomar na próxima sync,
+      // sempre um pouco além do checkpoint anterior para não repetir a mesma janela.
+      const checkpoint =
+        found.horizon === null
+          ? start
+          : new Date(Math.max(found.horizon, (cursor?.checkpoint.getTime() ?? 0) + 1000))
+      const actor = this.store.currentActor()
+      if (!found.items.length) return this.save(project, [], checkpoint, undefined, actor)
+      // A API já respondeu: vínculos, pendências e checkpoint entram juntos ou nada entra.
+      return this.atomic((client) => this.ingest(project, tasks, found.items, checkpoint, client, actor))
     })
   }
 
@@ -636,15 +703,18 @@ export class GithubEvents {
     return this.store.withGithubLock(task.projectId, async () => {
       const project = await this.project(task.projectId)
       const details = await resolveLink(await githubApi(), project.repo, url)
-      await this.save(project, [{ taskId, ...details }], null)
-      const {
-        rows: [row],
-      } = await this.pool.query<{ event: GitEvent }>(
-        `SELECT to_jsonb(e)-'remoteUpdatedAt' AS event FROM nexo_github_events e WHERE "taskId"=$1 AND url=$2`,
-        [taskId, details.url],
-      )
-      if (!row) throw Object.assign(new Error('A tarefa mudou. Confira o vínculo.'), { status: 409 })
-      return row.event
+      const actor = this.store.currentActor()
+      return this.atomic(async (client) => {
+        await this.save(project, [{ taskId, ...details }], null, client, actor)
+        const {
+          rows: [row],
+        } = await client.query<{ event: GitEvent }>(
+          `SELECT to_jsonb(e)-'remoteUpdatedAt' AS event FROM nexo_github_events e WHERE "taskId"=$1 AND url=$2`,
+          [taskId, details.url],
+        )
+        if (!row) throw Object.assign(new Error('A tarefa mudou. Confira o vínculo.'), { status: 409 })
+        return row.event
+      })
     })
   }
 }
