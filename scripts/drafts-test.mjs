@@ -15,6 +15,8 @@ export async function draftsTest(page, shot, url) {
     return root
       .getByRole('button', { name, exact: true })
       .or(root.getByRole('menuitem', { name, exact: true }))
+      .or(root.getByRole('tab', { name, exact: true }))
+      .or(root.getByRole('menuitemradio', { name, exact: true }))
       .first()
   }
   const field = (name) => editor.getByLabel(name)

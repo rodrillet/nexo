@@ -19,6 +19,8 @@ export async function workspaceTest(page, shot) {
     locator
       .getByRole('button', { name, exact: true })
       .or(locator.getByRole('menuitem', { name, exact: true }))
+      .or(locator.getByRole('tab', { name, exact: true }))
+      .or(locator.getByRole('menuitemradio', { name, exact: true }))
       .first()
   const esc = () => page.keyboard.press('Escape')
   const clients = []
@@ -156,7 +158,8 @@ export async function workspaceTest(page, shot) {
     assert.equal((await codex('system_health')).postgres.online, true)
     await assert.rejects(codex('manage_access', { ...ref, operation: 'list' }), /Administração/)
     await button('Opções do projeto').click()
-    await button('Permissões dos agentes').click()
+    await button('Configurações do projeto').click()
+    await button('Agentes').click()
     const admin = page.getByRole('switch', { name: 'Administração via MCP' })
     await admin.click()
     await page.getByRole('switch', { name: 'Administração via MCP', checked: true }).waitFor()

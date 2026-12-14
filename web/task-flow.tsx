@@ -26,7 +26,7 @@ import {
   type Priority,
 } from '../server/types'
 import { Logo, Overlay, Status, PriorityIcon, priorities, time, titleKey, type Run } from './ui'
-import { Select, StepsNav, Colors, Deadline, useWorkspace, native } from './controls'
+import { Select, StepsNav, Colors, Deadline, useWorkspace, copy } from './controls'
 
 type Common = { p: Project; close: () => void; run: Run }
 export function AgentForm({
@@ -616,7 +616,7 @@ function SessionKey({ label, value }: { label: string; value: string }) {
         title={copied ? 'Copiado' : 'Copiar ' + label}
         onClick={async () => {
           try {
-            if (!native('nexoCopy', value)) await navigator.clipboard.writeText(value)
+            if (!(await copy(value))) throw new Error('Não foi possível copiar.')
             show(true)
             setTimeout(() => show(false), 1800)
           } catch {

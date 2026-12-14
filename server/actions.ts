@@ -4,7 +4,7 @@ import { adminActions } from './admin-tools.js'
 import { storageActions } from './storage.js'
 import { Github } from './github.js'
 import type { Store } from './store.js'
-import { boardFields, taskBase, taskOptions } from './management.js'
+import { boardFields, stepOps, taskBase, taskOptions } from './management.js'
 import { GithubMonitor } from './github-monitor.js'
 import { GithubEvents } from './github-events.js'
 import { stages, providers, type Task } from './types.js'
@@ -29,12 +29,27 @@ const model = name
   .optional()
   .describe('ID real do modelo, se conhecido. Não estime.')
 const execution = { clientSessionId, model }
-const compact = z.boolean().optional().describe('Devolva só a identificação, a versão e o estado.')
+const compact = z
+  .boolean()
+  .optional()
+  .describe('Devolva só identificação, versão, estado, título e próxima etapa.')
 async function taskResult(result: Promise<Task | null>, compact = false) {
   const task = await result
   if (!compact || !task) return task
-  const { id, number, version, status, assignee, handoffPending, handoffFrom } = task
-  return { id, number, version, status, assignee, handoffPending, handoffFrom }
+  const { id, number, version, status, assignee, handoffPending, handoffFrom, title, steps } = task
+  return {
+    id,
+    number,
+    title,
+    version,
+    status,
+    assignee,
+    handoffPending,
+    handoffFrom,
+    stepsDone: steps.filter((s) => s.done).length,
+    stepsTotal: steps.length,
+    nextStep: steps.find((s) => !s.done)?.title ?? null,
+  }
 }
 const version = z.number().int().positive()
 const taskChange = { ...taskId, version, actor, ...execution }
@@ -85,10 +100,13 @@ export const actions = {
   ...adminActions,
   ...storageActions,
   list_projects: define(
-    'Liste projetos e IDs. Localize o repositório correto antes de alterar tarefas.',
-    {},
+    'Liste projetos e IDs. Localize o repositório correto antes de alterar tarefas. full inclui modelos e cores de etiquetas.',
+    { full: z.boolean().optional() },
     true,
-    (store) => store.listProjects(),
+    async (store, x) =>
+      x.full
+        ? store.listProjects()
+        : (await store.listProjects()).map(({ templates: _t, labelColors: _l, ...p }) => p),
   ),
   create_project: define(
     'Crie projeto. Use key única de 2 a 8 letras ou dígitos e repo opcional.',
@@ -233,6 +251,7 @@ export const actions = {
       ...taskId,
       version: z.number().int().positive(),
       beforeId: id.nullable().optional(),
+      stepOps: stepOps.optional(),
     },
     false,
     (store, x) => taskResult(store.updateTask(x), x.compact),
@@ -296,7 +315,7 @@ export const actions = {
         ),
     },
     false,
-    (store, x) => taskResult(store.claimNext(x), x.compact),
+    async (store, x) => (await taskResult(store.claimNext(x), x.compact)) ?? store.queueStatus(x),
   ),
   add_note: define(
     'Registre comentário ou análise interna. Nenhuma publicação externa.',
@@ -311,8 +330,12 @@ export const actions = {
     (store, x) => store.addNote(x),
   ),
   metrics: define(
-    'Consulte andamento, entregas, ciclo, atrasos e carga por agente. timeZone (IANA) define o dia das entregas.',
-    { ...projectId, timeZone: z.string().max(64).optional() },
+    'Consulte andamento, entregas, ciclo (média, mediana e amostra), lead time, reaberturas, atrasos e carga por agente. timeZone (IANA) define o dia das entregas; days (7–90, padrão 14) define a janela.',
+    {
+      ...projectId,
+      timeZone: z.string().max(64).optional(),
+      days: z.number().int().min(7).max(90).optional(),
+    },
     true,
     (store, x) => store.metrics(x),
   ),
@@ -329,8 +352,8 @@ export const actions = {
     (store, x) => new GithubMonitor(store).reviews(x),
   ),
   github_events: define(
-    'Consulte os vínculos e eventos do GitHub deste projeto.',
-    projectId,
+    'Consulte os vínculos e eventos do GitHub deste projeto, opcionalmente de uma tarefa. limit padrão 50.',
+    { ...projectId, taskId: id.optional(), limit: z.number().int().min(1).max(1000).optional() },
     true,
     (store, x) => new GithubEvents(store.pool, store).list(x),
   ),

@@ -20,7 +20,7 @@ import {
   Globe,
   ArrowRight,
 } from './icons'
-import { Overlay, Logo, call, type Init, type Prefs } from './ui'
+import { Overlay, Logo, call, tabKeys, type Init, type Prefs } from './ui'
 import { native, Select } from './controls'
 import type { Project } from '../server/types'
 const methods = [
@@ -412,6 +412,8 @@ const shortcuts = [
   ['Minhas tarefas', '⌘ ⇧ F'],
   ['Ocultos e lixeira', '⌘ ⇧ L'],
   ['Buscar no projeto', '⌘ K'],
+  ['Filtrar o quadro', '/'],
+  ['Selecionar várias tarefas', '⌘ ou ⇧ + clique'],
   ['Nova tarefa', '⌘ N ou C'],
   ['Salvar tarefa', '⌘ Enter'],
   ['Novo projeto', '⌘ ⇧ N'],
@@ -467,7 +469,7 @@ export function Settings({
   }
   return (
     <Overlay title="Configurações" kind="preferences" locked={locked} close={close}>
-      <div className="tabs setting-tabs">
+      <div role="tablist" onKeyDown={tabKeys} className="tabs setting-tabs">
         {(
           [
             ['profile', 'Perfil', UserRound],
@@ -476,7 +478,15 @@ export function Settings({
             ['keys', 'Atalhos', Keyboard],
           ] as const
         ).map(([key, label, Icon]) => (
-          <button disabled={locked} key={key} className={tab === key ? 'active' : ''} onClick={() => T(key)}>
+          <button
+            disabled={locked}
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            tabIndex={tab === key ? 0 : -1}
+            className={tab === key ? 'active' : ''}
+            onClick={() => T(key)}
+          >
             <Icon />
             {label}
           </button>

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, useLayoutEffect, useRef } from 'react'
+import { useEffect, useId, useMemo, useState, useLayoutEffect, useRef } from 'react'
 import {
   Activity as Pulse,
   ArrowRight,
@@ -26,7 +26,7 @@ import {
 } from './icons'
 import { stages, type Project, type Task, type Activity } from '../server/types'
 import { Select, useWorkspace, saveFile, csv } from './controls'
-import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold, call } from './ui'
+import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold, call, type Metrics } from './ui'
 import './insights.css'
 
 type Shared = { p: Project; tasks: Task[]; open: (id: string) => void }
@@ -58,6 +58,20 @@ const activityTypes: { label: string; icon: NexoIcon; color: string; match: RegE
   { label: 'Contexto', icon: Workflow, color: 'teal', match: /contexto/i },
   { label: 'Outras mudanças', icon: ArrowRightLeft, color: 'muted', match: /.*/ },
 ]
+
+const byLabel = (label: string) => activityTypes.find((k) => k.label === label)!
+/** Classifica pelo dado estruturado; o texto só decide eventos antigos sem eventKind. */
+function classify(a: Activity) {
+  if (a.actor === 'GitHub') return activityTypes[0]
+  if (a.toStatus === 'done') return byLabel('Conclusão')
+  if (a.toStatus === 'review') return byLabel('Revisão')
+  if (a.toStatus === 'doing' || a.eventKind === 'claim' || a.eventKind === 'resume')
+    return byLabel('Execução')
+  if (a.eventKind === 'create') return byLabel('Criação')
+  if (a.eventKind === 'note') return byLabel('Discussão')
+  if (a.eventKind && a.eventKind !== 'update') return byLabel('Outras mudanças')
+  return activityTypes.find((k) => k.match.test(a.action))!
+}
 
 export function Timeline(props: FeedProps) {
   return <Feed key={props.p.id} {...props} />
@@ -114,8 +128,7 @@ function Feed({ data: recent, tasks, p, open }: FeedProps) {
       .map((a) => {
         const task = a.taskId ? byId.get(a.taskId) : undefined
         const session = a.sessionId ? bySession.get(a.sessionId) : undefined
-        const kind =
-          a.actor === 'GitHub' ? activityTypes[0] : activityTypes.find((k) => k.match.test(a.action))!
+        const kind = classify(a)
         const taskKey = task ? titleKey(p, task) : ''
         const sessionKey = session?.externalId || a.sessionId
         const action = task
@@ -312,6 +325,7 @@ function Feed({ data: recent, tasks, p, open }: FeedProps) {
           </div>
           <section className="in-breakdown" aria-label="Resumo da atividade">
             <h2>Últimos 7 dias</h2>
+            <small>Entre os eventos carregados</small>
             <div className="in-week">
               {week.map((d) => (
                 <button
@@ -626,58 +640,55 @@ function Deliveries({
   )
 }
 
+const hoursText = (hours: number | null | undefined) =>
+  hours == null
+    ? '—'
+    : hours < 1
+      ? hours < 1 / 60
+        ? '< 1 min'
+        : format(hours * 60) + ' min'
+      : hours < 48
+        ? format(hours) + ' h'
+        : format(hours / 24) + ' d'
+/** Mediana do ciclo: uma tarefa esquecida não distorce o número como na média. */
 function cycle(tasks: Task[]) {
-  let milliseconds = 0,
-    count = 0
-  for (const t of tasks)
-    if (t.startedAt && t.completedAt) {
-      milliseconds += Math.max(0, Date.parse(t.completedAt) - Date.parse(t.startedAt))
-      count++
-    }
-  if (!count) return '—'
-  const hours = milliseconds / count / 3600000
-  return hours < 1 ? (hours < 1 / 60 ? '< 1 min' : format(hours * 60) + ' min') : format(hours) + ' h'
+  const spans = tasks
+    .filter((t) => t.startedAt && t.completedAt)
+    .map((t) => Math.max(0, Date.parse(t.completedAt!) - Date.parse(t.startedAt!)) / 3600000)
+    .sort((a, b) => a - b)
+  if (!spans.length) return '—'
+  const mid = spans.length >> 1
+  return hoursText(spans.length % 2 ? spans[mid] : (spans[mid - 1] + spans[mid]) / 2)
 }
 
 type Person = { name: string | null; tasks: Task[]; done: Task[]; pending: number }
+/** Listas por pessoa e prazos; os números agregados vêm de metrics, no servidor. */
 function rollup(tasks: Task[], end: string, period: number) {
-  const dates = Array.from({ length: period }, (_, i) => shift(end, i + 1 - period))
-  const counts = new Map<string, number>()
-  const createdByDay = new Map<string, number>()
+  const first = shift(end, 1 - period)
   const people = new Map<string | null, Person>()
   const deadlines: Task[] = []
   const status = { todo: 0, doing: 0, review: 0, done: 0 }
-  for (const task of tasks) {
-    const started = iso(task.createdAt)
-    createdByDay.set(started, (createdByDay.get(started) ?? 0) + 1)
-    const name = task.assignee
+  const person = (name: string | null) => {
     if (!people.has(name)) people.set(name, { name, tasks: [], done: [], pending: 0 })
-    const row = people.get(name)!
-    row.tasks.push(task)
+    return people.get(name)!
+  }
+  for (const task of tasks) {
     status[task.status]++
     if (task.status !== 'done') {
+      const row = person(task.assignee)
+      row.tasks.push(task)
       row.pending++
       if (task.dueDate) deadlines.push(task)
-    } else if (task.completedAt) {
-      const key = iso(task.completedAt)
-      if (key >= dates[0] && key <= end) {
-        counts.set(key, (counts.get(key) ?? 0) + 1)
-        row.done.push(task)
-      }
+      continue
     }
+    // A entrega é de quem era responsável ao concluir, como no servidor.
+    const row = person(task.completedBy ?? task.assignee)
+    row.tasks.push(task)
+    const key = task.completedAt && iso(task.completedAt)
+    if (key && key >= first && key <= end) row.done.push(task)
   }
   deadlines.sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
-  let sum = 0,
-    opened = 0
-  const series = dates.map((key) => {
-    const count = counts.get(key) ?? 0
-    sum += count
-    const created = createdByDay.get(key) ?? 0
-    opened += created
-    return { key, count, total: sum, created, opened }
-  })
   return {
-    series,
     deadlines,
     status,
     overdue: deadlines.filter((t) => t.dueDate! < end).length,
@@ -694,10 +705,37 @@ function Dashboard({ p, tasks, open }: StatsProps) {
   const { sessions } = useWorkspace()
   const [period, setPeriod] = useState(14)
   const [onlyLate, setOnlyLate] = useState(false)
-  const { series, deadlines, status, overdue, agents } = useMemo(
+  const { deadlines, status, overdue, agents } = useMemo(
     () => rollup(tasks, day, period),
     [tasks, day, period],
   )
+  // Fonte única dos números: a mesma consulta que os agentes leem pelo MCP.
+  const [m, setM] = useState<Metrics>()
+  useEffect(() => {
+    let live = true
+    call<Metrics>('metrics', { projectId: p.id, timeZone: zone, days: period })
+      .then((value) => live && setM(value))
+      .catch(() => live && setM(undefined))
+    return () => {
+      live = false
+    }
+  }, [p.id, period, tasks])
+  const series = useMemo(() => {
+    let total = 0,
+      opened = 0
+    return (m?.daily ?? []).map((d) => ({
+      key: d.date.slice(0, 10),
+      count: d.completed,
+      total: (total += d.completed),
+      created: d.created,
+      opened: (opened += d.created),
+    }))
+  }, [m])
+  // Trabalho em curso mais antigo: onde a fila emperra.
+  const aging = tasks
+    .filter((t) => (t.status === 'doing' || t.status === 'review') && t.startedAt)
+    .sort((a, b) => a.startedAt!.localeCompare(b.startedAt!))
+    .slice(0, 5)
   const active = new Set(sessions.filter((s) => s.active).map((s) => s.agent))
   const due = onlyLate && overdue ? deadlines.slice(0, overdue) : deadlines
   const percent = (n: number) => Math.round((100 * n) / (tasks.length || 1)) + '%'
@@ -705,13 +743,55 @@ function Dashboard({ p, tasks, open }: StatsProps) {
     { label: 'Tarefas', value: tasks.length, icon: ClipboardList },
     { label: 'Conclusão', value: percent(status.done), icon: CircleCheck },
     {
-      label: 'Ciclo médio',
-      value: cycle(tasks),
+      label: 'Ciclo (mediana)',
+      value: m ? hoursText(m.medianCycleHours) : cycle(tasks),
       icon: Timer,
-      help: 'Tempo entre o início da execução e a conclusão, quando as duas datas estão registradas.',
+      help: m
+        ? 'Mediana do início à conclusão em ' +
+          m.cycleSample +
+          ' tarefas. Média ' +
+          hoursText(m.averageCycleHours) +
+          '; da criação à conclusão ' +
+          hoursText(m.averageLeadHours) +
+          '.'
+        : 'Tempo entre o início da execução e a conclusão.',
+    },
+    {
+      label: 'Em revisão',
+      value: hoursText(m?.averageReviewHours),
+      icon: FileSearch,
+      help: 'Média de tempo por passagem em revisão, a partir das mudanças de etapa registradas.',
+    },
+    {
+      label: 'Bloqueadas',
+      value: m?.blocked ?? '—',
+      icon: Workflow,
+      help: 'Tarefas abertas que esperam dependências não concluídas.',
+    },
+    {
+      label: 'Reabertas',
+      value: m?.reopened ?? '—',
+      icon: History,
+      help: 'Vezes em que uma tarefa concluída voltou para o quadro.',
+    },
+    {
+      label: 'Transferências',
+      value: m ? m.transfers.handoffs + m.transfers.returns : '—',
+      icon: ArrowRightLeft,
+      help: m
+        ? m.transfers.handoffs +
+          ' entregues, ' +
+          m.transfers.returns +
+          ' devolvidas em ' +
+          period +
+          ' dias. Espera média até o aceite: ' +
+          hoursText(m.transfers.acceptHours) +
+          '.'
+        : undefined,
     },
     { label: 'Em atraso', value: overdue, icon: CalendarClock },
   ]
+  const hours = new Map(m?.agentHours.map((h) => [h.agent, h.hours]))
   if (!tasks.length)
     return (
       <div className="page insights">
@@ -746,7 +826,7 @@ function Dashboard({ p, tasks, open }: StatsProps) {
           t.dueDate,
           t.labels.join(' '),
           t.steps.filter((s) => s.done).length + '/' + t.steps.length,
-          t.updatedAt,
+          iso(t.updatedAt) + ' ' + clock.format(new Date(t.updatedAt)),
         ]),
       ]),
     )
@@ -770,7 +850,8 @@ function Dashboard({ p, tasks, open }: StatsProps) {
         ))}
       </dl>
       <div className="in-grid">
-        <Deliveries series={series} period={period} choose={setPeriod} />
+        {/* A série vem do servidor; até chegar a nova janela, mantém a anterior. */}
+        {series.length > 0 && <Deliveries series={series} period={series.length} choose={setPeriod} />}
         <Distribution p={p} tasks={tasks} />
         {p.repo && (
           <RepositoryHistory key={period} p={p} tasks={tasks} open={open} end={day} period={period} />
@@ -784,7 +865,7 @@ function Dashboard({ p, tasks, open }: StatsProps) {
             <span>Responsável</span>
             <span>Abertas</span>
             <span>Entregas</span>
-            <span>Ciclo médio</span>
+            <span>Ciclo (mediana)</span>
           </div>
           {agents.map((a) => (
             <details key={a.name || ''}>
@@ -793,6 +874,11 @@ function Dashboard({ p, tasks, open }: StatsProps) {
                   <ChevronRight size={13} />
                   <Logo name={a.name} size={23} />
                   <span className="in-line">{a.name || 'Sem responsável'}</span>
+                  {a.name && hours.has(a.name) && (
+                    <small title={'Horas de sessão em ' + period + ' dias'}>
+                      {hoursText(hours.get(a.name))}
+                    </small>
+                  )}
                   {a.name && active.has(a.name) && <i title="Sessão ativa" aria-label="Sessão ativa" />}
                 </span>
                 <span>{a.pending}</span>
@@ -810,6 +896,25 @@ function Dashboard({ p, tasks, open }: StatsProps) {
             </details>
           ))}
         </section>
+        {!!aging.length && (
+          <section className="in-deadlines">
+            <div className="in-head">
+              <h2>Em curso há mais tempo</h2>
+              <small>Desde o início da execução</small>
+            </div>
+            {aging.map((t) => (
+              <button className="in-due" key={t.id} onClick={() => open(t.id)} title={t.title}>
+                <span>
+                  <code>{titleKey(p, t)}</code>
+                  <span className="in-line">{t.title}</span>
+                </span>
+                <time dateTime={t.startedAt!}>
+                  {hoursText((Date.now() - Date.parse(t.startedAt!)) / 3600000)}
+                </time>
+              </button>
+            ))}
+          </section>
+        )}
         <section className="in-deadlines">
           <div className="in-head">
             <h2>Prazos</h2>

@@ -207,7 +207,8 @@
 .insights .in-summary {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  row-gap: 16px;
   border-block: 1px solid var(--edge);
   padding: 20px 0;
 }

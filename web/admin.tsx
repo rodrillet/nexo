@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Access } from '../server/access'
 import type { Health } from '../server/health'
 import { providers, stages, type Project, type Stage, type Column } from '../server/types'
-import { call, Logo, Overlay, stageNames, time, type Init } from './ui'
-import { Select, Colors, native, useWorkspace, palette } from './controls'
+import { call, Logo, Overlay, stageNames, time, tabKeys, type Init } from './ui'
+import { Select, Colors, useWorkspace, palette, copy } from './controls'
 import {
   Activity,
   ArrowLeft,
@@ -80,10 +80,13 @@ export function Admin({
   }
   return (
     <Overlay title={'Gerenciar · ' + p.name} kind="admin" close={close} locked={busy}>
-      <div className="tabs setting-tabs">
+      <div role="tablist" onKeyDown={tabKeys} className="tabs setting-tabs">
         {tabs.map(([id, label, Icon]) => (
           <button
             key={id}
+            role="tab"
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
             className={tab === id ? 'active' : ''}
             onClick={() => {
               setTab(id)
@@ -363,7 +366,7 @@ export function Copy({ value, label }: { value: string; label: string }) {
       type="button"
       onClick={async () => {
         try {
-          if (!native('nexoCopy', value)) await navigator.clipboard.writeText(value)
+          if (!(await copy(value))) throw new Error('Não foi possível copiar.')
           D('Copiado')
         } catch {
           D('Falha ao copiar')

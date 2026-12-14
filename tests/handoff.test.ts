@@ -169,7 +169,7 @@ test('Transferências de execução pelo MCP', { skip: !connectionString, timeou
       assert.equal(sessions.filter((s) => s.active).length, 0)
       assert.deepEqual(
         activity.map((a) => a.eventKind),
-        ['release', 'accept', 'return', 'accept', 'handoff', 'timer', 'update', 'claim', 'create'],
+        ['release', 'accept', 'return', 'accept', 'handoff', 'update', 'claim', 'create'],
       )
       const sent = activity.find((a) => a.eventKind === 'handoff')!
       assert.equal(sent.sessionId, started.startedSessionId)

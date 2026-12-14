@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import { Store } from '../server/store.js'
 import { defaultColumns } from '../server/types.js'
 import { schema } from '../server/schema.js'
+import { health } from '../server/health.js'
 
 const connectionString = process.env.NEXO_TEST_DATABASE_URL
 test(
@@ -319,6 +320,20 @@ test(
       assert.deepEqual(new Set(claims.map((t) => t?.id)), new Set([a.id, b.id]))
       assert.equal(await store.claimNext({ projectId, agent: 'Leo' }), null)
       assert.equal((await store.context({ projectId, agent: 'Theo' })).next?.id, reserved.id)
+      // Fila vazia explica o que espera em vez de só devolver null.
+      const status = await store.queueStatus({ projectId, agent: 'Leo' })
+      assert.deepEqual(
+        status.waiting.map((w) => [w.key, w.reason]),
+        [['AG-1', 'assigned']],
+      )
+      // Execução sem sessão viva há mais de 30 minutos aparece como parada.
+      await pool.query(`UPDATE nexo_tasks SET "updatedAt"=now()-interval '2 hours' WHERE id=$1`, [a.id])
+      await pool.query(`UPDATE nexo_sessions SET "lastSeenAt"=now()-interval '2 hours' WHERE "taskId"=$1`, [
+        a.id,
+      ])
+      const stale = (await store.queueStatus({ projectId, agent: 'Leo' })).stale
+      assert.equal(stale.length, 1)
+      assert.ok(stale[0].idleMinutes! >= 119)
       const task = claims[0]!
       const edits = await Promise.allSettled(
         ['Versão A', 'Versão B'].map((handoff) =>
@@ -422,7 +437,42 @@ test(
       assert.equal(typeof metrics.averageCycleHours, 'number')
       const reopened = await store.updateTask({ taskId: a.id, version: done.version, status: 'todo' })
       assert.equal(reopened.completedAt, null)
-      assert.equal((await store.metrics({ projectId })).overdue, 1)
+      // Reabrir zera o início: o próximo ciclo não herda semanas paradas.
+      assert.equal(reopened.startedAt, null)
+      assert.equal(reopened.reopenCount, 1)
+      const after = await store.metrics({ projectId, days: 30 })
+      assert.equal(after.overdue, 1)
+      assert.equal(after.reopened, 1)
+      assert.equal(after.days, 30)
+      assert.equal(after.daily.length, 30)
+      assert.equal(after.byColumn.todo, 2)
+      await assert.rejects(store.metrics({ projectId, days: 3 }), { status: 400 })
+      await assert.rejects(store.metrics({ projectId, timeZone: 'America/Not_A_Zone' }), { status: 400 })
+
+      // Entrega credita quem era responsável ao concluir, não quem assumiu depois.
+      const b = await store.createTask({ projectId, title: 'Entrega', assignee: 'Vega', status: 'doing' })
+      const shipped = await store.updateTask({ taskId: b.id, version: b.version, status: 'done' })
+      assert.equal(shipped.completedBy, 'Vega')
+      await store.updateTask({ taskId: b.id, version: shipped.version, assignee: 'Ana' })
+      const credit = await store.metrics({ projectId })
+      assert.deepEqual(
+        credit.byAssignee.find((x) => x.assignee === 'Vega'),
+        { assignee: 'Vega', total: 1, done: 1 },
+      )
+      assert.equal(credit.cycleSample, 1)
+      assert.equal(typeof credit.medianCycleHours, 'number')
+      assert.equal(typeof credit.averageLeadHours, 'number')
+
+      // Mudanças de fase ficam registradas como dado.
+      const { activity } = await store.board(projectId)
+      const moves = activity
+        .filter((x) => x.taskId === a.id && x.toStatus)
+        .map((x) => [x.fromStatus, x.toStatus])
+      assert.deepEqual(moves.reverse(), [
+        [null, 'doing'],
+        ['doing', 'done'],
+        ['done', 'todo'],
+      ])
     })
 
     await t.test(
@@ -514,6 +564,126 @@ test(
       })
       assert.equal(cleared.color, null)
       assert.deepEqual(cleared.steps, [])
+    })
+
+    await t.test('Saúde distingue backup ausente, atrasado e falha de leitura', async () => {
+      assert.equal((await health({ pool })).backup, null)
+      await pool.query(`CREATE TABLE nexo_backup_health(singleton boolean PRIMARY KEY,checked_at timestamptz NOT NULL,
+        valid_at timestamptz,bytes bigint,last_attempt_ok boolean NOT NULL)`)
+      await pool.query(`INSERT INTO nexo_backup_health VALUES(true,now(),now()-interval '2 days',10,true)`)
+      const late = await health({ pool })
+      assert.equal(late.backup?.stale, true)
+      assert.deepEqual(late.errors, [])
+      await pool.query(`UPDATE nexo_backup_health SET valid_at=now()`)
+      assert.equal((await health({ pool })).backup?.stale, false)
+      await pool.query('DROP TABLE nexo_backup_health')
+    })
+
+    await t.test('Métricas medem revisão, bloqueio e criação por dia', async () => {
+      const { id: projectId } = await store.createProject({ key: 'REV', name: 'Revisão' })
+      const a = await store.createTask({ projectId, title: 'Base', status: 'review' })
+      await store.createTask({ projectId, title: 'Depende', dependsOn: [a.id] })
+      await pool.query(`UPDATE nexo_activity SET "createdAt"=now()-interval '3 hours' WHERE "taskId"=$1`, [
+        a.id,
+      ])
+      await store.updateTask({ taskId: a.id, version: a.version, status: 'done' })
+      const m = await store.metrics({ projectId })
+      assert.ok(m.averageReviewHours! >= 2.9 && m.averageReviewHours! < 3.1)
+      assert.equal(m.blocked, 0)
+      assert.equal(m.daily.at(-1)?.created, 2)
+      const c = await store.createTask({ projectId, title: 'Aberta' })
+      await store.createTask({ projectId, title: 'Espera', dependsOn: [c.id] })
+      assert.equal((await store.metrics({ projectId })).blocked, 1)
+    })
+
+    await t.test('Assumir conta tempo, liberar pausa e sessões viram horas por agente', async () => {
+      const { id: projectId } = await store.createProject({ key: 'HRS', name: 'Horas' })
+      const task = await store.createTask({ projectId, title: 'Medir' })
+      const client = { processId: randomUUID(), client: 'Claude Code', externalId: null }
+      const claimed = await store.asClient(client, () => store.claimNext({ projectId, agent: 'Lia' }))
+      assert.equal(claimed?.id, task.id)
+      assert.ok(claimed && 'timerStartedAt' in claimed && claimed.timerStartedAt)
+      await pool.query(`UPDATE nexo_sessions SET "startedAt"=now()-interval '2 hours' WHERE "taskId"=$1`, [
+        task.id,
+      ])
+      await store.asClient(client, () => store.releaseSession({ taskId: task.id }))
+      const paused = (await store.getTask({ taskId: task.id })).task
+      assert.equal(paused.timerStartedAt, null)
+      assert.equal(paused.version, claimed!.version)
+      const m = await store.metrics({ projectId })
+      assert.equal(m.agentHours[0].agent, 'Lia')
+      assert.ok(m.agentHours[0].hours >= 1.9)
+      assert.deepEqual(m.transfers, { handoffs: 0, returns: 0, acceptHours: null })
+    })
+
+    await t.test('Urgente fura a ordem manual da fila', async () => {
+      const { id: projectId } = await store.createProject({ key: 'URG', name: 'Urgência' })
+      await store.createTask({ projectId, title: 'Primeira na fila' })
+      const urgent = await store.createTask({ projectId, title: 'Incidente', priority: 'urgent' })
+      assert.equal((await store.claimNext({ projectId, agent: 'Ana' }))?.id, urgent.id)
+    })
+
+    await t.test('Concluir exige etapas verificadas e stepOps marca etapa isolada', async () => {
+      const { id: projectId } = await store.createProject({ key: 'CHK', name: 'Checklist' })
+      const steps = [
+        { title: 'Implementar', done: false },
+        { title: 'Testar', done: false },
+      ]
+      await assert.rejects(store.createTask({ projectId, title: 'Direto', status: 'done', steps }), {
+        status: 409,
+      })
+      const task = await store.createTask({ projectId, title: 'Fluxo', steps })
+      const one = await store.updateTask({
+        taskId: task.id,
+        version: task.version,
+        stepOps: [{ index: 0, done: true }],
+      })
+      assert.deepEqual(
+        one.steps.map((s) => s.done),
+        [true, false],
+      )
+      await assert.rejects(
+        store.updateTask({ taskId: task.id, version: one.version, stepOps: [{ index: 5, done: true }] }),
+        {
+          status: 400,
+        },
+      )
+      await assert.rejects(
+        store.updateTask({
+          taskId: task.id,
+          version: one.version,
+          steps,
+          stepOps: [{ index: 0, done: true }],
+        }),
+        { status: 400 },
+      )
+      await assert.rejects(store.updateTask({ taskId: task.id, version: one.version, status: 'done' }), {
+        status: 409,
+        message: /1 etapa aberta/,
+      })
+      const done = await store.updateTask({
+        taskId: task.id,
+        version: one.version,
+        status: 'done',
+        stepOps: [{ index: 1, done: true }],
+      })
+      assert.equal(done.status, 'done')
+      // Tarefa concluída segue editável, inclusive o checklist.
+      const reopened = await store.updateTask({
+        taskId: done.id,
+        version: done.version,
+        stepOps: [{ index: 1, done: false }],
+      })
+      assert.equal(reopened.steps[1].done, false)
+      assert.equal((await store.metrics({ projectId })).doneWithOpenSteps, 1)
+      const forced = await store.createTask({
+        projectId,
+        title: 'Verificada',
+        status: 'done',
+        steps,
+        completeSteps: true,
+      })
+      assert.ok(forced.steps.every((s) => s.done))
     })
 
     await t.test(
@@ -771,12 +941,13 @@ test(
           store.changeTimer('start', { taskId, version: 2 }),
           store.changeTimer('start', { taskId, version: 2 }),
         ])
-        assert.equal(timers.filter((r) => r.status === 'fulfilled').length, 1)
+        // claim_next já iniciou o cronômetro: repetir start não muda a versão.
+        assert.equal(timers.filter((r) => r.status === 'fulfilled').length, 2)
         await pool.query(`UPDATE nexo_tasks SET "timerStartedAt"=now()-interval '32 seconds' WHERE id=$1`, [
           taskId,
         ])
         const held = await store.asClient(session, () =>
-          store.updateTask({ taskId, version: 3, intervention: 'Revisar requisitos' }),
+          store.updateTask({ taskId, version: 2, intervention: 'Revisar requisitos' }),
         )
         assert.ok(held.elapsedSeconds >= 32)
         assert.equal(held.timerStartedAt, null)
@@ -786,29 +957,29 @@ test(
         )
         assert.equal((await store.listSessions({ projectId, taskId }))[0].active, false)
         assert.equal(await store.claimNext({ projectId, agent: 'Téo' }), null)
-        await store.updateTask({ taskId, version: 4, intervention: null })
-        await store.changeTimer('start', { taskId, version: 5 })
-        const stopped = await store.changeTimer('stop', { taskId, version: 6 })
+        await store.updateTask({ taskId, version: 3, intervention: null })
+        await store.changeTimer('start', { taskId, version: 4 })
+        const stopped = await store.changeTimer('stop', { taskId, version: 5 })
         assert.ok(stopped.elapsedSeconds >= held.elapsedSeconds)
-        const blocked = await store.updateTask({ taskId, version: 7, locked: true })
+        const blocked = await store.updateTask({ taskId, version: 6, locked: true })
         assert.equal(blocked.locked, true)
-        await assert.rejects(store.updateTask({ taskId, version: 8, status: 'done' }), { status: 409 })
+        await assert.rejects(store.updateTask({ taskId, version: 7, status: 'done' }), { status: 409 })
         await assert.rejects(store.addNote({ taskId, author: 'Eu', body: 'Anotação' }), { status: 409 })
         await assert.rejects(store.manageProject('trash', { projectId, version: 1 }), { status: 409 })
         await assert.rejects(
-          store.asClient(session, () => store.updateTask({ taskId, version: 8, locked: false })),
+          store.asClient(session, () => store.updateTask({ taskId, version: 7, locked: false })),
           { status: 403 },
         )
-        await store.updateTask({ taskId, version: 8, locked: false })
+        await store.updateTask({ taskId, version: 7, locked: false })
         await store.updateProject({ projectId, version: 1, locked: true })
-        await assert.rejects(store.updateTask({ taskId, version: 9, status: 'done' }), { status: 409 })
+        await assert.rejects(store.updateTask({ taskId, version: 8, status: 'done' }), { status: 409 })
         await assert.rejects(store.claimNext({ projectId, agent: 'Téo' }), { status: 409 })
         await assert.rejects(
           store.withGithubLock(projectId, async () => true),
           { status: 409 },
         )
         await store.updateProject({ projectId, version: 2, locked: false })
-        assert.equal((await store.updateTask({ taskId, version: 9, status: 'done' })).status, 'done')
+        assert.equal((await store.updateTask({ taskId, version: 8, status: 'done' })).status, 'done')
       },
     )
 

@@ -7,6 +7,8 @@ type Backup = {
   validAt: string | null
   bytes: number | null
   lastAttemptOk: boolean
+  /** Sem cópia verificada nas últimas 26 horas: a rotina diária atrasou ou parou. */
+  stale: boolean
 }
 export type Health = {
   backup: Backup | null
@@ -15,6 +17,8 @@ export type Health = {
   localMcp: boolean
   postgres: Service & { version: string | null }
   remote: Remote | null
+  /** Falhas de leitura parciais; antes eram descartadas e pareciam ausência de dado. */
+  errors: string[]
 }
 
 // A única origem de horário para a validade do sinal é o próprio PostgreSQL.
@@ -26,6 +30,7 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
     postgres: { online: false, latencyMs: null, uptimeSeconds: null, version: null },
     remote: null,
     backup: null,
+    errors: [],
   }
   if (!db) return result
   try {
@@ -67,7 +72,9 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
       const {
         rows: [copy],
       } = await db.pool.query(
-        'SELECT checked_at, valid_at, bytes, last_attempt_ok FROM nexo_backup_health WHERE singleton',
+        `SELECT checked_at, valid_at, bytes, last_attempt_ok,
+          valid_at IS NULL OR valid_at<clock_timestamp()-interval '26 hours' AS stale
+        FROM nexo_backup_health WHERE singleton`,
       )
       if (copy)
         result.backup = {
@@ -75,10 +82,12 @@ export async function health(db?: Pick<DB, 'pool'>, mcpUrl?: string): Promise<He
           validAt: copy.valid_at?.toISOString() ?? null,
           bytes: copy.bytes === null ? null : Number(copy.bytes),
           lastAttemptOk: copy.last_attempt_ok,
+          stale: copy.stale,
         }
     }
-  } catch {
-    /* Uma indisponibilidade parcial mantém os resultados já obtidos. */
+  } catch (error) {
+    // Uma indisponibilidade parcial mantém os resultados já obtidos e aparece na tela.
+    result.errors.push(error instanceof Error ? error.message : String(error))
   }
   return result
 }

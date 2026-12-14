@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import type { StorageReport, StorageItem } from '../server/storage'
 import type { Project } from '../server/types'
 import { native, Select } from './controls'
-import { call, Overlay, time, Logo } from './ui'
+import { call, Overlay, time, Logo, tabKeys } from './ui'
 import {
   HardDrive,
   GitBranch,
@@ -237,10 +237,13 @@ export function StoragePanel({
                 </small>
               </div>
             </div>
-            <div className="tabs">
+            <div role="tablist" onKeyDown={tabKeys} className="tabs">
               {groups.map(([k, label, Icon]) => (
                 <button
                   key={k}
+                  role="tab"
+                  aria-selected={tab === k}
+                  tabIndex={tab === k ? 0 : -1}
                   className={tab === k ? 'active' : ''}
                   onClick={() => {
                     setTab(k)

@@ -14,6 +14,8 @@ const issueSpec = z.object({
   state: z.enum(['open', 'closed']),
   comments: z.number().int().nonnegative().optional(),
   pull_request: z.unknown().optional(),
+  created_at: z.iso.datetime({ offset: true }).optional(),
+  closed_at: z.iso.datetime({ offset: true }).nullish(),
 })
 const commentSpec = z.object({
   id: remoteId,
@@ -242,9 +244,18 @@ export class Github {
                 : task.status,
           githubHash,
           actor: 'GitHub',
+          // Fechar a issue no GitHub é a verificação: o checklist acompanha.
+          completeSteps: issue.state === 'closed',
         }
         if (!task) {
-          const imported = await this.store.createTask({ projectId, githubIssue: issue.number, ...changes })
+          const imported = await this.store.createTask(
+            { projectId, githubIssue: issue.number, ...changes },
+            undefined,
+            {
+              createdAt: issue.created_at,
+              completedAt: issue.closed_at ?? undefined,
+            },
+          )
           linked.set(issue.number, imported.id)
           result.created++
         } else {

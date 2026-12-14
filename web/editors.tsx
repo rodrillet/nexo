@@ -30,6 +30,7 @@ import {
   time,
   type Run,
   type GH,
+  tabKeys,
 } from './ui'
 
 type FormProps = { close: () => void; run: Run; actor: string }
@@ -230,6 +231,7 @@ export function TaskView({
       version: t.version,
       columnId,
       status: p.columns.find((c) => c.id === columnId)?.status,
+      completeSteps: p.columns.find((c) => c.id === columnId)?.status === 'done' || undefined,
       actor,
     })
     setBusy(false)
@@ -324,18 +326,42 @@ export function TaskView({
             </button>
           </div>
         )}
-        <div className="tabs">
-          <button className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}>
+        <div role="tablist" onKeyDown={tabKeys} className="tabs">
+          <button
+            role="tab"
+            aria-selected={tab === 'notes'}
+            tabIndex={tab === 'notes' ? 0 : -1}
+            className={tab === 'notes' ? 'active' : ''}
+            onClick={() => setTab('notes')}
+          >
             <MessagesSquare />
             Discussão ({noteCount})
           </button>
-          <button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}>
+          <button
+            role="tab"
+            aria-selected={tab === 'sessions'}
+            tabIndex={tab === 'sessions' ? 0 : -1}
+            className={tab === 'sessions' ? 'active' : ''}
+            onClick={() => setTab('sessions')}
+          >
             Sessões
           </button>
-          <button className={tab === 'github' ? 'active' : ''} onClick={() => setTab('github')}>
+          <button
+            role="tab"
+            aria-selected={tab === 'github'}
+            tabIndex={tab === 'github' ? 0 : -1}
+            className={tab === 'github' ? 'active' : ''}
+            onClick={() => setTab('github')}
+          >
             {github(14)} GitHub ({git.filter((e) => e.taskId === t.id).length})
           </button>
-          <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>
+          <button
+            role="tab"
+            aria-selected={tab === 'history'}
+            tabIndex={tab === 'history' ? 0 : -1}
+            className={tab === 'history' ? 'active' : ''}
+            onClick={() => setTab('history')}
+          >
             <History />
             Histórico
           </button>

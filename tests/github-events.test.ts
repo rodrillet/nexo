@@ -249,3 +249,152 @@ test(
     }
   },
 )
+
+test(
+  'PRs e revisões do GitHub movem a tarefa com as mesmas regras do quadro',
+  { skip: !connectionString && 'Defina NEXO_TEST_DATABASE_URL para o banco local de testes.' },
+  async (t) => {
+    const namespace = 'nexo_ghm_' + randomUUID().replaceAll('-', '')
+    const admin = new Pool({ connectionString })
+    await admin.query('CREATE SCHEMA ' + namespace)
+    const pool = new Pool({ connectionString, options: '-c search_path=' + namespace })
+    const store = new Store(pool)
+    const github = new GithubEvents(pool, store)
+    t.after(async () => {
+      await pool.end()
+      await admin.query('DROP SCHEMA ' + namespace + ' CASCADE')
+      await admin.end()
+    })
+    await store.migrate()
+    await github.migrate()
+    const { id: projectId } = await store.createProject({ name: 'Fluxo', key: 'ORB', repo })
+    const create = async (title: string, steps: string[] = []) => {
+      const task = await store.createTask({
+        projectId,
+        title,
+        steps: steps.map((step) => ({ title: step, done: false })),
+      })
+      return store.updateTask({ taskId: task.id, version: task.version, status: 'doing', actor: 'Ana' })
+    }
+    const get = async (id: string) => (await store.snapshot()).tasks.find((x) => x.id === id)!
+    const notes = async (id: string) =>
+      (await store.snapshot()).notes.filter((n) => n.taskId === id && n.author === 'GitHub')
+    let clock = Date.now() - 50000
+    const deliver = async (kind: string, raw: unknown, delivery: string = randomUUID()) =>
+      assert.equal(
+        await github.deliver({ projectId, repo: repo.toLowerCase(), delivery, digest: delivery, kind, raw }),
+        204,
+      )
+    const pull = (number: number, title: string, extra: Record<string, unknown> = {}) => {
+      const at = new Date((clock += 1000)).toISOString()
+      return {
+        action: 'opened',
+        pull_request: {
+          ...common,
+          updated_at: at,
+          number,
+          title,
+          state: 'open',
+          head: { ref: 'feature/x' },
+          ...extra,
+        },
+      }
+    }
+    const merged = (number: number, title: string, body: string) => {
+      const at = new Date((clock += 1000)).toISOString()
+      return pull(number, title, { state: 'closed', body, merged_at: at, closed_at: at })
+    }
+
+    await t.test('PR aberto leva doing a review. Rascunho espera ficar pronto.', async () => {
+      const task = await create('Abrir PR')
+      const key = 'ORB-' + task.number
+      await deliver('pull_request', pull(10, key + ' rascunho', { draft: true }))
+      assert.equal((await get(task.id)).status, 'doing')
+      await deliver('pull_request', pull(10, key + ' rascunho', { draft: false }))
+      const moved = await get(task.id)
+      assert.equal(moved.status, 'review')
+      assert.equal(moved.columnId, 'review')
+      assert.ok((await store.snapshot()).activity.some((a) => a.actor === 'GitHub' && a.taskId === task.id))
+    })
+
+    await t.test('Alterações solicitadas devolvem a doing. Reenvio não move de novo.', async () => {
+      const task = await create('Revisar')
+      await deliver('pull_request', pull(11, 'ORB-' + task.number))
+      assert.equal((await get(task.id)).status, 'review')
+      const review = {
+        action: 'submitted',
+        review: {
+          id: 901,
+          user: { login: 'ana' },
+          body: 'Ajustar nomes',
+          state: 'changes_requested',
+          submitted_at: new Date((clock += 1000)).toISOString(),
+          html_url: root + '/pull/11#pullrequestreview-901',
+        },
+        pull_request: pull(11, 'ORB-' + task.number).pull_request,
+      }
+      await deliver('pull_request_review', review)
+      const back = await get(task.id)
+      assert.equal(back.status, 'doing')
+      // Alguém leva a review de novo. A mesma revisão, noutra entrega, não desfaz isso.
+      await store.updateTask({ taskId: task.id, version: back.version, status: 'review', actor: 'Ana' })
+      await deliver('pull_request_review', review)
+      await deliver('pull_request', pull(11, 'ORB-' + task.number))
+      assert.equal((await get(task.id)).status, 'review')
+    })
+
+    await t.test('Merge que fecha a chave conclui só com etapas e dependências prontas', async () => {
+      const ready = await create('Pronta', ['Testar'])
+      await store.updateTask({
+        taskId: ready.id,
+        version: ready.version,
+        stepOps: [{ index: 0, done: true }],
+        actor: 'Ana',
+      })
+      await deliver('pull_request', merged(12, 'Entrega', 'Closes ORB-' + ready.number))
+      assert.equal((await get(ready.id)).status, 'done')
+
+      const open = await create('Aberta', ['Testar', 'Documentar'])
+      const payload = merged(13, 'Entrega', 'Fecha ORB-' + open.number)
+      await deliver('pull_request', payload)
+      const kept = await get(open.id)
+      assert.equal(kept.status, 'doing')
+      const [note] = await notes(open.id)
+      assert.equal(note.kind, 'analysis')
+      assert.match(note.body, /2 etapas abertas/)
+      await deliver('pull_request', payload)
+      assert.equal((await notes(open.id)).length, 1)
+
+      // Mencionar a chave sem palavra de fechamento só vincula.
+      const plain = await create('Mencionada')
+      await deliver('pull_request', merged(14, 'Parte de ORB-' + plain.number, ''))
+      assert.equal((await get(plain.id)).status, 'doing')
+    })
+
+    await t.test('Tarefa bloqueada ou com intervenção fica parada', async () => {
+      const locked = await create('Bloqueada')
+      await pool.query('UPDATE nexo_tasks SET locked=true WHERE id=$1', [locked.id])
+      await deliver('pull_request', pull(15, 'ORB-' + locked.number))
+      const row = await get(locked.id)
+      assert.equal(row.status, 'doing')
+      assert.equal(row.version, locked.version)
+      const paused = await create('Pausada')
+      await pool.query("UPDATE nexo_tasks SET intervention='Aguardando' WHERE id=$1", [paused.id])
+      await deliver('pull_request', pull(16, 'ORB-' + paused.number))
+      assert.equal((await get(paused.id)).status, 'doing')
+    })
+
+    await t.test('Tarefa concluída não volta com PR reaberto ou alterações solicitadas', async () => {
+      const task = await create('Concluída')
+      const done = await store.updateTask({
+        taskId: task.id,
+        version: task.version,
+        status: 'done',
+        actor: 'Ana',
+      })
+      await deliver('pull_request', pull(17, 'ORB-' + task.number))
+      assert.equal((await get(task.id)).status, 'done')
+      assert.equal((await get(task.id)).version, done.version)
+    })
+  },
+)

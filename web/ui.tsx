@@ -1,5 +1,5 @@
 import { useWorkspace } from './controls'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as KeyEvent } from 'react'
 import {
   CircleDashed,
   CircleCheck,
@@ -104,7 +104,13 @@ export async function call<T = unknown>(op: string, input: object = {}): Promise
   return result
 }
 export type Command = keyof Actions
-export type Run = <T>(op: Command, input?: object, message?: string) => Promise<T | undefined>
+/** refresh false adia a recarga do quadro, para lotes que recarregam uma vez no fim. */
+export type Run = <T>(
+  op: Command,
+  input?: object,
+  message?: string,
+  refresh?: boolean,
+) => Promise<T | undefined>
 export function github(size = 16) {
   return <MarkGithubIcon size={size} />
 }
@@ -349,6 +355,7 @@ export function Pop({
       {show && (
         <div
           className={'menu ' + align}
+          role="menu"
           onClick={(e) => {
             if ((e.target as HTMLElement).closest('button')) set(false)
           }}
@@ -358,6 +365,22 @@ export function Pop({
       )}
     </div>
   )
+}
+/** Setas, Home e End movem entre abas e ativam a escolhida, como no padrão ARIA de abas. */
+export function tabKeys(e: KeyEvent<HTMLElement>) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+  const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]:not(:disabled)')]
+  const i = tabs.indexOf(document.activeElement as HTMLButtonElement)
+  const next =
+    e.key === 'Home'
+      ? tabs[0]
+      : e.key === 'End'
+        ? tabs.at(-1)
+        : tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
+  if (!next) return
+  e.preventDefault()
+  next.focus()
+  next.click()
 }
 export function Option({
   active,
@@ -369,7 +392,7 @@ export function Option({
   children: ReactNode
 }) {
   return (
-    <button type="button" className="option" onClick={action}>
+    <button type="button" className="option" role="menuitemradio" aria-checked={active} onClick={action}>
       {children}
       {active && <Check size={14} className="end" />}
     </button>

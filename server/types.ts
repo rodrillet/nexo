@@ -96,6 +96,9 @@ export type Task = {
   updatedAt: string
   startedAt: string | null
   completedAt: string | null
+  /** Responsável no momento da conclusão: quem recebe o crédito da entrega. */
+  completedBy?: string | null
+  reopenCount?: number
   createdBy: string
   createdSessionId: string | null
   startedSessionId: string | null
@@ -131,7 +134,15 @@ export type Activity = {
     | 'note'
     | 'timer'
     | 'assign'
+    | 'request'
+    | 'resolve'
+    | 'trash'
+    | 'restore'
+    | 'purge'
     | null
+  /** Preenchidos quando o evento muda a fase da tarefa. */
+  fromStatus?: Stage | null
+  toStatus?: Stage | null
   fromAgent?: string | null
   toAgent?: string | null
   model?: string | null
@@ -198,12 +209,13 @@ export type CreateTask = Pick<Task, 'projectId' | 'title'> &
       | 'githubHash'
       | 'githubIssue'
     >
-  > & { actor?: string }
+  > & { actor?: string; completeSteps?: boolean }
 export type UpdateTask = Partial<Omit<CreateTask, 'projectId'>> & {
   taskId: string
   version: number
   beforeId?: string | null
   locked?: boolean
+  stepOps?: { index: number; done: boolean }[]
 }
 export type AddNote = Pick<Note, 'taskId' | 'author' | 'body'> &
   Partial<Pick<Note, 'kind' | 'githubCommentId'>>
@@ -213,11 +225,15 @@ export interface Storage {
   snapshot(): Promise<Snapshot>
   createProject(input: CreateProject): Promise<Project>
   updateProject(input: UpdateProject): Promise<Project>
-  createTask(input: CreateTask): Promise<Task>
+  createTask(
+    input: CreateTask,
+    creationId?: string,
+    origin?: { createdAt?: string; completedAt?: string },
+  ): Promise<Task>
   updateTask(input: UpdateTask): Promise<Task>
   addNote(input: AddNote): Promise<Note>
   linkNote(input: { noteId: string; githubCommentId: number; body?: string }): Promise<Note>
   claimNext(input: { projectId: string; agent: string; replaceSessionId?: string }): Promise<Task | null>
   context(input: { projectId: string; agent?: string; taskId?: string }): Promise<unknown>
-  metrics(input: { projectId: string }): Promise<unknown>
+  metrics(input: { projectId: string; timeZone?: string; days?: number }): Promise<unknown>
 }

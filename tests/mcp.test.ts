@@ -28,7 +28,7 @@ async function session<T>(url: string, run: (client: Client) => Promise<T>) {
   try {
     await client.connect(transport)
     assert.equal(client.getServerVersion()?.name, 'nexo')
-    assert.equal(client.getServerVersion()?.version, '0.5.1')
+    assert.equal(client.getServerVersion()?.version, '0.6.0')
     return await run(client)
   } finally {
     await client.close()
@@ -123,6 +123,10 @@ test(
           projects.map((p) => p.id),
           [projectId],
         )
+        // A listagem do agente omite modelos e cores; full devolve tudo.
+        assert.equal('templates' in projects[0], false)
+        const [full] = await call<Project[]>(client, 'list_projects', { full: true })
+        assert.ok(Array.isArray(full.templates))
         const context = await call<{ current: Task; next: Task; notes: Note[] }>(client, 'get_context', {
           projectId,
           agent,
@@ -189,7 +193,9 @@ test(
         })
         const ref = { taskId: queued.id }
         assert.equal(queued.columnId, 'triagem')
-        assert.equal(await call(client, 'claim_next', { ...scope, agent }), null)
+        const empty = await call<{ task: null; reason: string }>(client, 'claim_next', { ...scope, agent })
+        assert.equal(empty.task, null)
+        assert.ok(empty.reason)
         const waiting = await call<Task[]>(client, 'list_tasks', { ...scope, needsIntervention: true })
         assert.deepEqual(
           waiting.map((t) => t.id),

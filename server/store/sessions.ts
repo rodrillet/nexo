@@ -1,0 +1,205 @@
+import { transaction } from './db.js'
+import type { Pool, PoolClient } from 'pg'
+import { z } from 'zod'
+import { fail, timerTotal } from '../management.js'
+import { type Session, type Task } from '../types.js'
+import { uuid, parse } from '../store-schemas.js'
+import {
+  sessionActive,
+  sessionJson,
+  mcp,
+  mcpActor,
+  providerFor,
+  rememberAgent,
+  checkInvitedAgent,
+  one,
+  lockProject,
+  record,
+} from '../store-support.js'
+
+export async function listSessions(
+  pool: Pool,
+  input: { projectId: string; taskId?: string },
+): Promise<Session[]> {
+  const { projectId, taskId } = parse(z.object({ projectId: uuid, taskId: uuid.optional() }), input)
+  const { rows } = await pool.query<{ session: Session }>(
+    `SELECT ${sessionJson} AS session FROM nexo_sessions s
+    JOIN nexo_tasks t ON s."taskId"=t.id WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL) AND ($2::uuid IS NULL OR t.id=$2)
+    ORDER BY s."lastSeenAt" DESC`,
+    [projectId, taskId],
+  )
+  return rows.map((r) => r.session)
+}
+
+export async function heartbeat(pool: Pool, processId: string) {
+  // An expired or superseded connection can never silently regain ownership.
+  await pool.query(
+    `UPDATE nexo_sessions s SET "lastSeenAt"=clock_timestamp()
+    WHERE "processId"=$1 AND ${sessionActive}`,
+    [processId],
+  )
+}
+
+export async function endSessions(pool: Pool, processId: string, taskId?: string) {
+  const { rowCount } = await pool.query(
+    `WITH closed AS (
+    UPDATE nexo_sessions s SET
+      "endedAt"=LEAST(statement_timestamp(),s."lastSeenAt"+interval '75 seconds'),
+      "lastSeenAt"=CASE WHEN ${sessionActive} THEN statement_timestamp() ELSE s."lastSeenAt" END
+    WHERE "processId"=$1 AND ($2::uuid IS NULL OR "taskId"=$2) AND "endedAt" IS NULL
+    RETURNING "taskId"
+  ) SELECT pg_notify('nexo_change',t."projectId"::text) FROM closed JOIN nexo_tasks t ON t.id=closed."taskId"`,
+    [processId, taskId],
+  )
+  return rowCount ?? 0
+}
+
+export async function releaseSession(pool: Pool, input: { taskId: string }) {
+  const { taskId } = parse(z.object({ taskId: uuid }), input)
+  const client = mcp.getStore() ?? fail(400, 'A liberação exige a própria conexão MCP.')
+  return transaction(pool, async (c) => {
+    const p = await lockProject(c, { taskId })
+    const { rows } = await c.query<{ id: string; agent: string; number: number }>(
+      `UPDATE nexo_sessions s SET "endedAt"=statement_timestamp(),"lastSeenAt"=statement_timestamp(),
+        "externalId"=COALESCE("externalId",$3)
+       FROM nexo_tasks t WHERE t.id=s."taskId" AND s."taskId"=$1 AND s."processId"=$2 AND ${sessionActive}
+       RETURNING s.id,s.agent,t.number`,
+      [taskId, client.processId, client.externalId],
+    )
+    const session = rows[0] ?? fail(409, 'A tarefa não está em execução nesta conexão.')
+    checkInvitedAgent(session.agent)
+    // Pausa o cronômetro sem mudar a versão: liberar não é edição da tarefa.
+    await c.query(
+      `UPDATE nexo_tasks SET "elapsedSeconds"=${timerTotal},"timerStartedAt"=NULL
+      WHERE id=$1 AND "timerStartedAt" IS NOT NULL`,
+      [taskId],
+    )
+    await record(
+      c,
+      p.id,
+      session.agent,
+      'liberou a sessão de ' + p.key + '-' + session.number,
+      taskId,
+      null,
+      session.id,
+      { eventKind: 'release' },
+    )
+    return { released: true }
+  })
+}
+
+// Called only with the project's write lock. Task changes and session
+// transitions either commit together or roll back together.
+export async function track(
+  c: PoolClient,
+  task: Task,
+  actor: string,
+  operation: 'create' | 'claim' | 'edit' | 'note',
+  old?: Task,
+  replaceSessionId?: string,
+) {
+  const caller = mcp.getStore()
+  const identity = caller?.operation?.startsWith('github_') ? undefined : caller
+  const { projectId, id: taskId } = task
+  if (
+    task.assignee &&
+    (operation === 'create' ||
+      operation === 'claim' ||
+      (operation === 'edit' && old?.assignee !== task.assignee))
+  ) {
+    await rememberAgent(c, projectId, task.assignee, providerFor(task.assignee))
+  }
+  if (!identity) {
+    if (replaceSessionId) fail(400, 'A transferência exige uma conexão MCP.')
+    if (
+      operation === 'edit' &&
+      old &&
+      (task.status !== 'doing' || old.assignee !== task.assignee || task.intervention)
+    ) {
+      await c.query(
+        `UPDATE nexo_sessions SET "endedAt"=LEAST(clock_timestamp(),"lastSeenAt"+interval '75 seconds')
+        WHERE "taskId"=$1 AND "endedAt" IS NULL`,
+        [taskId],
+      )
+    }
+    if (operation === 'claim' && task.lastAgent !== actor) {
+      task.lastAgent = actor
+      await c.query('UPDATE nexo_tasks SET "lastAgent"=$2 WHERE id=$1', [taskId, actor])
+    }
+    return { actor, sessionId: null }
+  }
+
+  const { processId, client, externalId } = identity
+  const { rows } = await c.query<{ session: Session }>(
+    `SELECT ${sessionJson} AS session FROM nexo_sessions s
+    WHERE "taskId"=$1 AND "endedAt" IS NULL FOR UPDATE`,
+    [taskId],
+  )
+  const current = rows[0]?.session
+  const own = current?.active && current.processId === processId
+  const provider = providerFor(client)
+  if (!identity.authenticated && actor === 'Você') {
+    actor = own ? current.agent : mcpActor(actor)
+  }
+  if (replaceSessionId && (!current?.active || current.id !== replaceSessionId)) {
+    fail(409, 'A sessão mudou. Consulte list_sessions antes de transferir.')
+  }
+  if (current?.active && !own && !replaceSessionId && operation !== 'note') {
+    fail(
+      409,
+      'Outra sessão está executando a tarefa. Use list_sessions antes de solicitar uma transferência.',
+    )
+  }
+  if (own && operation !== 'note' && actor !== current.agent && operation === 'edit') {
+    fail(409, 'O autor não corresponde ao agente desta sessão.')
+  }
+  const running = task.status === 'doing' && !task.intervention && task.assignee === actor
+  let sessionId: string
+  if (own && actor === current.agent) {
+    sessionId = current.id
+    await c.query(
+      `UPDATE nexo_sessions SET "lastSeenAt"=statement_timestamp(),
+      "externalId"=COALESCE("externalId",$2),
+      "endedAt"=CASE WHEN $3::boolean THEN NULL ELSE statement_timestamp() END WHERE id=$1`,
+      [sessionId, externalId, running || operation === 'note'],
+    )
+  } else {
+    if (current && operation !== 'note') {
+      await c.query(
+        `UPDATE nexo_sessions SET "endedAt"=LEAST(clock_timestamp(),"lastSeenAt"+interval '75 seconds')
+        WHERE id=$1`,
+        [current.id],
+      )
+    }
+    await rememberAgent(c, projectId, actor, provider)
+    sessionId = (
+      await one<{ id: string }>(
+        c,
+        `INSERT INTO nexo_sessions
+      ("processId","taskId",agent,client,"externalId",model,"startedAt","lastSeenAt","endedAt")
+      VALUES ($1,$2,$3,$4,$5,$7,statement_timestamp(),statement_timestamp(),
+        CASE WHEN $6::boolean THEN NULL ELSE statement_timestamp() END) RETURNING id`,
+        [processId, taskId, actor, client, externalId, running && operation !== 'note', identity.model],
+      )
+    ).id
+  }
+  const created = operation === 'create'
+  const started =
+    task.startedAt && !old?.startedAt && (created || operation === 'edit' || operation === 'claim')
+  if (created || started) {
+    if (created) {
+      task.createdSessionId = sessionId
+      task.createdBy = actor
+    }
+    if (started) task.startedSessionId = sessionId
+    await c.query(
+      `UPDATE nexo_tasks SET "createdSessionId"=$2,"startedSessionId"=$3,"createdBy"=$4 WHERE id=$1`,
+      [taskId, task.createdSessionId, task.startedSessionId, task.createdBy],
+    )
+  }
+  if (task.lastAgent !== actor) {
+    task.lastAgent = actor
+    await c.query('UPDATE nexo_tasks SET "lastAgent"=$2 WHERE id=$1', [taskId, actor])
+  }
+  return { actor, sessionId }
+}

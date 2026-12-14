@@ -14,7 +14,7 @@ import {
 } from './icons'
 import type { Project } from '../server/types'
 import { Overlay, Logo, ProjectIcon, github, call, type Run, type GH, type Init } from './ui'
-import { StepsNav, useWorkspace, Select, native } from './controls'
+import { StepsNav, useWorkspace, Select, copy } from './controls'
 import { AgentForm } from './task-flow'
 import { RepositoryMonitor } from './github'
 export function GitHubPanel({
@@ -148,7 +148,7 @@ function CopyText({
       onClick={async () => {
         try {
           const s = typeof content === 'string' ? content : await content()
-          if (!native('nexoCopy', s)) await navigator.clipboard.writeText(s)
+          if (!(await copy(s))) throw new Error('Não foi possível copiar.')
           setDone('Copiado')
         } catch {
           setDone('Erro ao copiar')

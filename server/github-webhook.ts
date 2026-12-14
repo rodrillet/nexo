@@ -26,6 +26,7 @@ const events = new Set([
   'issues',
   'issue_comment',
   'pull_request_review_comment',
+  'pull_request_review',
 ])
 
 // As credenciais são exclusivas do serviço remoto. Nunca faça uma chamada à API
