@@ -474,7 +474,7 @@ export function Board({
           </button>
         )}
         <Pop
-          title="Responsável"
+          title={'Responsável · ' + (agent ? (agent === '-' ? 'Sem responsável' : agent) : 'Todos')}
           className="avatars"
           button={
             <>
@@ -580,7 +580,7 @@ export function Board({
           )}
         </div>
         <Pop
-          title="Ordenar"
+          title={'Ordenar · ' + sort}
           selected={sort !== sorts[0]}
           button={
             <>

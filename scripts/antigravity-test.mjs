@@ -5,7 +5,11 @@ export async function antigravityTest(page, shot, url) {
   const panel = page.getByRole('dialog', { name: 'Conectar agentes por MCP' })
   // Itens de menu de contexto têm role=menuitem; os demais, role=button.
   const button = (name, root = panel) =>
-    root.getByRole('button', { name, exact: true }).or(root.getByRole('menuitem', { name, exact: true }))
+    root
+      .getByRole('button', { name, exact: true })
+      .or(root.getByRole('menuitem', { name, exact: true }))
+      .or(root.getByRole('tab', { name, exact: true }))
+      .or(root.getByRole('menuitemradio', { name, exact: true }))
   const init = await (await page.request.post(url + 'init', { data: {} })).json()
   const cli = init.config.mcpServers.nexo
   const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"

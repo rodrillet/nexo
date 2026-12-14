@@ -41,6 +41,8 @@ try {
     page
       .getByRole('button', { name, exact: true })
       .or(page.getByRole('menuitem', { name, exact: true }))
+      .or(page.getByRole('tab', { name, exact: true }))
+      .or(page.getByRole('menuitemradio', { name, exact: true }))
       .first()
   const shot = async (name, pageOverride) => {
     const target = pageOverride || page

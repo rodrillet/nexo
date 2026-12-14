@@ -19,6 +19,8 @@ export async function workspaceTest(page, shot) {
     locator
       .getByRole('button', { name, exact: true })
       .or(locator.getByRole('menuitem', { name, exact: true }))
+      .or(locator.getByRole('tab', { name, exact: true }))
+      .or(locator.getByRole('menuitemradio', { name, exact: true }))
       .first()
   const esc = () => page.keyboard.press('Escape')
   const clients = []

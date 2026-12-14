@@ -575,7 +575,7 @@ function App() {
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
   const alert = toast.text ? (
-    <div role={toast.error ? 'alert' : 'status'} className={'toast ' + (toast.error ? 'error' : '')}>
+    <div role={toast.error ? 'alert' : undefined} className={'toast ' + (toast.error ? 'error' : '')}>
       {toast.error ? <CircleAlert aria-hidden /> : <Check aria-hidden />}
       {toast.text}
       <button className="icon" aria-label="Fechar aviso" onClick={() => setToast({ text: '', error: false })}>
@@ -1355,7 +1355,11 @@ function App() {
             projects={data.projects}
           />
         )}
-        {toast.error && modal && dialog ? createPortal(alert, modal) : alert}
+        {toast.error && (modal && dialog ? createPortal(alert, modal) : alert)}
+        {/* Sempre montada: leitores de tela só anunciam mudanças em regiões que já existiam. */}
+        <div role="status" aria-live="polite">
+          {!toast.error && alert}
+        </div>
       </div>
     </Workspace.Provider>
   )

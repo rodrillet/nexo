@@ -4,6 +4,8 @@ export async function manageTest(page, shot, url, browser) {
     el
       .getByRole('button', { name, exact: true })
       .or(el.getByRole('menuitem', { name, exact: true }))
+      .or(el.getByRole('tab', { name, exact: true }))
+      .or(el.getByRole('menuitemradio', { name, exact: true }))
       .first()
   const dialog = page.locator('dialog[open]').last()
   const esc = () => page.keyboard.press('Escape')

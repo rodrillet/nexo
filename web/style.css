@@ -1076,10 +1076,11 @@ textarea {
   min-height: 58px;
 }
 textarea:focus,
-input:focus {
+input:not([type='checkbox']):not([type='radio']):focus {
   border-color: var(--accent);
   outline: none !important;
 }
+
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
