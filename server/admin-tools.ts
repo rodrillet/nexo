@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { adminEnabled, propose } from './admin-permissions.js'
 import { manageAccess } from './members.js'
 import { health } from './health.js'
+import { addWebhook, listWebhooks, removeWebhook } from './webhooks.js'
 import type { Store } from './store.js'
 
 const access = z
@@ -16,6 +17,15 @@ const access = z
   })
   .strict()
 const empty = z.object({}).strict()
+const hooks = z
+  .object({
+    projectId: z.uuid(),
+    operation: z.enum(['list', 'add', 'remove']),
+    url: z.string().optional(),
+    id: z.uuid().optional(),
+    confirm: z.literal(true).optional(),
+  })
+  .strict()
 export const adminActions = {
   system_health: {
     description: 'Consulte PostgreSQL, o último backup verificado e os sinais do MCP remoto e Redis.',
@@ -60,6 +70,25 @@ export const adminActions = {
       if (result.members && result.audit)
         return operation === 'list' ? result.members : result.audit.slice(0, 20)
       throw Error('Resposta inesperada.')
+    },
+  },
+  manage_webhooks: {
+    description:
+      'Administração pessoal ativada no Mac. Liste, cadastre (url https, devolve o segredo uma vez) ou remova (id com confirm) webhooks de saída do projeto. Cada atividade é enviada assinada em X-Nexo-Signature-256. Publicação externa: só com autorização explícita.',
+    readOnly: false,
+    schema: hooks,
+    async run(store: Store, input: unknown) {
+      const { projectId, operation, url, id, confirm } = hooks.parse(input)
+      if (!adminEnabled(projectId, store.pool))
+        throw Object.assign(Error('Ative Administração via MCP em Permissões dos agentes neste Mac.'), {
+          status: 403,
+        })
+      if (operation === 'add') return addWebhook(store.pool, { projectId, url })
+      if (operation === 'remove') {
+        z.literal(true).parse(confirm)
+        return removeWebhook(store.pool, { projectId, id })
+      }
+      return listWebhooks(store.pool, { projectId })
     },
   },
 }
