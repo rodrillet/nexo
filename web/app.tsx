@@ -51,6 +51,8 @@ import {
   type Run,
   type GH,
   titleKey,
+  useTheme,
+  systemTheme,
 } from './ui'
 import { ProjectForm, TaskView, Find } from './editors'
 import { MCP, GitHubPanel } from './panels'
@@ -146,6 +148,7 @@ function App() {
     if (data && !p && projects.length && current === chosen.current) switchTo(projects[0])
   }, [data, p, prefs.hidden])
   const actor = prefs.name || 'Você'
+  const theme = useTheme(prefs.theme)
   // Valor estável: toasts e menus do App não re-renderizam todos os consumidores do quadro.
   const workspace = useMemo(
     () => ({
@@ -219,6 +222,11 @@ function App() {
       chosen.current = project
       setCurrent(project)
       setData(info)
+      if (openAfter.current) {
+        const target = info.tasks.find((t) => t.id === openAfter.current)
+        openAfter.current = undefined
+        if (target) open(target)
+      }
       if (jump.current?.projectId === project) {
         const pending = jump.current
         jump.current = undefined
@@ -246,7 +254,14 @@ function App() {
     let debounce = 0,
       background = 0,
       changes = 0
-    const updateInbox = () => void box.check().catch(() => {})
+    // Falhas em segundo plano aparecem uma vez por minuto, sem inundar a tela.
+    let warned = 0
+    const stale = (what: string) => {
+      if (Date.now() - warned < 60000) return
+      warned = Date.now()
+      message(what + ' desatualizadas. O Nexo tenta de novo sozinho.', true)
+    }
+    const updateInbox = () => void box.check().catch(() => stale('Pendências'))
     const backgroundChange = () => {
       clearTimeout(background)
       const version = ++changes
@@ -256,7 +271,7 @@ function App() {
           .then((projects) => {
             if (changes === version) setData((prev) => (prev ? { ...prev, projects } : prev))
           })
-          .catch(() => {})
+          .catch(() => stale('Listas de projetos'))
       }, 80)
     }
     const schedule = () => {
@@ -472,6 +487,17 @@ function App() {
     setId(t.id)
     show('task')
   }
+  // Abre uma tarefa de outro projeto: troca o quadro e abre quando o snapshot chegar.
+  const openAfter = useRef<string | undefined>(undefined)
+  function jumpTo(projectId: string, taskId: string) {
+    const task = projectId === current ? tasks.find((t) => t.id === taskId) : undefined
+    if (task) return open(task)
+    const target = data?.projects.find((x) => x.id === projectId)
+    if (!target) return message('Projeto não encontrado ou oculto.', true)
+    openAfter.current = taskId
+    show('')
+    switchTo(target)
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!ready.current || document.querySelector('dialog[open]')) return
@@ -545,10 +571,10 @@ function App() {
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
   const alert = toast.text ? (
-    <div role="status" className={'toast ' + (toast.error ? 'error' : '')}>
-      {toast.error ? <CircleAlert /> : <Check />}
+    <div role={toast.error ? 'alert' : 'status'} className={'toast ' + (toast.error ? 'error' : '')}>
+      {toast.error ? <CircleAlert aria-hidden /> : <Check aria-hidden />}
       {toast.text}
-      <button className="icon" onClick={() => setToast({ text: '', error: false })}>
+      <button className="icon" aria-label="Fechar aviso" onClick={() => setToast({ text: '', error: false })}>
         <X />
       </button>
     </div>
@@ -561,13 +587,13 @@ function App() {
   }, [toast, dialog])
   if (init && !init.configured)
     return (
-      <div className="app onboarding" data-theme={prefs.theme || 'dark'}>
+      <div className="app onboarding" data-theme={theme}>
         <Setup init={init} first />
       </div>
     )
   if (!data || !init)
     return (
-      <div className="startup">
+      <div className="startup" data-theme={init ? theme : systemTheme()}>
         <img src="mark.svg" width="40" alt="Nexo" />
         {error ? (
           <>
@@ -623,7 +649,7 @@ function App() {
         }}
         data-density={prefs.density || 'normal'}
         className={'app ' + (init.desktop ? 'desktop ' : '') + (sidebar ? '' : 'collapsed')}
-        data-theme={prefs.theme || 'dark'}
+        data-theme={theme}
       >
         {menu && (
           <ContextMenu anchor={menu} close={() => setMenu(undefined)}>
@@ -1311,7 +1337,7 @@ function App() {
             eventId={data.activity.find((a) => a.taskId === id)?.id}
           />
         )}
-        {p && dialog === 'search' && <Find {...{ p, tasks, open, close }} />}
+        {p && dialog === 'search' && <Find {...{ p, tasks, open, close, jump: jumpTo }} />}
         {p && dialog === 'github' && (
           <GitHubPanel {...{ p, gh, close, run }} edit={() => show('edit')} recheck={githubCheck} />
         )}

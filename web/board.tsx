@@ -37,7 +37,7 @@ import {
   type Prefs,
   type Run,
 } from './ui'
-import { useWorkspace, native } from './controls'
+import { useWorkspace, native, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 export type BoardProps = {
   p: Project
@@ -113,7 +113,9 @@ export function Board({
   const running = new Map(sessions.filter((s) => s.active).map((s) => [s.taskId, s.agent]))
   const counts = new Map<string, number>()
   for (const e of git) counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
-  const [view, V] = useState('board'),
+  // Modo e colunas recolhidas voltam por projeto ao trocar de quadro ou reabrir o app.
+  const layout = prefs.layouts?.[p.id]
+  const [view, setView] = useState<'board' | 'list'>(layout?.view ?? 'board'),
     [sort, S] = useState(sorts[0]),
     [priority, P] = useState<string[]>([]),
     [label, L] = useState<string[]>([]),
@@ -122,9 +124,50 @@ export function Board({
     [filter, H] = useState(false)
   const [moving, M] = useState<Task>(),
     [hover, U] = useState(''),
-    [collapsed, C] = useState<string[]>([]),
-    [menu, A] = useState<{ task: Task; x: number; y: number }>(),
+    [collapsed, setCollapsed] = useState<string[]>(layout?.collapsed ?? []),
+    [menu, setMenu] = useState<{ task: Task; x: number; y: number }>(),
+    [menuPanel, setMenuPanel] = useState<'main' | 'move'>('main'),
     [remove, R] = useState<Task>()
+  const remember = (next: { view?: 'board' | 'list'; collapsed?: string[] }) =>
+    void save({
+      layouts: {
+        ...prefs.layouts,
+        [p.id]: { view: next.view ?? view, collapsed: next.collapsed ?? collapsed },
+      },
+    })
+  const V = (next: 'board' | 'list') => {
+    setView(next)
+    remember({ view: next })
+  }
+  const C = (next: string[]) => {
+    setCollapsed(next)
+    remember({ collapsed: next })
+  }
+  const A = (next?: { task: Task; x: number; y: number }) => {
+    setMenuPanel('main')
+    setMenu(next)
+  }
+  const [picked, setPicked] = useState<string[]>([])
+  const pickCard = (id: string) =>
+    setPicked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
+  const pickedTasks = cards.filter((t) => picked.includes(t.id) && !t.locked)
+  /** Aplica a mesma mudança a cada tarefa selecionada, uma por vez, com a versão de cada uma. */
+  async function batch(change: Record<string, unknown>, text: string) {
+    const list = pickedTasks
+    setPicked([])
+    for (const [i, t] of list.entries())
+      await run(
+        'update_task',
+        { taskId: t.id, version: t.version, actor, ...change },
+        i === list.length - 1 ? text.replace('{n}', String(list.length)) : undefined,
+      )
+  }
+  useEffect(() => {
+    if (!picked.length) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setPicked([])
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [picked.length])
   const bookmarks = prefs.bookmarks || [],
     preset = prefs.views?.[p.id]
   const panel = useRef<HTMLDivElement>(null)
@@ -270,8 +313,62 @@ export function Board({
       y,
     })
   }
+  const selection = picked.length ? (
+    <div className="batch-bar" role="toolbar" aria-label="Operações em lote">
+      <strong>
+        {pickedTasks.length} {pickedTasks.length === 1 ? 'tarefa selecionada' : 'tarefas selecionadas'}
+      </strong>
+      <Select
+        label="Mover selecionadas"
+        value=""
+        onChange={(id) => {
+          const col = p.columns.find((x) => x.id === id)
+          if (col)
+            void batch(
+              { status: col.status, columnId: col.id, beforeId: null },
+              '{n} tarefas movidas para ' + col.name,
+            )
+        }}
+        items={[
+          { value: '', label: 'Mover para…' },
+          ...p.columns.map((c) => ({ value: c.id, label: c.name })),
+        ]}
+      />
+      <Select
+        label="Atribuir selecionadas"
+        value=""
+        onChange={(name) => {
+          if (name) void batch({ assignee: name === '-' ? null : name }, '{n} tarefas atribuídas')
+        }}
+        items={[
+          { value: '', label: 'Atribuir a…' },
+          { value: '-', label: 'Sem responsável' },
+          ...agents.map((a) => ({ value: a, label: a })),
+        ]}
+      />
+      <Select
+        label="Prioridade das selecionadas"
+        value=""
+        onChange={(level) => {
+          if (level)
+            void batch(
+              { priority: level },
+              '{n} tarefas com prioridade ' + priorities[level as Task['priority']],
+            )
+        }}
+        items={[
+          { value: '', label: 'Prioridade…' },
+          ...Object.entries(priorities).map(([value, label]) => ({ value, label })),
+        ]}
+      />
+      <button className="btn" onClick={() => setPicked([])}>
+        Limpar seleção
+      </button>
+    </div>
+  ) : null
   return (
     <>
+      {selection}
       <div className="toolbar">
         <div className="switch">
           <button className={view === 'board' ? 'chosen' : ''} onClick={() => V('board')}>
@@ -522,10 +619,18 @@ export function Board({
                               e.stopPropagation()
                               show(t, e.clientX, e.clientY)
                             }}
-                            onClick={() => open(t)}
+                            onClick={(e) => {
+                              // ⌘ ou Shift seleciona para operações em lote; clique simples abre.
+                              if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                                e.preventDefault()
+                                pickCard(t.id)
+                              } else open(t)
+                            }}
+                            aria-pressed={picked.includes(t.id) || undefined}
                             style={{ '--tone': t.color || c.color } as CSSProperties}
                             className={[
                               'task',
+                              picked.includes(t.id) ? 'picked' : '',
                               moving?.id === t.id ? 'moving' : '',
                               hover === t.id ? 'before' : '',
                               t.status === 'done' ? 'finished' : '',
@@ -688,61 +793,125 @@ export function Board({
           <b>
             {titleKey(p, menu.task)} · {menu.task.title}
           </b>
-          <button
-            className="option"
-            onClick={() => {
-              open(menu.task)
-              A(undefined)
-            }}
-          >
-            <ClipboardList size={15} />
-            Abrir detalhes
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              const key = titleKey(p, menu.task)
-              if (!native('nexoCopy', key)) void navigator.clipboard.writeText(key)
-              A(undefined)
-            }}
-          >
-            <Copy size={15} />
-            Copiar chave
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              void save({ bookmarks: toggle(bookmarks, menu.task.id) })
-              A(undefined)
-            }}
-          >
-            <Bookmark />
-            {bookmarks.includes(menu.task.id) ? 'Remover dos favoritos' : 'Favoritar tarefa'}
-          </button>
-          <button
-            className="option"
-            onClick={() => {
-              const t = menu.task
-              const text = [
-                titleKey(p, t) + ' · ' + t.title,
-                t.description,
-                'Próximo passo · ' + t.handoff,
-                ...t.steps.map((step) => '- [' + (step.done ? 'x' : ' ') + '] ' + step.title),
-              ].join('\n')
-              if (!native('nexoCopy', text)) void navigator.clipboard.writeText(text)
-              A(undefined)
-            }}
-          >
-            <Copy />
-            Copiar resumo em Markdown
-          </button>
-          <hr />
-          <TaskActions
-            t={menu.task}
-            {...{ run, p, actor }}
-            close={() => A(undefined)}
-            remove={() => R(menu.task)}
-          />
+          {menuPanel === 'move' ? (
+            <>
+              <small className="menu-group">Mover para</small>
+              {p.columns
+                .filter((c) => c.id !== (menu.task.columnId || menu.task.status))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    className="option"
+                    onClick={() => {
+                      void run('update_task', {
+                        taskId: menu.task.id,
+                        version: menu.task.version,
+                        status: c.status,
+                        columnId: c.id,
+                        beforeId: null,
+                        actor,
+                      })
+                      A(undefined)
+                    }}
+                  >
+                    <i className="menu-dot" style={{ background: c.color }} aria-hidden />
+                    {c.name}
+                  </button>
+                ))}
+              <small className="menu-group">Prioridade</small>
+              {Object.entries(priorities)
+                .filter(([key]) => key !== menu.task.priority)
+                .map(([key, label]) => (
+                  <button
+                    key={key}
+                    className="option"
+                    onClick={() => {
+                      void run('update_task', {
+                        taskId: menu.task.id,
+                        version: menu.task.version,
+                        priority: key,
+                        actor,
+                      })
+                      A(undefined)
+                    }}
+                  >
+                    <PriorityIcon value={key as Task['priority']} />
+                    {label}
+                  </button>
+                ))}
+            </>
+          ) : (
+            <>
+              <button
+                className="option"
+                onClick={() => {
+                  open(menu.task)
+                  A(undefined)
+                }}
+              >
+                <ClipboardList size={15} />
+                Abrir detalhes
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  const key = titleKey(p, menu.task)
+                  if (!native('nexoCopy', key)) void navigator.clipboard.writeText(key)
+                  A(undefined)
+                }}
+              >
+                <Copy size={15} />
+                Copiar chave
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  void save({ bookmarks: toggle(bookmarks, menu.task.id) })
+                  A(undefined)
+                }}
+              >
+                <Bookmark />
+                {bookmarks.includes(menu.task.id) ? 'Remover dos favoritos' : 'Favoritar tarefa'}
+              </button>
+              <button
+                className="option"
+                onClick={() => {
+                  const t = menu.task
+                  const text = [
+                    titleKey(p, t) + ' · ' + t.title,
+                    t.description,
+                    'Próximo passo · ' + t.handoff,
+                    ...t.steps.map((step) => '- [' + (step.done ? 'x' : ' ') + '] ' + step.title),
+                  ].join('\n')
+                  if (!native('nexoCopy', text)) void navigator.clipboard.writeText(text)
+                  A(undefined)
+                }}
+              >
+                <Copy />
+                Copiar resumo em Markdown
+              </button>
+              {!menu.task.locked && !p.locked && (
+                <button
+                  className="option"
+                  onClick={(e) => {
+                    // Troca o conteúdo do menu sem fechá-lo.
+                    e.stopPropagation()
+                    setMenuPanel('move')
+                  }}
+                >
+                  <ArrowRightLeft size={15} />
+                  Mover ou priorizar…
+                </button>
+              )}
+              <hr />
+              <TaskActions
+                t={menu.task}
+                {...{ run, p, actor }}
+                close={() => A(undefined)}
+                remove={() => R(menu.task)}
+              />
+            </>
+          )}
         </ContextMenu>
       )}
       {remove && <Confirm target={remove} run={run} actor={actor} close={() => R(undefined)} />}

@@ -38,6 +38,7 @@ import {
   type Task,
   type UpdateProject,
   type UpdateTask,
+  type TaskTemplate,
 } from './types.js'
 
 import {
@@ -177,8 +178,33 @@ export class Store implements Storage {
     })
   }
 
+  /** Preenche a nova tarefa com o modelo do projeto; campos enviados têm prioridade. */
+  private async withTemplate(input: CreateTask & { template?: string }) {
+    if (!input || typeof input !== 'object' || !input.template) return input
+    const { template, ...rest } = input
+    const { rows } = await this.pool.query<{ t: TaskTemplate | null }>(
+      `SELECT (SELECT x FROM jsonb_array_elements(templates) x WHERE x->>'name'=$2) AS t
+       FROM nexo_projects WHERE id=$1::uuid`,
+      [parse(uuid, input.projectId), template],
+    )
+    const t = rows[0]?.t ?? fail(404, 'Modelo não encontrado neste projeto.')
+    return {
+      ...(t.title ? { title: t.title } : {}),
+      description: t.description,
+      steps: t.steps.map((title) => ({ title, done: false })),
+      labels: t.labels,
+      priority: t.priority,
+      ...rest,
+    } as CreateTask
+  }
+
   async migrate() {
     await applyMigration(this.pool, '001-core', schema)
+    await applyMigration(
+      this.pool,
+      '005-templates',
+      `ALTER TABLE nexo_projects ADD COLUMN IF NOT EXISTS templates jsonb NOT NULL DEFAULT '[]'::jsonb`,
+    )
   }
 
   // Scope the caller to one request, including concurrent Streamable HTTP
@@ -676,6 +702,27 @@ export class Store implements Storage {
     return rows[0] ?? fail(404, 'Tarefa não encontrada.')
   }
 
+  /** Atividade do projeto do mais recente ao mais antigo, por cursor (createdAt, id). */
+  async activityPage(input: unknown) {
+    const { projectId, cursor, limit } = parse(
+      z.object({
+        projectId: uuid,
+        cursor: z.object({ at: z.iso.datetime({ offset: true }), id: uuid }).nullish(),
+        limit: z.number().int().min(1).max(500).default(200),
+      }),
+      input,
+    )
+    const { rows } = await this.pool.query<{ a: Activity }>(
+      `SELECT to_jsonb(a) AS a FROM nexo_activity a WHERE "projectId"=$1
+       ${cursor ? 'AND ("createdAt",id) < ($3::timestamptz,$4::uuid)' : ''}
+       ORDER BY "createdAt" DESC,id DESC LIMIT $2`,
+      [projectId, limit + 1, ...(cursor ? [cursor.at, cursor.id] : [])],
+    )
+    const items = rows.slice(0, limit).map((r) => r.a)
+    const last = items.at(-1)
+    return { items, next: rows.length > limit && last ? { at: last.createdAt, id: last.id } : null }
+  }
+
   /** Etiquetas em uso no projeto, com cor e contagem. */
   async listLabels(input: { projectId: string }) {
     const { projectId } = parse(z.object({ projectId: uuid }), input)
@@ -808,6 +855,7 @@ export class Store implements Storage {
         data.version !== undefined ||
         data.columns ||
         data.labelColors ||
+        data.templates ||
         data.pauseOnReview !== undefined ||
         policy ||
         stateChange
@@ -853,7 +901,8 @@ export class Store implements Storage {
         c,
         `UPDATE nexo_projects p
         SET name=$2,description=$3,color=$4,repo=$5,"updatedAt"=clock_timestamp(),version=version+1,
-          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11,"pauseOnReview"=$12 WHERE id=$1
+          columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11,"pauseOnReview"=$12,
+          templates=$13 WHERE id=$1
         RETURNING to_jsonb(p) AS project`,
         [
           old.id,
@@ -868,6 +917,7 @@ export class Store implements Storage {
           p.locked,
           p.archived,
           p.pauseOnReview,
+          JSON.stringify(p.templates ?? []),
         ],
       )
       const action =
@@ -1061,7 +1111,7 @@ export class Store implements Storage {
   }
 
   async createTask(input: CreateTask, creationId?: string) {
-    const t = parse(newTask, input)
+    const t = parse(newTask, await this.withTemplate(input))
     return this.transaction(async (c) => {
       const project = await lockProject(c, t)
       const column = destination(project, input)

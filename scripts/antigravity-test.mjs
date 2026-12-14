@@ -3,7 +3,9 @@ import { strict as assert } from 'node:assert'
 // Use o projeto de demonstração apenas no PostgreSQL temporário da suíte.
 export async function antigravityTest(page, shot, url) {
   const panel = page.getByRole('dialog', { name: 'Conectar agentes por MCP' })
-  const button = (name, root = panel) => root.getByRole('button', { name, exact: true })
+  // Itens de menu de contexto têm role=menuitem; os demais, role=button.
+  const button = (name, root = panel) =>
+    root.getByRole('button', { name, exact: true }).or(root.getByRole('menuitem', { name, exact: true }))
   const init = await (await page.request.post(url + 'init', { data: {} })).json()
   const cli = init.config.mcpServers.nexo
   const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"

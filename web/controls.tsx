@@ -15,6 +15,22 @@ export const Workspace = createContext<{
   photo?: string | null
 }>({ recipients: [], tasks: [], agents: [], sessions: [], git: [], actor: '' })
 export const useWorkspace = () => useContext(Workspace)
+/** Salva um arquivo: no app usa o painel nativo do macOS, no navegador baixa o arquivo. */
+export function saveFile(name: string, text: string, type = 'text/csv') {
+  if (native('nexoSave', JSON.stringify({ name, text }))) return
+  const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+/** Linhas em CSV com aspas quando preciso; BOM para o Excel reconhecer UTF-8. */
+export function csv(rows: (string | number | null | undefined)[][]) {
+  const cell = (v: string | number | null | undefined) => {
+    const s = v == null ? '' : String(v)
+    return /[",\n;]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s
+  }
+  return '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\n')
+}
 export function native(name: string, data: string) {
   const bridge = (
     window as Window & {

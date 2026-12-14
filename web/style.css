@@ -72,7 +72,8 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
-.app[data-theme='light'] {
+.app[data-theme='light'],
+.startup[data-theme='light'] {
   color-scheme: light;
   --base: #f8f9fb;
   --side: #f1f2f6;
@@ -1244,6 +1245,39 @@ article p {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#find-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+}
+.find button.active {
+  background: var(--hover);
+}
+.find button em {
+  margin-left: auto;
+  flex: none;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--muted);
+}
+.find mark {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: inherit;
+  border-radius: 3px;
+}
+.find-group,
+.find-hint {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 8px 10px 4px;
+}
+.find-hint {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
 .toast {
   position: fixed;
   bottom: 22px;
@@ -1568,4 +1602,18 @@ article p {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.menu-group {
+  display: block;
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.menu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
 }

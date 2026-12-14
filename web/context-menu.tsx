@@ -65,12 +65,21 @@ export function ContextMenu({
       window.removeEventListener('blur', hide)
     }
   }, [anchor])
+  // A cada render: itens novos (painéis trocados no lugar) ganham o papel de menu
+  // e o foco volta ao primeiro item se o focado saiu da tela.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    for (const b of el.querySelectorAll('button'))
+      if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem')
+    if (document.activeElement === document.body) el.querySelector<HTMLButtonElement>('button')?.focus()
+  })
   const menu = (
     <div
       className="ctx menu"
       ref={ref}
       tabIndex={-1}
-      role="group"
+      role="menu"
       aria-label="Menu de contexto"
       onContextMenu={(e) => {
         e.preventDefault()

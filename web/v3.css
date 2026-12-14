@@ -605,3 +605,33 @@
     min-width: 38px;
   }
 }
+
+/* Seleção em lote: ⌘ ou Shift + clique nos cartões. */
+.batch-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: none;
+  margin: 0 var(--pad) 14px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+}
+.batch-bar > :not(strong):not(.btn) {
+  flex: 0 0 190px;
+  width: 190px;
+}
+.batch-bar strong {
+  margin-right: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.task.picked {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

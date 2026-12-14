@@ -28,6 +28,7 @@ export const newProject = projectFields.extend({
   allowedAgents: boardFields.allowedAgents.default([]),
   allowedProviders: boardFields.allowedProviders.default([]),
   labelColors: boardFields.labelColors.default({}),
+  templates: boardFields.templates.default([]),
   key: z
     .string()
     .trim()

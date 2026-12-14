@@ -345,6 +345,30 @@ export function TaskForm({
         <div className="flow-fields">
           {index === 0 && (
             <>
+              {!t && !!p.templates?.length && (
+                <label>
+                  Modelo
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const m = p.templates?.find((x) => x.name === e.target.value)
+                      if (!m) return
+                      if (m.title && !title) set('title')(m.title)
+                      set('description')(m.description)
+                      set('labels')(m.labels.join(', '))
+                      set('priority')(m.priority)
+                      set('steps')(m.steps.map((s) => ({ title: s, done: false })))
+                    }}
+                  >
+                    <option value="">Sem modelo</option>
+                    {p.templates.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 Título
                 <input

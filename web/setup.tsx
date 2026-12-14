@@ -550,7 +550,7 @@ export function Settings({
                 <div className="switch">
                   <button
                     type="button"
-                    className={prefs.theme !== 'light' ? 'chosen' : ''}
+                    className={!prefs.theme || prefs.theme === 'dark' ? 'chosen' : ''}
                     onClick={() => save({ theme: 'dark' })}
                   >
                     <Moon />
@@ -563,6 +563,14 @@ export function Settings({
                   >
                     <Sun />
                     Clara
+                  </button>
+                  <button
+                    type="button"
+                    className={prefs.theme === 'system' ? 'chosen' : ''}
+                    onClick={() => save({ theme: 'system' })}
+                  >
+                    <Monitor />
+                    Sistema
                   </button>
                 </div>
               </div>

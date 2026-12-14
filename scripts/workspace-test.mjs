@@ -15,7 +15,11 @@ export async function workspaceTest(page, shot) {
     NEXO_SSH_HOST: '',
     NEXO_DISABLE_GITHUB: '1',
   }
-  const button = (name, locator = page) => locator.getByRole('button', { name, exact: true }).first()
+  const button = (name, locator = page) =>
+    locator
+      .getByRole('button', { name, exact: true })
+      .or(locator.getByRole('menuitem', { name, exact: true }))
+      .first()
   const esc = () => page.keyboard.press('Escape')
   const clients = []
   const problems = []

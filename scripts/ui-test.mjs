@@ -37,7 +37,11 @@ try {
   page.on('console', (m) => {
     if (m.type() === 'error') console.log(m.text().slice(0, 140))
   })
-  const button = (name) => page.getByRole('button', { name, exact: true }).first()
+  const button = (name) =>
+    page
+      .getByRole('button', { name, exact: true })
+      .or(page.getByRole('menuitem', { name, exact: true }))
+      .first()
   const shot = async (name, pageOverride) => {
     const target = pageOverride || page
     await page.evaluate(() => document.fonts.ready)
@@ -68,6 +72,28 @@ try {
     await page.setViewportSize({ width: 1024, height: 670 })
     await shot('list-small')
     await page.setViewportSize({ width: 1440, height: 900 })
+    // O modo fica salvo por projeto: volte ao Kanban para os próximos passos.
+    await button('Kanban').click()
+    await page
+      .locator('[data-card]')
+      .nth(0)
+      .click({ modifiers: ['Shift'] })
+    await page
+      .locator('[data-card]')
+      .nth(1)
+      .click({ modifiers: ['Shift'] })
+    await page.locator('.batch-bar').waitFor()
+    await shot('batch')
+    await page.keyboard.press('Escape')
+    await page.locator('.batch-bar').waitFor({ state: 'detached' })
+    await page.keyboard.press('Meta+K')
+    await page.locator('.find input').fill('api')
+    await page.locator('.find [role=option]').first().waitFor()
+    await shot('search')
+    // O primeiro Esc limpa o campo de busca; o segundo fecha o painel.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.locator('.find').waitFor({ state: 'detached' })
     await button('Atividade').click()
     await shot('activity')
     await button('Métricas').click()

@@ -35,6 +35,21 @@ export const boardFields = {
       color,
     )
     .refine((dict) => Object.keys(dict).length <= 200),
+  templates: z
+    .array(
+      z
+        .object({
+          name: z.string().trim().min(1).max(80),
+          title: z.string().trim().max(512).default(''),
+          description: z.string().max(20000).default(''),
+          steps: z.array(z.string().trim().min(1).max(512)).max(50).default([]),
+          labels: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
+          priority: z.enum(['urgent', 'high', 'medium', 'low']).default('medium'),
+        })
+        .strict(),
+    )
+    .max(30)
+    .refine((list) => new Set(list.map((t) => t.name)).size === list.length, 'Use nomes únicos nos modelos.'),
 }
 export const taskOptions = {
   columnId: columnId.nullable(),
