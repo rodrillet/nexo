@@ -49,7 +49,13 @@ export function createMcpServer(
     const connection = await connect()
     if (stopped) throw Error('Conexão encerrada.')
     const tool = actions[name]
-    if (tool.readOnly) return tool.run(connection.store, input)
+    if (tool.readOnly) {
+      if (name === 'get_brief' || name === 'get_context') {
+        const client = server.server.getClientVersion()?.name.trim().slice(0, 120) || 'MCP'
+        await connection.store.checkRead(input as { agent?: string }, client)
+      }
+      return tool.run(connection.store, input)
+    }
     const supplied = sessionId.optional().parse((input as { clientSessionId?: unknown })?.clientSessionId)
     if (supplied && externalId && externalId !== supplied) {
       throw Object.assign(new Error('Esta conexão já pertence a outra sessão. Abra uma nova conexão MCP.'), {

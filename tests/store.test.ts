@@ -25,6 +25,19 @@ test(
     })
     const store = new Store(pool)
     await Promise.all([store.migrate(), new Store(pool).migrate()])
+    await t.test('Leitura com agente declarado respeita a restrição do projeto', async () => {
+      const { id: projectId } = await store.createProject({
+        key: 'RDX',
+        name: 'Leitura',
+        allowedAgents: ['Ana'],
+      })
+      await store.createAgent({ projectId, name: 'Ana', provider: 'Codex' })
+      await assert.rejects(store.checkRead({ projectId, agent: 'Zé' }, 'codex'), { status: 403 })
+      await store.checkRead({ projectId, agent: 'Ana' }, 'codex')
+      await store.checkRead({ projectId }, 'codex')
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
     await t.test('Migração registra o checksum e só reaplica quando o SQL muda', async () => {
       const applied = async () =>
         (await pool.query(`SELECT checksum,"appliedAt" FROM nexo_schema_migrations WHERE id='001-core'`))

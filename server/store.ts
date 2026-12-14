@@ -135,6 +135,26 @@ export class Store implements Storage {
     }
   }
 
+  /**
+   * Leituras que declaram o agente (get_brief, get_context) respeitam allowedAgents e
+   * allowedProviders. No MCP local a identidade é declarada pelo cliente: é uma
+   * convenção cooperativa, não um limite de segurança. Para isolar, use convites.
+   */
+  async checkRead(input: { projectId?: string; taskId?: string; agent?: string }, client: string) {
+    if (!input?.agent) return
+    const c = await this.pool.connect()
+    try {
+      const { rows } = await c.query<{ p: Project }>(
+        `SELECT to_jsonb(p) AS p FROM nexo_projects p
+         WHERE id=COALESCE($1::uuid,(SELECT "projectId" FROM nexo_tasks WHERE id=$2::uuid))`,
+        [input.projectId ?? null, input.taskId ?? null],
+      )
+      if (rows[0]) await authorize(c, rows[0].p, input.agent, client)
+    } finally {
+      c.release()
+    }
+  }
+
   async migrate() {
     await applyMigration(this.pool, '001-core', schema)
   }
