@@ -58,6 +58,13 @@ export function githubWebhook(db: Pick<DB, 'pool' | 'store'>, config: unknown) {
       chunks.push(chunk)
     }
     const body = Buffer.concat(chunks)
+    // Autentica antes de interpretar o corpo: sem assinatura válida, nenhum JSON é lido
+    // e a resposta é sempre 401, sem revelar o formato esperado.
+    const supplied = Buffer.from(signature.slice(7), 'hex')
+    const target = mappings.find((x) =>
+      timingSafeEqual(createHmac('sha256', x.secret).update(body).digest(), supplied),
+    )
+    if (!target) return 401
     let raw: unknown
     try {
       raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body))
@@ -66,10 +73,11 @@ export function githubWebhook(db: Pick<DB, 'pool' | 'store'>, config: unknown) {
     }
     const payload = envelope.safeParse(raw)
     if (!payload.success) return 400
-    const target = byRepo.get(payload.data.repository.id)
-    if (!target || target.repo !== payload.data.repository.full_name) return 401
-    const hmac = createHmac('sha256', target.secret).update(body).digest()
-    if (!timingSafeEqual(hmac, Buffer.from(signature.slice(7), 'hex'))) return 401
+    if (
+      payload.data.repository.id !== target.repositoryId ||
+      target.repo !== payload.data.repository.full_name
+    )
+      return 401
     if (!events.has(kind)) return 204
     try {
       return await github.deliver({

@@ -161,6 +161,22 @@ export class Store implements Storage {
     }
   }
 
+  /** Apaga atividade e sessões encerradas mais antigas que days. Tarefas e notas ficam. */
+  async prune(input: { days: number }) {
+    const { days } = parse(z.object({ days: z.number().int().min(30).max(36500) }), input)
+    return this.transaction(async (c) => {
+      const activity = await c.query(
+        `DELETE FROM nexo_activity WHERE "createdAt" < now() - make_interval(days => $1)`,
+        [days],
+      )
+      const sessions = await c.query(
+        `DELETE FROM nexo_sessions WHERE "endedAt" IS NOT NULL AND "endedAt" < now() - make_interval(days => $1)`,
+        [days],
+      )
+      return { activity: activity.rowCount ?? 0, sessions: sessions.rowCount ?? 0 }
+    })
+  }
+
   async migrate() {
     await applyMigration(this.pool, '001-core', schema)
   }

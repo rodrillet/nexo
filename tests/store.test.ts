@@ -75,6 +75,26 @@ test(
       await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
       await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
     })
+    await t.test('Retenção apaga só atividade e sessões encerradas antigas', async () => {
+      const { id: projectId } = await store.createProject({ key: 'RET', name: 'Retenção' })
+      const { id: taskId } = await store.createTask({ projectId, title: 'Antiga' })
+      await pool.query(`UPDATE nexo_activity SET "createdAt"=now()-interval '400 days' WHERE "taskId"=$1`, [
+        taskId,
+      ])
+      await pool.query(
+        `INSERT INTO nexo_sessions ("taskId","processId",agent,client,"startedAt","endedAt")
+         VALUES ($1,gen_random_uuid(),'Ana','Codex',now()-interval '401 days',now()-interval '400 days'),
+                ($1,gen_random_uuid(),'Ana','Codex',now(),NULL)`,
+        [taskId],
+      )
+      await assert.rejects(store.prune({ days: 7 }), { status: 400 })
+      const removed = await store.prune({ days: 365 })
+      assert.ok(removed.activity >= 1)
+      assert.equal(removed.sessions, 1)
+      assert.equal((await store.getTask({ taskId })).totals.sessions, 1)
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
     await t.test('Leitura com agente declarado respeita a restrição do projeto', async () => {
       const { id: projectId } = await store.createProject({
         key: 'RDX',

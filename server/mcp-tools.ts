@@ -112,7 +112,8 @@ export function createMcpServer(
         annotations: {
           readOnlyHint: tool.readOnly,
           openWorldHint: name.startsWith('github_'),
-          destructiveHint: !tool.readOnly,
+          // Só operações que apagam ou sobrescrevem dados; criar e comentar são aditivos.
+          destructiveHint: !tool.readOnly && /^(purge|trash)_|^update_|^manage_access$/.test(name),
         },
       },
       async (input: unknown) => {

@@ -148,6 +148,14 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
     await close()
     throw Error('Não foi possível abrir o PostgreSQL. Verifique o acesso e as permissões do banco.')
   }
+  // Retenção opcional: NEXO_RETENTION_DAYS (mínimo 30) apaga atividade e sessões encerradas
+  // mais antigas que isso, uma vez ao conectar e depois a cada 24 h. Sem a variável, nada é apagado.
+  const retention = Number(process.env.NEXO_RETENTION_DAYS)
+  if (retention >= 30) {
+    const prune = () => void store.prune({ days: retention }).catch(() => {})
+    prune()
+    setInterval(prune, 86400000).unref()
+  }
   started?.()
   return { pool, store, close }
 }
