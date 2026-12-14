@@ -5,6 +5,7 @@ export const providers = [
   'Codex',
   'Claude',
   'Gemini',
+  'Antigravity',
   'Grokbot',
   'Grok',
   'Cursor',

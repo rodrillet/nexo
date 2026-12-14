@@ -2,6 +2,10 @@
 
 O Nexo registra três fatos separadamente. Quem criou a tarefa, quem iniciou a primeira execução e quem trabalha nela agora. Ao trocar de cliente, o próximo agente recebe o estado salvo no PostgreSQL. A conversa privada do cliente anterior continua no cliente de origem.
 
+## Para o Google Antigravity
+
+Conecte o [Antigravity CLI ou IDE](../README.md#conectar-agentes) e cadastre um agente com nome próprio, por exemplo Aurora, com o provedor `Antigravity`. Em uma transferência, defina `toAgent` como `Aurora`. Na sessão de destino, peça ao agente para consultar `get_brief` e executar `accept_handoff` com seu nome, o ID da tarefa e a versão retornada. Se as permissões do projeto limitam provedores ou nomes, autorize o Antigravity e o nome de destino. O modelo e o ID de sessão são opcionais e devem vir do cliente.
+
 ## Da sessão do Codex para o Claude
 
 1. No mesmo projeto, cadastre os nomes estáveis em `create_agent`. Neste exemplo, Vega usa Codex e Lua usa Claude. O proprietário pode limitar os nomes e provedores autorizados.

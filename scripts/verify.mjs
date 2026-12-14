@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { strict as assert } from 'node:assert'
 const app = process.argv.slice(2).find((x) => !x.startsWith('--')) || join(homedir(), 'Applications/Nexo.app')
-const client = new Client({ name: 'nexo-diagnostics', version: '0.5.0' })
+const client = new Client({ name: 'nexo-diagnostics', version: '0.5.1' })
 const transport = new StdioClientTransport({
   command: join(app, 'Contents/MacOS/node'),
   args: [join(app, 'Contents/Resources/mcp.cjs')],
@@ -16,10 +16,15 @@ const start = Date.now()
 try {
   await client.connect(transport)
   const version = client.getServerVersion()?.version
-  assert.equal(version, '0.5.0')
+  assert.equal(version, '0.5.1')
   console.log('MCP', version, 'pronto em', Date.now() - start, 'ms')
   const { tools } = await client.listTools()
   assert.equal(tools.length, 43)
+  const provider = tools.find((t) => t.name === 'create_agent')?.inputSchema.properties?.provider
+  assert.ok(provider?.enum?.includes('Antigravity'))
+  assert.ok(
+    readFileSync(join(app, 'Contents/Resources/public/antigravity-color.svg'), 'utf8').includes('<svg'),
+  )
   console.log(tools.length, 'ferramentas')
   for (const name of [
     'get_brief',
@@ -43,7 +48,7 @@ try {
     const http = new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: 'Bearer ' + token } },
     })
-    const local = new Client({ name: 'nexo-diagnostics', version: '0.5.0' })
+    const local = new Client({ name: 'nexo-diagnostics', version: '0.5.1' })
     try {
       await local.connect(http)
       assert.equal(local.getServerVersion()?.version, version)

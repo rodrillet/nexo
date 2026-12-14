@@ -181,7 +181,9 @@ function mcpActor(actor: string) {
   return provider === 'Outro' ? identity.client : provider
 }
 function providerFor(name: string): Provider {
-  return providers.find((p) => name.toLowerCase().includes(p.toLowerCase())) ?? 'Outro'
+  // O CLI se identifica por antigravity-client. O modelo declarado pode ser Gemini ou Claude.
+  if (/^(?:google[ ._-]+)?(?:antigravity|agy)(?:$|[ ./_-])/i.test(name)) return 'Antigravity'
+  return providers.find((p) => p !== 'Antigravity' && name.toLowerCase().includes(p.toLowerCase())) ?? 'Outro'
 }
 async function rememberAgent(
   c: PoolClient,

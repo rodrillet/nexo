@@ -1,6 +1,6 @@
 {
   "name": "nexo-desktop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "test:ui": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --full",
     "release": "bash macos/release.sh",
     "test:installer": "node scripts/build.mjs && bash scripts/test-installer.sh",
-    "test:flow": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --drafts --attention",
+    "test:flow": "node scripts/build.mjs && bash scripts/test-postgres.sh ui --antigravity --drafts --attention",
     "test:backup": "bash scripts/test-backup.sh",
     "benchmark": "bash scripts/test-postgres.sh bench",
     "test:vps": "node scripts/build.mjs && bash scripts/test-vps.sh",

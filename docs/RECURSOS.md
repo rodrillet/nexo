@@ -1,10 +1,14 @@
-# Nexo 0.5.0 · Guia de recursos
+# Nexo 0.5.1 · Guia de recursos
 
 O quadro abre no último projeto escolhido no Mac. Para começar um projeto, escolha uma sigla curta e cadastre os agentes pelo nome. Para que um agente retome o trabalho em outra sessão, peça que ele atualize o checklist e registre as decisões e o próximo passo na própria tarefa.
 
 [Instalação](../README.md#instalar-no-macos) · [Fluxo MCP](ARQUITETURA.md#ciclo-de-trabalho-por-mcp) · [GitHub](GITHUB.md) · [Outro computador ou VPS](VPS.md)
 
-## Novidades da versão 0.5.0
+## Novidades da versão 0.5.1
+
+Abra **Agentes MCP** e selecione **Antigravity CLI** para copiar o comando do Terminal ou **Antigravity IDE** para obter o JSON do editor. Em **Orquestração**, crie um agente ou selecione quem já trabalha com esse provedor. Verifique a política do projeto em **Permissões dos agentes**. Confira o [guia de conexão](../README.md#conectar-agentes).
+
+## Recursos da versão 0.5.0
 
 Em **Plano de trabalho**, digite um pedido e escolha o destinatário. Convites de edição com o mesmo nome têm identificadores diferentes. O portal permite resolver apenas o pedido dirigido ao próprio convite. O proprietário pode cancelar ou redirecionar o pedido pelo cartão. O sino no Mac reúne pedidos gerais e pessoais em projetos ativos. Abrir um pedido de projeto oculto também o recoloca na barra lateral.
 
@@ -31,7 +35,7 @@ Retome um rascunho ao voltar ao formulário no Mac. Ative a pausa opcional do cr
 | **Minhas tarefas** | Use ⌘⇧F para abrir tarefas pendentes do seu nome de perfil e pedidos de intervenção no projeto. O filtro Precisa de mim isola os pedidos. Registre a resposta antes de marcar uma solicitação como resolvida. |
 | **Projeto** | Edite os dados, bloqueie o trabalho e defina as etapas. Há quatro fases de fila e até 24 colunas. Cada etapa adicional pertence a uma fase. Ao remover uma coluna extra, seus cartões voltam à coluna base da fase. |
 | **Badges** | Cadastre cores por nome. Pessoas e agentes aplicam os mesmos nomes às tarefas. No MCP, envie a lista desejada em `labels`. Remover a cor personalizada preserva as etiquetas já usadas. |
-| **Agentes** | Cadastre um nome por agente. Codex, Claude, Gemini, Grokbot, Grok, Cursor e Copilot têm identificações próprias. Use Outro para os demais clientes MCP. Os filtros de nome e provedor se aplicam em conjunto. Uma seleção vazia libera aquele critério. |
+| **Agentes** | Cadastre um nome por agente. Codex, Claude, Gemini, Antigravity, Grokbot, Grok, Cursor e Copilot têm identificações próprias. Use Outro para os demais clientes MCP. Os filtros de nome e provedor se aplicam em conjunto. Uma seleção vazia libera aquele critério. |
 | **Acessos** | Emita uma chave por pessoa ou agente. Leitores e editores usam o portal. Agentes usam o MCP limitado ao projeto. A chave é exibida uma vez e vale até a revogação ou o vencimento. Cada convite representa uma identidade, inclusive se duas pessoas têm o mesmo nome. |
 | **Auditoria** | Filtre os últimos 250 registros por identidade. O histórico de trabalho fica separado dos convites, entradas no portal e escritas de convidados. Consultas rotineiras e recusas anteriores à autorização não têm cobertura completa. |
 | **Ocultos e lixeira** | Ocultar afeta só este Mac. Mover para a lixeira afeta todos. Use ⌘⇧L para restaurar ou apagar de vez. Restauração de projeto pode reativar convites válidos. A exclusão local preserva os dados do GitHub. |

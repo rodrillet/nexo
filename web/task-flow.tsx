@@ -29,8 +29,14 @@ import { Logo, Overlay, Status, PriorityIcon, priorities, time, titleKey, type R
 import { Select, StepsNav, Colors, Deadline, useWorkspace, native } from './controls'
 
 type Common = { p: Project; close: () => void; run: Run }
-export function AgentForm({ p, run, close, saved }: Common & { saved?: (a: Agent) => void }) {
-  const [provider, setProvider] = useState('Codex'),
+export function AgentForm({
+  p,
+  run,
+  close,
+  saved,
+  initialProvider = 'Codex',
+}: Common & { saved?: (a: Agent) => void; initialProvider?: (typeof providers)[number] }) {
+  const [provider, setProvider] = useState(initialProvider),
     [name, setName] = useState(''),
     [busy, setBusy] = useState(false)
   const { agents } = useWorkspace()

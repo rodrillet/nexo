@@ -59,7 +59,7 @@ Em mudanças na interface, confira os temas claro e escuro, a janela mínima de 
 
 Inclua um teste que reproduza a alteração. Descreva o comportamento observado e o esperado, os comandos executados e o impacto em projetos salvos. Em mudanças de banco, explique como preservar tarefas e históricos existentes. Para empacotar e validar uma versão, consulte [a distribuição para macOS](macos/RELEASE.md).
 
-Ao modificar as ferramentas MCP, confira os perfis pessoal e convidado separadamente. A versão 0.5.0 expõe 43 ferramentas pessoais e 19 para agentes convidados. Verifique a retomada entre sessões, a atribuição de modelo e os limites de acesso ao sistema de arquivos local. Consulte os guias de [handoff](docs/HANDOFF.md), [worktrees e caches](docs/ESPACO.md) e [instalação](docs/INSTALACAO.md).
+Ao modificar as ferramentas MCP, confira os perfis pessoal e convidado separadamente. A versão 0.5.1 expõe 43 ferramentas pessoais e 19 para agentes convidados. Verifique a retomada entre sessões, a atribuição de modelo e os limites de acesso ao sistema de arquivos local. Consulte os guias de [handoff](docs/HANDOFF.md), [worktrees e caches](docs/ESPACO.md) e [instalação](docs/INSTALACAO.md).
 
 ## Licença de contribuição
 

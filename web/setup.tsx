@@ -609,7 +609,7 @@ export function Settings({
             </>
           )}
           <footer>
-            <small>Nexo 0.5.0</small>
+            <small>Nexo 0.5.1</small>
             <div className="spacer" />
             <button className="btn primary" disabled={locked || !name.trim()}>
               Salvar

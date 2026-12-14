@@ -27,6 +27,7 @@ for (const family of ['geist', 'geist-mono'])
 for (const logo of [
   'claude-color',
   'gemini-color',
+  'antigravity-color',
   'codex-color',
   'openai',
   'cursor',

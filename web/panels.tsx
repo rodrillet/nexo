@@ -161,6 +161,21 @@ function CopyText({
     </button>
   )
 }
+const clients = [
+  ['codex', 'Codex', 'Terminal', 'Codex'],
+  ['claude', 'Claude Code', 'Terminal', 'Claude'],
+  ['agy', 'Antigravity CLI', 'Terminal · agy', 'Antigravity'],
+  ['antigravity', 'Antigravity IDE', 'Editor · JSON', 'Antigravity'],
+  ['json', 'Outro cliente', 'JSON · stdio', undefined],
+  ['http', 'Servidor local', 'HTTP · Bearer', undefined],
+] as const
+type Client = (typeof clients)[number]
+const cliCommands = {
+  codex: 'codex mcp add nexo -- ',
+  claude: 'claude mcp add --scope user nexo -- ',
+  agy: 'agy mcp add --type stdio nexo -- ',
+}
+
 export function MCP({
   init,
   close,
@@ -177,19 +192,31 @@ export function MCP({
   online: boolean
 }) {
   const { agents, sessions } = useWorkspace()
+  const existing = agents.find((a) => a.name === agent)
   const [index, go] = useState(0),
-    [method, choose] = useState('codex'),
-    [who, setAgent] = useState(agent && agent !== '-' ? agent : agents[0]?.name || ''),
+    [client, choose] = useState<Client>(() =>
+      existing ? (clients.find((c) => c[3] === existing.provider) ?? clients[4]) : clients[0],
+    ),
+    [selected, setAgent] = useState(existing?.name || ''),
     [add, show] = useState(false)
+  const [method, clientName, , provider] = client
+  const json = method === 'json' || method === 'antigravity'
+  const available = agents.filter((a) => !provider || a.provider === provider)
+  const who = available.find((a) => a.name === selected)?.name || available[0]?.name || ''
+  const blocked =
+    !!p &&
+    !!(
+      (provider && p.allowedProviders.length && !p.allowedProviders.includes(provider)) ||
+      (who && p.allowedAgents.length && !p.allowedAgents.includes(who))
+    )
   const cli = init.config.mcpServers.nexo
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
   const args = [cli.command, ...cli.args].map(quote).join(' ')
-  const config =
-    method === 'json'
-      ? JSON.stringify(init.config, null, 2)
-      : method === 'http'
-        ? init.mcpUrl || 'Servidor HTTP indisponível. Verifique a porta 47831.'
-        : (method === 'codex' ? 'codex mcp add nexo -- ' : 'claude mcp add --scope user nexo -- ') + args
+  const config = json
+    ? JSON.stringify(init.config, null, 2)
+    : method === 'http'
+      ? init.mcpUrl || 'Servidor HTTP indisponível. Verifique a porta 47831.'
+      : cliCommands[method] + args
   const prompt =
     p &&
     'Use o MCP nexo e o projeto ' +
@@ -213,27 +240,30 @@ export function MCP({
               </div>
               <h3>Onde você quer usar o Nexo?</h3>
               <div className="client-grid">
-                {[
-                  ['codex', 'Codex', 'Terminal'],
-                  ['claude', 'Claude Code', 'Terminal'],
-                  ['json', 'Outro cliente', 'JSON · stdio'],
-                  ['http', 'Servidor local', 'HTTP · Bearer'],
-                ].map(([id, label, sub]) => (
-                  <button key={id} aria-pressed={id === method} onClick={() => choose(id)}>
-                    {id === 'json' ? (
-                      <PlugZap />
-                    ) : id === 'http' ? (
-                      <Monitor />
-                    ) : (
-                      <Logo name={id} provider={id} size={26} />
-                    )}
-                    <div>
-                      <strong>{label}</strong>
-                      <small>{sub}</small>
-                    </div>
-                    {id === method && <Check className="end" />}
-                  </button>
-                ))}
+                {clients.map((option) => {
+                  const [id, label, sub, brand] = option
+                  return (
+                    <button
+                      key={id}
+                      aria-label={label}
+                      aria-pressed={id === method}
+                      onClick={() => choose(option)}
+                    >
+                      {id === 'json' ? (
+                        <PlugZap />
+                      ) : id === 'http' ? (
+                        <Monitor />
+                      ) : (
+                        <Logo name={label} provider={brand} size={26} />
+                      )}
+                      <div>
+                        <strong>{label}</strong>
+                        <small>{sub}</small>
+                      </div>
+                      {id === method && <Check className="end" />}
+                    </button>
+                  )
+                })}
               </div>
               <small>
                 Os clientes stdio podem iniciar o Nexo por conta própria. O servidor HTTP funciona enquanto o
@@ -244,20 +274,34 @@ export function MCP({
           {index === 1 && (
             <>
               <h3>
-                {method === 'json'
-                  ? 'Adicione o servidor ao JSON do cliente'
-                  : method === 'http'
-                    ? 'Configure um cliente Streamable HTTP'
-                    : 'Execute no Terminal uma vez'}
+                {method === 'antigravity'
+                  ? 'Conecte o Antigravity IDE'
+                  : method === 'agy'
+                    ? 'Conecte o Antigravity CLI'
+                    : method === 'json'
+                      ? 'Adicione o servidor ao JSON do cliente'
+                      : method === 'http'
+                        ? 'Configure um cliente Streamable HTTP'
+                        : 'Execute no Terminal uma vez'}
               </h3>
+              {method === 'agy' && (
+                <p>
+                  No Terminal, execute o comando uma vez. Ele cria ou atualiza a entrada <code>nexo</code> no
+                  Antigravity.
+                </p>
+              )}
+              {method === 'antigravity' && (
+                <p>
+                  Abra as configurações de servidores MCP do editor e edite o JSON. Se já houver outros
+                  servidores, adicione apenas a entrada <code>nexo</code> dentro de <code>mcpServers</code>.
+                </p>
+              )}
               <pre>{config}</pre>
               <div className="row">
                 {(method !== 'http' || init.mcpUrl) && (
                   <CopyText
                     content={config}
-                    text={
-                      method === 'http' ? 'Copiar URL' : method === 'json' ? 'Copiar JSON' : 'Copiar comando'
-                    }
+                    text={method === 'http' ? 'Copiar URL' : json ? 'Copiar JSON' : 'Copiar comando'}
                   />
                 )}
                 {method === 'http' && init.mcpUrl && (
@@ -268,39 +312,64 @@ export function MCP({
                 )}
               </div>
               <p>
-                {method === 'http'
-                  ? 'Informe a chave no campo Bearer do cliente. Ela concede acesso aos seus projetos e às ferramentas do GitHub. Mantenha-a privada.'
-                  : 'Se o servidor nexo já estiver registrado, abra uma nova sessão. Peça ao agente para usar list_projects e confirmar o projeto correto.'}
+                {method === 'agy' ? (
+                  <>
+                    Confira com <code>agy mcp list</code>. Abra uma nova sessão e peça ao agente para
+                    consultar <code>list_projects</code>.
+                  </>
+                ) : method === 'antigravity' ? (
+                  'Salve, atualize a lista de servidores MCP e abra uma nova conversa. Peça ao agente para consultar list_projects.'
+                ) : method === 'http' ? (
+                  'Informe a chave no campo Bearer do cliente. Ela concede acesso aos seus projetos e às ferramentas do GitHub. Mantenha-a privada.'
+                ) : (
+                  'Se o servidor nexo já estiver registrado, abra uma nova sessão. Peça ao agente para usar list_projects e confirmar o projeto correto.'
+                )}
               </p>
             </>
           )}
           {index === 2 &&
             (p ? (
               <>
-                <div className="field">
-                  Escolha quem vai trabalhar em {p.name}
-                  <Select
-                    label="Agente"
-                    value={who}
-                    items={agents.map((a) => ({
-                      label: a.name,
-                      value: a.name,
-                      detail: a.provider,
-                      icon: <Logo name={a.name} />,
-                    }))}
-                    onChange={setAgent}
-                    extra={{ text: 'Novo agente', click: () => show(true) }}
-                  />
-                </div>
+                {provider && !available.length ? (
+                  <div className="row">
+                    <Logo name={clientName} provider={provider} size={32} />
+                    <div>
+                      <strong>Crie um agente para {clientName}</strong>
+                      <p>Escolha um nome para acompanhar as sessões e transferências em {p.name}.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="field">
+                    Escolha quem vai trabalhar em {p.name}
+                    <Select
+                      label="Agente"
+                      value={who}
+                      items={available.map((a) => ({
+                        label: a.name,
+                        value: a.name,
+                        detail: a.provider,
+                        icon: <Logo name={a.name} />,
+                      }))}
+                      onChange={setAgent}
+                      extra={{ text: 'Novo agente', click: () => show(true) }}
+                    />
+                  </div>
+                )}
                 <div className="row">
                   <button className="btn" onClick={() => show(true)}>
                     <Plus />
                     Novo agente
                   </button>
                   <div className="spacer" />
-                  <CopyText content={prompt!} text="Copiar instrução" />
+                  {!blocked && (!provider || who) && <CopyText content={prompt!} text="Copiar instrução" />}
                 </div>
-                <p>{prompt}</p>
+                {blocked ? (
+                  <p className="warning">
+                    O projeto restringe este agente ou provedor. Confira as permissões em Opções do projeto.
+                  </p>
+                ) : (
+                  (!provider || who) && <p>{prompt}</p>
+                )}
                 <small>
                   {sessions.filter((s) => s.active).length} sessões em execução neste projeto. Consulte a aba
                   Sessões de cada tarefa para ver os identificadores.
@@ -324,7 +393,15 @@ export function MCP({
           </button>
         </footer>
       </div>
-      {add && p && <AgentForm p={p} run={run} close={() => show(false)} saved={(a) => setAgent(a.name)} />}
+      {add && p && (
+        <AgentForm
+          p={p}
+          run={run}
+          initialProvider={provider}
+          close={() => show(false)}
+          saved={(a) => setAgent(a.name)}
+        />
+      )}
     </Overlay>
   )
 }

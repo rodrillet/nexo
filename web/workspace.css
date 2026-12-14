@@ -739,6 +739,23 @@ input:not([type='file']),
 .provider-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+@media (max-width: 500px) {
+  .provider-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flow .client-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 660px) {
+  .flow .client-grid button {
+    padding: 9px 12px;
+  }
+  .flow-fields:has(.client-grid) {
+    gap: 12px;
+    padding-block: 14px;
+  }
+}
 .priorities button,
 .provider-grid button,
 .client-grid button,

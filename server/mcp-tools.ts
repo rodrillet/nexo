@@ -16,7 +16,7 @@ export function createMcpServer(
 ) {
   const processId = randomUUID()
   const server = new McpServer(
-    { name: 'nexo', version: '0.5.0' },
+    { name: 'nexo', version: '0.5.1' },
     {
       instructions: [
         'Use list_projects, list_agents e get_brief. Recorra a get_task ou get_context se precisar de detalhes.',

@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.5.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.5.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.5.1 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.5.1) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -42,7 +42,11 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.5.0
+## Novidades da versão 0.5.1
+
+O **Google Antigravity** tem opções próprias para [Terminal e editor](#conectar-agentes). Cadastre agentes pelo nome e selecione **Antigravity** como provedor. O ícone acompanha o cartão e o histórico. As permissões do Antigravity e do Gemini são independentes.
+
+### Recursos da versão 0.5.0
 
 - Em **Solicitar intervenção**, escolha um editor ou um perfil do Mac. O sino reúne os pedidos gerais e os destinados ao perfil em todos os projetos ativos. O menu do macOS mostra a contagem mesmo com a janela fechada.
 - Ao voltar a **Nova tarefa** ou **Editar**, restaure ou descarte o rascunho. Cada conexão guarda no Mac um rascunho de criação por projeto e um de edição por tarefa. Se outra pessoa já atualizou o cartão, copie o texto para comparar as mudanças.
@@ -56,14 +60,14 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.5.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.5.1, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.5.0/install.sh
-  echo 'bef01498850933e7714e7fa980888189bd4ae4bd6361ad9a888ec541f8cc0388  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.5.1/install.sh
+  echo 'c1b68434829489cfe72e30fc34040ba2677e5053bc72de8b47435785cf011363  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -72,8 +76,8 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.5.0-arm64.zip` e `Nexo-0.5.0-arm64.zip.sha256` na [página da versão 0.5.0](https://github.com/rodrillet/nexo/releases/tag/v0.5.0).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.5.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.5.1-arm64.zip` e `Nexo-0.5.1-arm64.zip.sha256` na [página da versão 0.5.1](https://github.com/rodrillet/nexo/releases/tag/v0.5.1).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.5.1-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
@@ -138,7 +142,7 @@ Abra **Espaço no Mac** na barra lateral e escolha o repositório local do proje
 
 ## Conectar agentes
 
-Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex e Claude Code, JSON para outros clientes e uma opção HTTP. Em **Orquestração**, cadastre o agente, copie a instrução do projeto e abra uma nova sessão no cliente. Use um nome estável por agente e nomes diferentes para agentes que trabalham em paralelo.
+Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex, Claude Code e Antigravity CLI, JSON para Antigravity IDE e outros clientes e uma opção HTTP. Em **Orquestração**, cadastre o agente, copie a instrução do projeto e abra uma nova sessão no cliente. Use um nome estável por agente e nomes diferentes para agentes que trabalham em paralelo.
 
 | Transporte [MCP](https://modelcontextprotocol.io/) | Como conectar | Disponibilidade |
 | --- | --- | --- |
@@ -150,7 +154,7 @@ Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex e
 > Reserve o stdio e o token pessoal do Mac para clientes de confiança. Eles permitem acesso amplo aos projetos e às ferramentas do GitHub. Para terceiros, [gere um convite por projeto](#compartilhar-um-projeto). Em HTTP, guarde a chave no campo Bearer do cliente. Mantenha segredos fora das instruções, dos logs e do repositório.
 
 <details>
-<summary>Comandos de configuração para Codex e Claude Code</summary>
+<summary>Comandos de configuração para Codex, Claude Code e Antigravity</summary>
 
 Execute uma vez o comando do cliente escolhido. Os exemplos usam a pasta padrão do instalador rápido. Se o Nexo estiver em outra pasta, copie o comando diretamente do assistente para obter o caminho correto.
 
@@ -165,6 +169,21 @@ codex mcp add nexo -- "$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/A
 ```bash
 claude mcp add --scope user nexo -- "$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/Applications/Nexo.app/Contents/Resources/mcp.cjs"
 ```
+
+**Antigravity CLI**
+
+```bash
+agy mcp add --type stdio nexo -- "$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/Applications/Nexo.app/Contents/Resources/mcp.cjs"
+agy mcp list
+```
+
+O comando cria ou atualiza a entrada `nexo`. Se já existir uma conexão com esse nome, confira antes o destino. Para desativar a integração no terminal, use `agy mcp disable nexo`.
+
+**Antigravity IDE**
+
+Em **Agentes MCP → Antigravity IDE → Conexão**, copie o JSON. Abra a configuração dos servidores MCP no editor. Se já existir a seção `mcpServers`, mescle apenas a entrada `nexo`. Salve e atualize os servidores. Se a entrada já estiver disponível por meio do CLI, use a conexão existente.
+
+Em **Orquestração**, escolha um agente ou crie um com nome próprio. No MCP, use `provider: "Antigravity"` ao cadastrar o agente com `create_agent`. Informe o modelo separadamente quando conhecido.
 
 Abra uma sessão e peça ao agente para listar os projetos do servidor `nexo`. A primeira ferramenta abre a conexão com o banco. Se mover o aplicativo, atualize o caminho no cliente.
 

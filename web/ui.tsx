@@ -115,13 +115,21 @@ export function Logo({
         <UserRound size={size * 0.62} />
       </span>
     )
-  const brand = ['codex', 'claude', 'gemini', 'openai', 'cursor', 'copilot', 'grokbot', 'grok'].find(
-    (x) => (model || '').toLowerCase() === x,
-  )
+  const brand = [
+    'codex',
+    'claude',
+    'gemini',
+    'antigravity',
+    'openai',
+    'cursor',
+    'copilot',
+    'grokbot',
+    'grok',
+  ].find((x) => (model || '').toLowerCase() === x)
   const file =
     brand === 'copilot'
       ? 'githubcopilot'
-      : brand && ['codex', 'claude', 'gemini'].includes(brand)
+      : brand && ['codex', 'claude', 'gemini', 'antigravity'].includes(brand)
         ? brand + '-color'
         : brand
   return (

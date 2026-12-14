@@ -1,3 +1,4 @@
+import { antigravityTest } from './antigravity-test.mjs'
 import { attentionTest } from './attention-test.mjs'
 import { draftsTest } from './drafts-test.mjs'
 import { workspaceTest } from './workspace-test.mjs'
@@ -57,6 +58,10 @@ try {
   await shot('task')
   await page.keyboard.press('Escape')
   console.log('Interface carregada', errors)
+  if (process.argv.includes('--antigravity')) {
+    await button('Agentes MCP').click()
+    await antigravityTest(page, shot, url)
+  }
   if (process.argv.includes('--full')) {
     await button('Lista').click()
     await shot('list')

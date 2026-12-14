@@ -1,13 +1,13 @@
 # Distribuir o Nexo para macOS
 
-A [versão 0.5.0](https://github.com/rodrillet/nexo/releases/tag/v0.5.0) usa o identificador `app.nexo.desktop` e exige macOS 13.5 ou posterior. O pacote para Apple Silicon se chama `Nexo-0.5.0-arm64.zip`. Cada compilação atende à arquitetura do Mac que a gerou.
+A [versão 0.5.1](https://github.com/rodrillet/nexo/releases/tag/v0.5.1) usa o identificador `app.nexo.desktop` e exige macOS 13.5 ou posterior. O pacote para Apple Silicon se chama `Nexo-0.5.1-arm64.zip`. Cada compilação atende à arquitetura do Mac que a gerou.
 
 [Instalação para usuários](../README.md#instalar-no-macos) · [Preparar o ambiente](../CONTRIBUTING.md) · [Configurar a VPS](../docs/VPS.md) · [Licença](../LICENSE)
 
 ## Preparar uma versão
 
 1. Use um Mac com Xcode, Swift 6, SDK do macOS 14 ou posterior e a distribuição oficial do Node.js 24 para a arquitetura do computador. Os testes usam os executáveis do PostgreSQL e o Google Chrome. As verificações dos instaladores também usam Docker local com Compose v2.
-2. Confira `CFBundleShortVersionString` em [Info.plist](Info.plist), as versões de [package.json](../package.json), [package-lock.json](../package-lock.json), do [instalador](../scripts/install.sh), do [assistente](../web/setup.tsx) e do [servidor MCP](../server/mcp-tools.ts). Para uma nova versão, mantenha esses valores alinhados e incremente o inteiro `CFBundleVersion`. A versão 0.5.0 usa o número de compilação 5.
+2. Confira `CFBundleShortVersionString` em [Info.plist](Info.plist), as versões de [package.json](../package.json), [package-lock.json](../package-lock.json), do [instalador](../scripts/install.sh), do [assistente](../web/setup.tsx) e do [servidor MCP](../server/mcp-tools.ts). Para uma nova versão, mantenha esses valores alinhados e incremente o inteiro `CFBundleVersion`. A versão 0.5.1 usa o número de compilação 6.
 3. Revise as [instruções que acompanham o ZIP](INSTALAR.txt), o [README](../README.md), os [recursos](../docs/RECURSOS.md), a [arquitetura](../docs/ARQUITETURA.md) e as [integrações do GitHub](../docs/GITHUB.md). Se modificar a identidade visual, confira `macos/mark.svg` e `macos/NexoTemplate.svg` e regenere o ícone com `swift macos/icon.swift`.
 
 ## Validar e compilar
@@ -47,17 +47,17 @@ Se `build/Nexo.app` já foi gerado por `npm run desktop` a partir da mesma revis
 
 ## Conferir o pacote
 
-No Apple Silicon, valide a versão 0.5.0 com os comandos abaixo. Os parênteses preservam o diretório atual do Terminal.
+No Apple Silicon, valide a versão 0.5.1 com os comandos abaixo. Os parênteses preservam o diretório atual do Terminal.
 
 ```bash
 (
   cd build || exit 1
-  shasum -a 256 -c Nexo-0.5.0-arm64.zip.sha256 &&
-    unzip -tq Nexo-0.5.0-arm64.zip
+  shasum -a 256 -c Nexo-0.5.1-arm64.zip.sha256 &&
+    unzip -tq Nexo-0.5.1-arm64.zip
 )
 ```
 
-O resultado esperado do SHA-256 é `Nexo-0.5.0-arm64.zip: OK`. O ZIP contém uma pasta com `Nexo.app` e `INSTALAR.txt`. O aplicativo inclui o Node.js, o servidor MCP, os recursos da interface, o portal de convidados, os instaladores de PostgreSQL e VPS e os avisos de licença. As configurações de usuário e os dados dos projetos ficam fora do pacote.
+O resultado esperado do SHA-256 é `Nexo-0.5.1-arm64.zip: OK`. O ZIP contém uma pasta com `Nexo.app` e `INSTALAR.txt`. O aplicativo inclui o Node.js, o servidor MCP, os recursos da interface, o portal de convidados, os instaladores de PostgreSQL e VPS e os avisos de licença. As configurações de usuário e os dados dos projetos ficam fora do pacote.
 
 > [!NOTE]
 > A compilação padrão recebe assinatura local ad hoc. A soma SHA-256 ajuda a detectar alterações no arquivo. O Gatekeeper pode bloquear uma cópia baixada em outro Mac. Para distribuição com identidade verificada pela Apple, use Developer ID e notarização.
@@ -94,7 +94,7 @@ Cada nova execução bem-sucedida substitui o ZIP e o SHA-256 da mesma versão e
 
 ## GitHub Actions e Releases
 
-O [workflow de distribuição](../.github/workflows/release.yml) é acionado manualmente, por alterações de código na branch principal e por tags `v*`, como `v0.5.0`. Ele verifica a versão, prepara macOS em Apple Silicon com Node.js 24, compila e executa testes de PostgreSQL, administração, transferências, espaço no Mac, instaladores e GitHub. A etapa final monta o pacote com assinatura local, verifica o SHA-256 e guarda os dois arquivos nos artefatos do Actions.
+O [workflow de distribuição](../.github/workflows/release.yml) é acionado manualmente, por alterações de código na branch principal e por tags `v*`, como `v0.5.1`. Ele verifica a versão, prepara macOS em Apple Silicon com Node.js 24, compila e executa testes de PostgreSQL, administração, transferências, espaço no Mac, instaladores e GitHub. A etapa final monta o pacote com assinatura local, verifica o SHA-256 e guarda os dois arquivos nos artefatos do Actions.
 
 O workflow tem permissão de leitura no repositório. A assinatura Developer ID, a notarização e a criação da página em GitHub Releases são etapas separadas. Prepare também o instalador da mesma revisão.
 
@@ -108,12 +108,12 @@ cp scripts/install.sh build/install.sh
 )
 ```
 
-Compare o resultado com o SHA-256 publicado no [README](../README.md#instalação-rápida-pelo-terminal) e no [guia de instalação](../docs/INSTALACAO.md). Se o script mudar, atualize os dois antes de criar a tag. Na versão 0.5.0, o instalador chama a versão do app fixada no próprio script.
+Compare o resultado com o SHA-256 publicado no [README](../README.md#instalação-rápida-pelo-terminal) e no [guia de instalação](../docs/INSTALACAO.md). Se o script mudar, atualize os dois antes de criar a tag. Na versão 0.5.1, o instalador chama a versão do app fixada no próprio script.
 
 Anexe os quatro arquivos à mesma versão em GitHub Releases.
 
-- `Nexo-0.5.0-arm64.zip`
-- `Nexo-0.5.0-arm64.zip.sha256`
+- `Nexo-0.5.1-arm64.zip`
+- `Nexo-0.5.1-arm64.zip.sha256`
 - `install.sh`
 - `install.sh.sha256`
 

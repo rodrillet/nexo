@@ -1,4 +1,5 @@
-import { defaultColumns } from './types.js'
+import { defaultColumns, providers } from './types.js'
+const sqlProviders = providers.map((name) => `'${name.replaceAll("'", "''")}'`).join(',')
 // PostgreSQL 13+. Use a transaction-level lock so MCP clients and the desktop
 // process can bootstrap the same empty database concurrently.
 export const schema = `
@@ -71,16 +72,16 @@ CREATE TABLE IF NOT EXISTS nexo_agents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120),
-  provider text NOT NULL CHECK (provider IN ('Codex','Claude','Gemini','Grokbot','Grok','Cursor','Copilot','Outro')),
+  provider text NOT NULL CHECK (provider IN (${sqlProviders})),
   UNIQUE ("projectId", name)
 );
 
 DO $brands$
 BEGIN
   IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='nexo_agents'::regclass
-             AND conname='nexo_agents_provider_check' AND position('''Grok''' IN pg_get_constraintdef(oid))=0) THEN
+             AND conname='nexo_agents_provider_check' AND position('''Antigravity''' IN pg_get_constraintdef(oid))=0) THEN
     ALTER TABLE nexo_agents DROP CONSTRAINT nexo_agents_provider_check,
-      ADD CONSTRAINT nexo_agents_provider_check CHECK (provider IN ('Codex','Claude','Gemini','Grokbot','Grok','Cursor','Copilot','Outro'));
+      ADD CONSTRAINT nexo_agents_provider_check CHECK (provider IN (${sqlProviders}));
   END IF;
 END $brands$;
 
@@ -119,7 +120,7 @@ BEGIN
     ) a WHERE a."taskId"=t.id;
     INSERT INTO nexo_agents ("projectId",name,provider)
       SELECT DISTINCT "projectId",assignee,
-        CASE WHEN assignee IN ('Codex','Claude','Gemini','Grokbot','Grok','Cursor','Copilot') THEN assignee ELSE 'Outro' END
+        CASE WHEN assignee IN (${sqlProviders}) THEN assignee ELSE 'Outro' END
       FROM nexo_tasks WHERE assignee IS NOT NULL ON CONFLICT DO NOTHING;
   END IF;
 END $migration$;

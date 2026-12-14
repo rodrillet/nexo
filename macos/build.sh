@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 desktop=(
   dist/public/{index.html,app.js,app.css,mark.svg,geist.woff2,geist-mono.woff2,licenses.txt}
-  dist/public/{claude-color,gemini-color,codex-color,openai,cursor,githubcopilot,grokbot,grok,mcp}.svg
+  dist/public/{claude-color,gemini-color,antigravity-color,codex-color,openai,cursor,githubcopilot,grokbot,grok,mcp}.svg
   dist/public/{guest.html,guest.js,guest.css,install-db.sh,install-vps.sh}
 )
 service=(dist/public/deploy/{compose.yaml,Caddyfile,init.sql,provision.sh,backup.sh,remote.cjs,Nexo-LICENSE.txt})
