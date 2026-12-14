@@ -665,6 +665,7 @@ export function Board({
                         bookmarked={bookmarks.includes(t.id)}
                         picked={picked.includes(t.id)}
                         moving={moving?.id === t.id}
+                        landed={moved?.id === t.id}
                         before={hover === t.id}
                         overdue={late(t)}
                         desktopId={desktopId}

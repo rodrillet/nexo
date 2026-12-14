@@ -863,7 +863,6 @@
 .insights .in-changes .in-scroll {
   max-height: 244px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .insights .in-scroll > div {
   padding: 9px 0;

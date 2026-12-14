@@ -1,0 +1,82 @@
+/* Instalação em lote e painel de agentes (diálogo Agentes MCP e barra lateral). */
+.install-all {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.install-all > div {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.install-all small {
+  white-space: normal;
+}
+.install-all code {
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+}
+.install-result {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.install-result li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+}
+.install-result li span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.install-result li.installed span,
+.install-result li.current span {
+  color: var(--green);
+}
+.install-result li.failed span {
+  color: var(--red);
+}
+.install-result li small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.agent-flow {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.agent-flow b {
+  color: var(--ink);
+  font-weight: 550;
+}
+.agent-item .agent-name {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.2;
+}
+.agent-item .agent-name > span,
+.agent-item .agent-name small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-item .agent-name small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}

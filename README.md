@@ -42,7 +42,17 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.5.1
+## Novidades da versão 0.7.0
+
+- **Instalar em todos os agentes**: um comando registra o MCP nos clientes do Mac e grava a instrução de uso do Nexo.
+- **Agentes**: a barra lateral mostra o que cada agente está fazendo, e o assistente explica o fluxo de trabalho.
+- **Interface**: tema escuro refinado, cartões, ícones, animações e layout para janelas estreitas.
+
+### Versão 0.6.0
+
+Conclusão só com etapas verificadas (`stepOps`), métricas rastreáveis (mediana do ciclo, tempo em revisão, horas por agente), fila de agentes explicável, PR do GitHub movendo a tarefa, filtro de texto (**/**) e acessibilidade.
+
+### Versão 0.5.1
 
 O **Google Antigravity** tem opções próprias para [Terminal e editor](#conectar-agentes). Cadastre agentes pelo nome e selecione **Antigravity** como provedor. O ícone acompanha o cartão e o histórico. As permissões do Antigravity e do Gemini são independentes.
 
@@ -141,6 +151,18 @@ Clique com o botão direito em um projeto na barra lateral. **Ocultar neste Mac*
 Abra **Espaço no Mac** na barra lateral e escolha o repositório local do projeto. Confira os tamanhos, ajuste o tempo de cache do inventário, crie worktrees e proteja os itens que quer manter. Os agentes podem sugerir uma limpeza pelo MCP pessoal. Revise a sugestão no app antes de confirmar. A remoção conserva a branch da worktree e envia caches para a Lixeira do Mac. Consulte os [critérios de limpeza e proteções](docs/ESPACO.md).
 
 ## Conectar agentes
+
+### Instalar em todos os agentes de uma vez
+
+Em **Agentes MCP** (**⌘⇧M**), clique em **Instalar**, ou rode no Terminal:
+
+```bash
+~/Applications/Nexo.app/Contents/MacOS/node ~/Applications/Nexo.app/Contents/Resources/mcp.cjs install
+```
+
+O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`.
+
+### Conectar um cliente específico
 
 Abra **Agentes MCP** com **⌘⇧M**. O assistente oferece comandos para Codex, Claude Code e Antigravity CLI, JSON para Antigravity IDE e outros clientes e uma opção HTTP. Em **Orquestração**, cadastre o agente, copie a instrução do projeto e abra uma nova sessão no cliente. Use um nome estável por agente e nomes diferentes para agentes que trabalham em paralelo.
 
@@ -291,6 +313,8 @@ Endereços `127.0.0.1` funcionam no próprio computador. Para acesso de outros d
 Os rascunhos são privados e ficam na pasta de permissões do perfil no Mac. O backup do PostgreSQL guarda os cartões enviados e o histórico. Rascunhos, preferências, chaves locais e a identidade do perfil ficam fora do dump. Antes de trocar de computador, finalize ou copie os rascunhos e redirecione solicitações pendentes destinadas ao perfil antigo.
 
 O PostgreSQL guarda projetos, tarefas, histórico, notas, sessões, convites e vínculos do GitHub. O aplicativo usa `LISTEN/NOTIFY` e Server-Sent Events para refletir as mudanças confirmadas. Ler ou gravar tarefas exige conexão com o banco.
+
+Para um banco fora do deploy gerenciado (PostgreSQL próprio, direto ou por SSH), agende o backup a partir do Mac com `bash scripts/backup-remote.sh schedule 03:30`. O script roda o `pg_dump` no servidor pela mesma conexão do app, valida a cópia com `pg_restore -l`, guarda as 14 mais recentes em `backups/` e registra o resultado em **Sistema**.
 
 No Mac, proteja `~/Library/Application Support/Nexo/`. A pasta contém `config.env`, os perfis em `profiles/`, as preferências em `preferences.json` e o token HTTP em `mcp-token`. Arquivos de conexão contêm credenciais.
 

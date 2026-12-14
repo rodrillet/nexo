@@ -28,7 +28,7 @@ async function session<T>(url: string, run: (client: Client) => Promise<T>) {
   try {
     await client.connect(transport)
     assert.equal(client.getServerVersion()?.name, 'nexo')
-    assert.equal(client.getServerVersion()?.version, '0.6.0')
+    assert.equal(client.getServerVersion()?.version, '0.7.0')
     return await run(client)
   } finally {
     await client.close()

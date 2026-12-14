@@ -2,41 +2,41 @@
 name: "Nexo"
 description: "Aplicativo de projetos e tarefas para macOS, com agentes conectados por MCP."
 colors:
-  base: "#111214"
-  side: "#17181b"
-  card: "#1d1e22"
-  raised: "#222328"
-  hover: "#292a30"
-  item: "#23242a"
-  edge: "#2b2c31"
-  border: "#34353b"
-  strong: "#55565f"
-  ink: "#f2f2f5"
-  text: "#c8c9d0"
-  muted: "#9b9da8"
-  dim: "#91939f"
+  base: "#0e0f11"
+  side: "#131416"
+  card: "#1c1d21"
+  raised: "#24252a"
+  hover: "#2a2b31"
+  item: "#26272d"
+  edge: "#25262b"
+  border: "#303137"
+  strong: "#4f5059"
+  ink: "#f4f4f6"
+  text: "#cdcfd6"
+  muted: "#a3a5b0"
+  dim: "#8d8f9b"
   primary: "#7760eb"
-  selected: "#2d2941"
-  accent: "#ae9aff"
+  selected: "#2b2740"
+  accent: "#b09dff"
   green: "#53d89e"
   yellow: "#f3b751"
   red: "#fe8386"
   blue: "#80aefd"
   pink: "#ee93c3"
   teal: "#61d6cc"
-  light-base: "#f8f9fb"
-  light-side: "#f1f2f6"
+  light-base: "#f7f8fa"
+  light-side: "#f0f1f5"
   light-card: "#fff"
   light-item: "#e6e7ed"
   light-raised: "#fff"
-  light-hover: "#e7e8f0"
-  light-edge: "#e0e1e7"
-  light-border: "#dcdde4"
-  light-strong: "#b2b3c1"
-  light-ink: "#191920"
-  light-text: "#414252"
-  light-muted: "#626473"
-  light-dim: "#6a6b79"
+  light-hover: "#e8e9f0"
+  light-edge: "#e2e3e9"
+  light-border: "#d9dae2"
+  light-strong: "#b0b1bf"
+  light-ink: "#18181f"
+  light-text: "#3f4050"
+  light-muted: "#5f6170"
+  light-dim: "#686a78"
   light-primary: "#674dda"
   light-selected: "#e6e1fa"
   light-accent: "#6244ce"
@@ -47,6 +47,11 @@ colors:
   light-pink: "#b33779"
   light-teal: "#007c78"
   primary-hover: "#6d50de"
+  light-primary-hover: "#5b41cc"
+  surface: "#16171a"
+  light-surface: "#eef0f4"
+  card-edge: "#2c2d33"
+  light-card-edge: "#dfe0e7"
   white: "#fff"
   high: "#ff9464"
   light-high: "#c05524"
@@ -124,6 +129,7 @@ rounded:
   control: "8px"
   menu: "11px"
   card: "11px"
+  lane: "14px"
   dialog: "16px"
   avatar: "50%"
 spacing:
@@ -241,7 +247,7 @@ A paleta padrão usa grafite frio. O tema claro troca as superfícies por cinzas
 
 ### Neutral
 
-- **Grafite** (`base`, `side`, `card`, `raised`) distingue a área de trabalho, a barra lateral, os cartões e os menus.
+- **Grafite** (`base`, `side`, `surface`, `card`, `raised`) sobe em camadas: área de trabalho, barra lateral, coluna, cartão e menus. Cada camada clareia um passo no tema escuro.
 - **Divisórias** (`edge`, `border`, `strong`) separam áreas, delimitam controles e realçam o cartão sob o ponteiro.
 - **Texto** (`ink`, `text`, `muted`, `dim`) diferencia títulos, conteúdo, metadados e ações discretas.
 
@@ -281,11 +287,11 @@ A janela nativa tem mínimo de 780 × 560 px. Abaixo de 980 px de largura, o men
 
 As superfícies permanentes usam diferenças de tom e bordas de 1 px. Menus, diálogos e avisos flutuantes usam sombra. A abertura de um diálogo aplica um fundo escuro com 48% de opacidade sobre o quadro.
 
-O painel de detalhes entra pela direita em 220 ms. Os diálogos centrais aparecem em 180 ms. A preferência do sistema por movimento reduzido desativa animações e transições.
+O painel de detalhes entra pela direita em 220 ms. Os diálogos centrais aparecem em 180 ms, menus em 160 ms e avisos em 220 ms, sempre com saída suave (`--ease-out`). Botões encolhem para 96% ao pressionar e o cartão solto pulsa o contorno uma vez. Cartões em repouso não têm sombra; ela aparece só sob o ponteiro. A preferência do sistema por movimento reduzido desativa animações e transições.
 
 ## Shapes
 
-Etiquetas têm raio de 5 px, contagens de 6 px e controles de 8 px. O raio cresce para 11 px nos cartões e 16 px nos diálogos. O painel lateral ocupa a altura da janela e tem cantos retos. Os avatares são circulares. A marca `macos/mark.svg` também fornece a geometria do ícone do aplicativo.
+Etiquetas têm raio de 5 px, contagens de 6 px e controles de 8 px. O raio cresce para 11 px nos cartões, 14 px nas colunas e 16 px nos diálogos. Os raios ficam nos tokens `--r-*` de `web/style.css`. O painel lateral ocupa a altura da janela e tem cantos retos. Os avatares são circulares. A marca `macos/mark.svg` também fornece a geometria do ícone do aplicativo.
 
 ## Components
 
@@ -317,7 +323,7 @@ O painel do projeto separa etapas, badges, agentes, acessos e auditoria. No moni
 
 ### Iconografia
 
-Use as formas vetoriais de web/icons.tsx para a interface. Preserve as marcas originais de provedores e serviços. Botões de ícone recebem nome acessível e as dicas de contexto devem explicar o efeito da ação.
+Use as formas vetoriais de web/icons.tsx para a interface. O traço não escala com o ícone: 1,4 px na tela e 1,15 px até 13 px. Preserve as marcas originais de provedores e serviços. Botões de ícone recebem nome acessível e as dicas de contexto devem explicar o efeito da ação.
 
 ## Do's and Don'ts
 
