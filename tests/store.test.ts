@@ -25,6 +25,18 @@ test(
     })
     const store = new Store(pool)
     await Promise.all([store.migrate(), new Store(pool).migrate()])
+    await t.test('Migração registra o checksum e só reaplica quando o SQL muda', async () => {
+      const applied = async () =>
+        (await pool.query(`SELECT checksum,"appliedAt" FROM nexo_schema_migrations WHERE id='001-core'`))
+          .rows[0]
+      const first = await applied()
+      assert.match(first.checksum, /^[a-f0-9]{64}$/)
+      await store.migrate()
+      assert.deepEqual(await applied(), first)
+      await pool.query(`UPDATE nexo_schema_migrations SET checksum='antigo' WHERE id='001-core'`)
+      await store.migrate()
+      assert.equal((await applied()).checksum, first.checksum)
+    })
     assert.deepEqual(await store.snapshot(), {
       projects: [],
       tasks: [],

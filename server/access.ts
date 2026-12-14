@@ -1,4 +1,5 @@
 import { deny, hash } from './members.js'
+import { applyMigration } from './migrations.js'
 export { manageAccess } from './members.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,7 +18,10 @@ export type Access = {
 }
 const active = 'm."revokedAt" IS NULL AND m."expiresAt">now() AND p."deletedAt" IS NULL'
 export async function migrateAccess(pool: DB['pool']) {
-  await pool.query(`
+  await applyMigration(
+    pool,
+    '002-access',
+    `
  SELECT pg_advisory_xact_lock(hashtextextended('nexo:access', 0));
  CREATE TABLE IF NOT EXISTS nexo_members(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),"projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
@@ -29,7 +33,8 @@ export async function migrateAccess(pool: DB['pool']) {
  name text NOT NULL,role text NOT NULL,operation text NOT NULL,"taskId" uuid, outcome text NOT NULL,
  "createdAt" timestamptz NOT NULL DEFAULT clock_timestamp());
  CREATE INDEX IF NOT EXISTS nexo_audit_project ON nexo_audit("projectId",id DESC);
- CREATE INDEX IF NOT EXISTS nexo_audit_member ON nexo_audit("memberId",id DESC);`)
+ CREATE INDEX IF NOT EXISTS nexo_audit_member ON nexo_audit("memberId",id DESC);`,
+  )
 }
 export async function authenticateMcp(db: DB, token: string): Promise<Access | null> {
   if (!/^nx_[a-f0-9]{64}$/.test(token)) return null

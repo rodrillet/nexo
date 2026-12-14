@@ -1,4 +1,5 @@
 import { checkRecipient } from './attention.js'
+import { applyMigration } from './migrations.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { z } from 'zod'
@@ -514,9 +515,7 @@ export class Store implements Storage {
   }
 
   async migrate() {
-    await this.transaction(async (c) => {
-      await c.query(schema)
-    })
+    await applyMigration(this.pool, '001-core', schema)
   }
 
   // Scope the caller to one request, including concurrent Streamable HTTP
