@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { actions, problem } from './actions.js'
 import { configure, profiles } from './setup.js'
 import { localMcp } from './local-mcp.js'
+import { installAgents } from './agents-install.js'
 import { database, home, readConfig, type DB } from './connection.js'
 
 const settings = z.object({
@@ -254,6 +255,11 @@ async function start() {
       }
       if (op === 'configure') return end(200, await configure(data))
       if (op === 'mcp_key') return end(200, { token: mcp?.token })
+      if (op === 'install_agents')
+        return end(
+          200,
+          await installAgents({ command: process.execPath, args: [join(__dirname, 'mcp.cjs')] }),
+        )
       if (op === 'settings') {
         const prefs = { ...readPreferences(), ...settings.parse(data) }
         mkdirSync(home, { recursive: true, mode: 0o700 })

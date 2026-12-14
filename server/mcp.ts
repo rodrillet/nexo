@@ -1,6 +1,26 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { database } from './connection.js'
 import { createMcpServer } from './mcp-tools.js'
+import { installAgents } from './agents-install.js'
+import { join } from 'node:path'
+
+/** `mcp.cjs install`: registra o Nexo em todos os agentes deste Mac e sai. */
+async function install() {
+  const labels = {
+    installed: 'instalado',
+    current: 'já configurado',
+    missing: 'não encontrado',
+    failed: 'falhou',
+  }
+  const results = await installAgents({ command: process.execPath, args: [join(__dirname, 'mcp.cjs')] })
+  for (const r of results)
+    console.log(
+      [r.client.padEnd(16), labels[r.mcp], r.instructions && '· instrução ' + r.instructions, r.detail]
+        .filter(Boolean)
+        .join(' '),
+    )
+  process.exit(results.some((r) => r.mcp === 'failed') ? 1 : 0)
+}
 
 async function start() {
   // Tool discovery must not wait for an SSH handshake or hold an unused connection.
@@ -34,7 +54,9 @@ async function start() {
   server.server.onclose = stop
   await server.connect(new StdioServerTransport())
 }
-start().catch(() => {
-  console.error('Nexo MCP não iniciou. Verifique config.env, SSH e PostgreSQL.')
-  process.exit(1)
-})
+if (process.argv[2] === 'install') void install()
+else
+  start().catch(() => {
+    console.error('Nexo MCP não iniciou. Verifique config.env, SSH e PostgreSQL.')
+    process.exit(1)
+  })

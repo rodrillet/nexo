@@ -17,6 +17,7 @@ import { Overlay, Logo, ProjectIcon, github, call, type Run, type GH, type Init 
 import { StepsNav, useWorkspace, Select, copy } from './controls'
 import { AgentForm } from './task-flow'
 import { RepositoryMonitor } from './github'
+import './agents.css'
 export function GitHubPanel({
   p,
   gh,
@@ -170,6 +171,18 @@ const clients = [
   ['http', 'Servidor local', 'HTTP · Bearer', undefined],
 ] as const
 type Client = (typeof clients)[number]
+type InstallOutcome = {
+  client: string
+  mcp: 'installed' | 'current' | 'missing' | 'failed'
+  instructions: string | null
+  detail?: string
+}
+const installLabels = {
+  installed: 'Instalado',
+  current: 'Já configurado',
+  missing: 'Não encontrado',
+  failed: 'Falhou',
+}
 const cliCommands = {
   codex: 'codex mcp add nexo -- ',
   claude: 'claude mcp add --scope user nexo -- ',
@@ -199,6 +212,20 @@ export function MCP({
     ),
     [selected, setAgent] = useState(existing?.name || ''),
     [add, show] = useState(false)
+  const [installing, setInstalling] = useState(false),
+    [installed, setInstalled] = useState<InstallOutcome[]>()
+  async function installAll() {
+    setInstalling(true)
+    try {
+      setInstalled(await call<InstallOutcome[]>('install_agents'))
+    } catch (e) {
+      setInstalled([
+        { client: 'Instalação', mcp: 'failed', instructions: null, detail: (e as Error).message },
+      ])
+    } finally {
+      setInstalling(false)
+    }
+  }
   const [method, clientName, , provider] = client
   const json = method === 'json' || method === 'antigravity'
   const available = agents.filter((a) => !provider || a.provider === provider)
@@ -212,6 +239,7 @@ export function MCP({
   const cli = init.config.mcpServers.nexo
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
   const args = [cli.command, ...cli.args].map(quote).join(' ')
+  const installCommand = args + ' install'
   const config = json
     ? JSON.stringify(init.config, null, 2)
     : method === 'http'
@@ -225,7 +253,7 @@ export function MCP({
       p.id +
       '). Use o nome de agente ' +
       (who || 'que foi atribuído a você') +
-      '. Use get_brief, depois accept_handoff ou claim_next. Prefira compact: true em escritas compatíveis. Envie model e clientSessionId reais quando disponíveis. Leia get_task só se faltar contexto. Registre progresso e próximo passo em update_task. Inclua a chave no commit e no PR. Transfira ou devolva com handoff_task. Para pausar, use release_session. Não publique sem autorização.'
+      '. Use get_brief, depois accept_handoff ou claim_next. Prefira compact: true em escritas compatíveis. Envie model e clientSessionId reais quando disponíveis. Leia get_task só se faltar contexto. Marque etapas com stepOps e registre evidência e próximo passo em update_task; conclua só com todas as etapas verificadas. Inclua a chave no commit e no PR. Transfira ou devolva com handoff_task. Para pausar, use release_session. Não publique sem autorização.'
   return (
     <Overlay title="Conectar agentes por MCP" close={close} kind="wizard">
       <div className="flow">
@@ -238,7 +266,30 @@ export function MCP({
                 <strong>{online ? 'Banco conectado' : 'Banco offline'}</strong>
                 <small className="end">{init.mcpUrl ? 'MCP local ativo' : 'HTTP indisponível'}</small>
               </div>
-              <h3>Onde você quer usar o Nexo?</h3>
+              <div className="install-all">
+                <div>
+                  <strong>Instalar em todos os agentes</strong>
+                  <small>
+                    Registra o MCP no Claude Code, Codex, Antigravity, Gemini e Cursor encontrados neste Mac e
+                    grava a instrução para usarem sempre o Nexo. Pelo terminal: <code>{installCommand}</code>
+                  </small>
+                </div>
+                <button className="btn primary" disabled={installing} onClick={() => void installAll()}>
+                  {installing ? 'Instalando…' : 'Instalar'}
+                </button>
+              </div>
+              {installed && (
+                <ul className="install-result" aria-label="Resultado da instalação">
+                  {installed.map((r) => (
+                    <li key={r.client} className={r.mcp}>
+                      <strong>{r.client}</strong>
+                      <span>{installLabels[r.mcp]}</span>
+                      {r.detail && <small>{r.detail}</small>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h3>Ou configure um cliente</h3>
               <div className="client-grid">
                 {clients.map((option) => {
                   const [id, label, sub, brand] = option
@@ -370,6 +421,26 @@ export function MCP({
                 ) : (
                   (!provider || who) && <p>{prompt}</p>
                 )}
+                <h3>Como os agentes trabalham</h3>
+                <ol className="agent-flow">
+                  <li>
+                    <b>Descobrem</b> o projeto e a próxima tarefa com get_brief.
+                  </li>
+                  <li>
+                    <b>Assumem</b> com claim_next ou accept_handoff; o cronômetro começa sozinho e urgentes
+                    passam à frente.
+                  </li>
+                  <li>
+                    <b>Registram</b> cada etapa com stepOps, a evidência e o próximo passo em update_task.
+                  </li>
+                  <li>
+                    <b>Entregam</b> com a chave no commit e no PR; o PR move a tarefa para revisão e o merge
+                    conclui quando todas as etapas estão marcadas.
+                  </li>
+                  <li>
+                    <b>Passam adiante</b> com handoff_task ou pausam com release_session.
+                  </li>
+                </ol>
                 <small>
                   {sessions.filter((s) => s.active).length} sessões em execução neste projeto. Consulte a aba
                   Sessões de cada tarefa para ver os identificadores.

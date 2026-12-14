@@ -16,7 +16,8 @@ import {
   SquareKanban,
   Trash2,
 } from './icons'
-import { Logo, ProjectIcon } from './ui'
+import { Logo, ProjectIcon, titleKey } from './ui'
+import './agents.css'
 import { needs } from './task-card'
 
 type Page = 'Tarefas' | 'Atividade' | 'Métricas'
@@ -194,26 +195,45 @@ export function Sidebar({
                 Criar agente
               </button>
             )}
-            {agents.map((a) => (
-              <button
-                key={a}
-                data-agent={a}
-                className={'nav-item ' + (agent === a ? 'current' : '')}
-                onClick={() => {
-                  setAgent(a === agent ? '' : a)
-                  go('Tarefas')
-                }}
-              >
-                <Logo name={a} size={20} />
-                <span>{a}</span>
-                {activeSessions.some((s) => s.agent === a) && (
-                  <i className="running" title="Sessão MCP ativa" />
-                )}
-                <span className="nav-num" title="Tarefas em aberto">
-                  {tasks.filter((t) => t.assignee === a && t.status !== 'done').length}
-                </span>
-              </button>
-            ))}
+            {agents.map((a) => {
+              // O que o agente faz agora: sessão viva, tarefa, modelo e há quanto tempo.
+              const live = activeSessions.find((s) => s.agent === a)
+              const doing = live && tasks.find((t) => t.id === live.taskId)
+              const key = doing && p ? titleKey(p, doing) : ''
+              const since = live
+                ? Math.max(1, Math.round((Date.now() - Date.parse(live.startedAt)) / 60000))
+                : 0
+              return (
+                <button
+                  key={a}
+                  data-agent={a}
+                  className={'nav-item agent-item ' + (agent === a ? 'current' : '')}
+                  title={
+                    doing
+                      ? `${a} executa ${key} · ${doing.title}${live.model ? ' · ' + live.model : ''} · há ${since} min`
+                      : `${a} · sem sessão ativa`
+                  }
+                  onClick={() => {
+                    setAgent(a === agent ? '' : a)
+                    go('Tarefas')
+                  }}
+                >
+                  <Logo name={a} size={20} />
+                  <span className="agent-name">
+                    <span>{a}</span>
+                    {doing && (
+                      <small>
+                        {key} · {doing.title}
+                      </small>
+                    )}
+                  </span>
+                  {live && <i className="running" title="Sessão MCP ativa" />}
+                  <span className="nav-num" title="Tarefas em aberto">
+                    {tasks.filter((t) => t.assignee === a && t.status !== 'done').length}
+                  </span>
+                </button>
+              )
+            })}
           </>
         )}
       </nav>
