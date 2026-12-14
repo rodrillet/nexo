@@ -1,4 +1,5 @@
 import { migrateAccess } from './access.js'
+import { migrateWebhooks, startWebhooks } from './webhooks.js'
 import { bindAdmin } from './admin-permissions.js'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -54,7 +55,8 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
   let started: (() => void) | undefined
   let closed = false
   const options: pg.PoolConfig = {
-    max: 6,
+    // O remoto atende até 64 sessões MCP; ajuste com NEXO_DB_POOL_MAX (2 a 50).
+    max: Math.min(50, Math.max(2, Number(process.env.NEXO_DB_POOL_MAX) || 6)),
     application_name: 'nexo',
     connectionTimeoutMillis: 9000,
     idleTimeoutMillis: 20000,
@@ -143,9 +145,19 @@ export async function database(dbConfig: Config | undefined = readConfig()) {
     await store.migrate()
     await migrateAccess(pool)
     await new GithubEvents(pool, store).migrate()
+    await migrateWebhooks(pool)
   } catch (e) {
     await close()
     throw Error('Não foi possível abrir o PostgreSQL. Verifique o acesso e as permissões do banco.')
+  }
+  // Retenção opcional: NEXO_RETENTION_DAYS (mínimo 30) apaga atividade e sessões encerradas
+  // mais antigas que isso, uma vez ao conectar e depois a cada 24 h. Sem a variável, nada é apagado.
+  if (process.env.NEXO_WEBHOOKS !== 'off') startWebhooks(pool)
+  const retention = Number(process.env.NEXO_RETENTION_DAYS)
+  if (retention >= 30) {
+    const prune = () => void store.prune({ days: retention }).catch(() => {})
+    prune()
+    setInterval(prune, 86400000).unref()
   }
   started?.()
   return { pool, store, close }

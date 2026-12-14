@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 import { adminEnabled } from './admin-permissions.js'
-import { fail, eligible, columnOrder } from './management.js'
+import { fail, eligible, laneOrder } from './management.js'
 import {
   providers,
   type Agent,
@@ -272,7 +272,7 @@ export const nextEligible = `
   FROM nexo_tasks t
   WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND ${eligible} AND ((status='doing' AND assignee=$2)
     OR (status='todo' AND (assignee IS NULL OR assignee=$2)))
-  ORDER BY (status='doing') DESC,"handoffPending",${columnOrder},position LIMIT 1`
+  ORDER BY (status='doing') DESC,"handoffPending",${laneOrder('$1')},position LIMIT 1`
 export type Brief = {
   task:
     | (Pick<

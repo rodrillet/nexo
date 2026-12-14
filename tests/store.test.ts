@@ -25,6 +25,89 @@ test(
     })
     const store = new Store(pool)
     await Promise.all([store.migrate(), new Store(pool).migrate()])
+    await t.test('Busca, filtros, etiquetas e dependências', async () => {
+      const { id: projectId } = await store.createProject({ key: 'BSC', name: 'Busca' })
+      const a = await store.createTask({
+        projectId,
+        title: 'Exportar relatório',
+        labels: ['dados'],
+        dueDate: '2026-01-10',
+      })
+      const b = await store.createTask({
+        projectId,
+        title: 'Revisar 100% das notas',
+        description: 'Conferir o CSV',
+        dependsOn: [a.id],
+      })
+      await store.addNote({ taskId: a.id, author: 'Ana', body: 'O cliente pediu gráfico de pizza' })
+      assert.deepEqual(
+        (await store.searchTasks({ query: 'relatório' })).map((r) => r.id),
+        [a.id],
+      )
+      assert.equal((await store.searchTasks({ query: 'pizza', projectId }))[0].match, 'note')
+      assert.deepEqual(
+        (await store.searchTasks({ query: '100%' })).map((r) => r.id),
+        [b.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, labels: ['dados'] })).map((r) => r.id),
+        [a.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, dueBefore: '2026-02-01' })).map((r) => r.id),
+        [a.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, query: 'csv' })).map((r) => r.id),
+        [b.id],
+      )
+      assert.equal((await store.listTasks({ projectId, limit: 1, offset: 1 }))[0].id, b.id)
+      assert.deepEqual(await store.listLabels({ projectId }), [{ name: 'dados', color: null, tasks: 1 }])
+      const links = await store.taskLinks({ taskId: a.id })
+      assert.deepEqual(
+        links.dependents.map((d) => d.id),
+        [b.id],
+      )
+      assert.deepEqual(
+        (await store.taskLinks({ taskId: b.id })).blockers.map((d) => d.id),
+        [a.id],
+      )
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
+    await t.test('Retenção apaga só atividade e sessões encerradas antigas', async () => {
+      const { id: projectId } = await store.createProject({ key: 'RET', name: 'Retenção' })
+      const { id: taskId } = await store.createTask({ projectId, title: 'Antiga' })
+      await pool.query(`UPDATE nexo_activity SET "createdAt"=now()-interval '400 days' WHERE "taskId"=$1`, [
+        taskId,
+      ])
+      await pool.query(
+        `INSERT INTO nexo_sessions ("taskId","processId",agent,client,"startedAt","endedAt")
+         VALUES ($1,gen_random_uuid(),'Ana','Codex',now()-interval '401 days',now()-interval '400 days'),
+                ($1,gen_random_uuid(),'Ana','Codex',now(),NULL)`,
+        [taskId],
+      )
+      await assert.rejects(store.prune({ days: 7 }), { status: 400 })
+      const removed = await store.prune({ days: 365 })
+      assert.ok(removed.activity >= 1)
+      assert.equal(removed.sessions, 1)
+      assert.equal((await store.getTask({ taskId })).totals.sessions, 1)
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
+    await t.test('Leitura com agente declarado respeita a restrição do projeto', async () => {
+      const { id: projectId } = await store.createProject({
+        key: 'RDX',
+        name: 'Leitura',
+        allowedAgents: ['Ana'],
+      })
+      await store.createAgent({ projectId, name: 'Ana', provider: 'Codex' })
+      await assert.rejects(store.checkRead({ projectId, agent: 'Zé' }, 'codex'), { status: 403 })
+      await store.checkRead({ projectId, agent: 'Ana' }, 'codex')
+      await store.checkRead({ projectId }, 'codex')
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
     await t.test('Migração registra o checksum e só reaplica quando o SQL muda', async () => {
       const applied = async () =>
         (await pool.query(`SELECT checksum,"appliedAt" FROM nexo_schema_migrations WHERE id='001-core'`))

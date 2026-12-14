@@ -12,6 +12,7 @@ import {
   destination,
   eligible,
   columnOrder,
+  laneOrder,
   requireEditable,
   timerTotal,
   endWork,
@@ -106,6 +107,11 @@ export function uniqueMessage(constraint: string) {
   )
 }
 
+/** Padrão ILIKE com %, _ e \\ escapados. */
+function like(query: string | undefined) {
+  return query === undefined ? null : '%' + query.replace(/[\\%_]/g, (c) => '\\' + c) + '%'
+}
+
 export class Store implements Storage {
   constructor(readonly pool: Pool) {}
 
@@ -133,6 +139,42 @@ export class Store implements Storage {
     } finally {
       c.release(discard)
     }
+  }
+
+  /**
+   * Leituras que declaram o agente (get_brief, get_context) respeitam allowedAgents e
+   * allowedProviders. No MCP local a identidade é declarada pelo cliente: é uma
+   * convenção cooperativa, não um limite de segurança. Para isolar, use convites.
+   */
+  async checkRead(input: { projectId?: string; taskId?: string; agent?: string }, client: string) {
+    if (!input?.agent) return
+    const c = await this.pool.connect()
+    try {
+      const { rows } = await c.query<{ p: Project }>(
+        `SELECT to_jsonb(p) AS p FROM nexo_projects p
+         WHERE id=COALESCE($1::uuid,(SELECT "projectId" FROM nexo_tasks WHERE id=$2::uuid))`,
+        [input.projectId ?? null, input.taskId ?? null],
+      )
+      if (rows[0]) await authorize(c, rows[0].p, input.agent, client)
+    } finally {
+      c.release()
+    }
+  }
+
+  /** Apaga atividade e sessões encerradas mais antigas que days. Tarefas e notas ficam. */
+  async prune(input: { days: number }) {
+    const { days } = parse(z.object({ days: z.number().int().min(30).max(36500) }), input)
+    return this.transaction(async (c) => {
+      const activity = await c.query(
+        `DELETE FROM nexo_activity WHERE "createdAt" < now() - make_interval(days => $1)`,
+        [days],
+      )
+      const sessions = await c.query(
+        `DELETE FROM nexo_sessions WHERE "endedAt" IS NOT NULL AND "endedAt" < now() - make_interval(days => $1)`,
+        [days],
+      )
+      return { activity: activity.rowCount ?? 0, sessions: sessions.rowCount ?? 0 }
+    })
   }
 
   async migrate() {
@@ -535,29 +577,164 @@ export class Store implements Storage {
     status?: Stage
     assignee?: string
     needsIntervention?: boolean
-  }): Promise<(QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent'>)[]> {
-    const { projectId, status, assignee, needsIntervention } = parse(
+    labels?: string[]
+    dueBefore?: string
+    query?: string
+    limit?: number
+    offset?: number
+  }): Promise<
+    (QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent' | 'labels'>)[]
+  > {
+    const { projectId, status, assignee, needsIntervention, labels, dueBefore, query, limit, offset } = parse(
       z.object({
         projectId: uuid,
         status: z.enum(stages).optional(),
         assignee: person.optional(),
         needsIntervention: z.boolean().optional(),
+        labels: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+        dueBefore: z.iso.date().optional(),
+        query: z.string().trim().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(500).default(200),
+        offset: z.number().int().min(0).max(100000).default(0),
       }),
       input,
     )
     const { rows } = await this.pool.query<
-      QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent'>
+      QueueItem & Pick<Task, 'dueDate' | 'timerStartedAt' | 'elapsedSeconds' | 'lastAgent' | 'labels'>
     >(
       `
       SELECT id,number,title,status,position,assignee,priority,version,to_char("dueDate",'YYYY-MM-DD') AS "dueDate"
-      ,"columnId",intervention,"interventionMemberId",locked,"dependsOn","handoffFrom","handoffPending","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds"
+      ,"columnId",intervention,"interventionMemberId",locked,"dependsOn","handoffFrom","handoffPending","lastAgent",to_jsonb("timerStartedAt") AS "timerStartedAt","elapsedSeconds",labels
       FROM nexo_tasks t WHERE "projectId"=$1 AND "deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)
       AND ($2::text IS NULL OR status=$2) AND ($3::text IS NULL OR assignee=$3)
       AND ($4::boolean IS NULL OR (intervention IS NOT NULL)=$4)
-      ORDER BY ${columnOrder},position`,
-      [projectId, status, assignee, needsIntervention],
+      AND ($5::text[] IS NULL OR labels && $5::text[])
+      AND ($6::date IS NULL OR "dueDate" < $6::date)
+      AND ($7::text IS NULL OR title ILIKE $7 OR description ILIKE $7)
+      ORDER BY ${laneOrder('$1')},position LIMIT $8 OFFSET $9`,
+      [
+        projectId,
+        status,
+        assignee,
+        needsIntervention,
+        labels ?? null,
+        dueBefore ?? null,
+        like(query),
+        limit,
+        offset,
+      ],
     )
     return rows
+  }
+
+  /** Busca textual em título, descrição, handoff e notas, num projeto ou em todos. */
+  async searchTasks(input: { query: string; projectId?: string; limit?: number }) {
+    const { query, projectId, limit } = parse(
+      z.object({
+        query: z.string().trim().min(2).max(200),
+        projectId: uuid.optional(),
+        limit: z.number().int().min(1).max(100).default(30),
+      }),
+      input,
+    )
+    const { rows } = await this.pool.query<{
+      id: string
+      projectId: string
+      key: string
+      number: number
+      title: string
+      status: Stage
+      match: 'title' | 'description' | 'handoff' | 'note'
+    }>(
+      `
+      SELECT t.id,t."projectId",p.key,t.number,t.title,t.status,
+        CASE WHEN t.title ILIKE $1 THEN 'title' WHEN t.description ILIKE $1 THEN 'description'
+          WHEN t.handoff ILIKE $1 THEN 'handoff' ELSE 'note' END AS match
+      FROM nexo_tasks t JOIN nexo_projects p ON p.id=t."projectId"
+      WHERE t."deletedAt" IS NULL AND p."deletedAt" IS NULL AND ($2::uuid IS NULL OR t."projectId"=$2)
+        AND (t.title ILIKE $1 OR t.description ILIKE $1 OR t.handoff ILIKE $1
+          OR EXISTS(SELECT 1 FROM nexo_notes n WHERE n."taskId"=t.id AND n.body ILIKE $1))
+      ORDER BY (t.title ILIKE $1) DESC,(t.status='done'),t."updatedAt" DESC LIMIT $3`,
+      [like(query), projectId ?? null, limit],
+    )
+    return rows
+  }
+
+  /** Dependências de uma tarefa e quem depende dela. */
+  async taskLinks(input: { taskId: string }) {
+    const { taskId } = parse(z.object({ taskId: uuid }), input)
+    const { rows } = await this.pool.query<{ blockers: QueueItem[]; dependents: QueueItem[] }>(
+      `
+      SELECT
+        COALESCE((SELECT json_agg(json_build_object('id',d.id,'number',d.number,'title',d.title,'status',d.status) ORDER BY d.number)
+          FROM nexo_tasks d WHERE d.id=ANY(t."dependsOn") AND d."deletedAt" IS NULL),'[]') AS blockers,
+        COALESCE((SELECT json_agg(json_build_object('id',d.id,'number',d.number,'title',d.title,'status',d.status) ORDER BY d.number)
+          FROM nexo_tasks d WHERE t.id=ANY(d."dependsOn") AND d."deletedAt" IS NULL),'[]') AS dependents
+      FROM nexo_tasks t WHERE t.id=$1 AND t."deletedAt" IS NULL`,
+      [taskId],
+    )
+    return rows[0] ?? fail(404, 'Tarefa não encontrada.')
+  }
+
+  /** Etiquetas em uso no projeto, com cor e contagem. */
+  async listLabels(input: { projectId: string }) {
+    const { projectId } = parse(z.object({ projectId: uuid }), input)
+    const { rows } = await this.pool.query<{ name: string; color: string | null; tasks: number }>(
+      `
+      WITH used AS (
+        SELECT label,count(*)::int AS tasks FROM nexo_tasks t, unnest(t.labels) label
+        WHERE t."projectId"=$1 AND t."deletedAt" IS NULL GROUP BY label
+      ), known AS (
+        SELECT k.label FROM nexo_projects p, jsonb_object_keys(p."labelColors") AS k(label) WHERE p.id=$1
+      )
+      SELECT l.label AS name,p."labelColors"->>l.label AS color,coalesce(u.tasks,0) AS tasks
+      FROM (SELECT label FROM used UNION SELECT label FROM known) l
+      LEFT JOIN used u ON u.label=l.label CROSS JOIN nexo_projects p WHERE p.id=$1 AND p."deletedAt" IS NULL
+      ORDER BY tasks DESC,name`,
+      [projectId],
+    )
+    return rows
+  }
+
+  /** Visão do portal de convidados: só os campos expostos e os comentários, numa consulta. */
+  async guestBoard(projectId: string) {
+    parse(uuid, projectId)
+    const { rows } = await this.pool.query<{
+      project: Pick<Project, 'id' | 'key' | 'name' | 'description' | 'columns' | 'locked'> | null
+      tasks: Pick<
+        Task,
+        | 'id'
+        | 'number'
+        | 'title'
+        | 'description'
+        | 'handoff'
+        | 'steps'
+        | 'status'
+        | 'columnId'
+        | 'locked'
+        | 'version'
+        | 'assignee'
+        | 'interventionMemberId'
+        | 'intervention'
+      >[]
+      notes: Pick<Note, 'id' | 'taskId' | 'author' | 'body' | 'kind'>[]
+    }>(
+      `
+      SELECT
+        (SELECT json_build_object('id',id,'key',key,'name',name,'description',description,'columns',columns,'locked',locked)
+          FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL) AS project,
+        COALESCE((SELECT json_agg(json_build_object('id',t.id,'number',t.number,'title',t.title,'description',t.description,
+          'handoff',t.handoff,'steps',t.steps,'status',t.status,'columnId',t."columnId",'locked',t.locked,'version',t.version,
+          'assignee',t.assignee,'interventionMemberId',t."interventionMemberId",'intervention',t.intervention)
+          ORDER BY ${laneOrder('$1')},t.position)
+          FROM nexo_tasks t WHERE t."projectId"=$1 AND t."deletedAt" IS NULL),'[]') AS tasks,
+        COALESCE((SELECT json_agg(json_build_object('id',n.id,'taskId',n."taskId",'author',n.author,'body',n.body,'kind',n.kind)
+          ORDER BY n."createdAt") FROM (SELECT n.* FROM nexo_notes n JOIN nexo_tasks t ON t.id=n."taskId"
+          WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND n.kind='comment'
+          ORDER BY n."createdAt" DESC LIMIT 2000) n),'[]') AS notes`,
+      [projectId],
+    )
+    return rows[0]
   }
 
   async getTask(input: { taskId: string }) {
@@ -1440,7 +1617,7 @@ export class Store implements Storage {
         SELECT * FROM nexo_tasks t WHERE "projectId"=$1 AND t."deletedAt" IS NULL AND
           CASE WHEN $3::uuid IS NOT NULL THEN id=$3 AND (NOT "handoffPending" OR $2::text IS NULL OR assignee=$2)
             ELSE status='doing' AND NOT "handoffPending" AND ($2::text IS NULL OR assignee=$2) END
-        ORDER BY ${columnOrder},position LIMIT 1
+        ORDER BY ${laneOrder('$1')},position LIMIT 1
       )
       SELECT to_jsonb(p) AS project,
         COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId"=$1),'[]') AS agents,
@@ -1448,13 +1625,13 @@ export class Store implements Storage {
           FROM nexo_sessions s JOIN current_task t ON t.id=s."taskId"),'[]') AS sessions,
         (SELECT ${taskJson} FROM current_task t) AS current,
         (SELECT ${taskJson} FROM nexo_tasks t WHERE "projectId"=$1 AND (status='todo' OR "handoffPending") AND t."deletedAt" IS NULL AND ${eligible} AND NOT p.locked
-          AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY "handoffPending" DESC,${columnOrder},position LIMIT 1) AS next,
+          AND ($2::text IS NULL OR assignee=$2 OR assignee IS NULL) ORDER BY "handoffPending" DESC,${laneOrder('$1')},position LIMIT 1) AS next,
         COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM (SELECT n.* FROM nexo_notes n
           JOIN current_task t ON t.id=n."taskId" ORDER BY n."createdAt" DESC LIMIT ${detailLimit}) n),'[]') AS notes,
         COALESCE((SELECT json_agg(q) FROM (
           SELECT id,number,title,status,assignee,priority,version,position,"columnId",locked,"dependsOn",intervention,"interventionMemberId","handoffPending","handoffFrom" FROM nexo_tasks t
           WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL
-          ORDER BY ${columnOrder},position LIMIT ${queueLimit}
+          ORDER BY ${laneOrder('$1')},position LIMIT ${queueLimit}
         ) q),'[]') AS queue,
         (SELECT count(*)::int FROM nexo_tasks t WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL) AS "queueTotal",
         COALESCE((SELECT json_agg(a) FROM (

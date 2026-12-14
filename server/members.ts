@@ -1,6 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { DB } from './connection.js'
+
+/** Convites válidos em cache por token (ver authenticateMcp). Revogar limpa o cache deste processo. */
+export const accessCache = new Map<string, { at: number; access: import('./access.js').Access }>()
 const projection = 'id,"projectId",name,role,"expiresAt","revokedAt"'
 export const deny = (): never => {
   throw Object.assign(Error('Acesso negado para esta identidade ou projeto.'), { status: 400 })
@@ -60,6 +63,7 @@ export async function manageAccess(db: Pick<DB, 'pool'>, op: string, raw: unknow
       [projectId, id],
     )
     if (!r.rowCount) return deny()
+    accessCache.clear()
     return { ok: true }
   }
   return deny()

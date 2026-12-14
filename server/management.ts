@@ -88,6 +88,11 @@ export const eligible = `NOT t.locked AND t.intervention IS NULL AND NOT EXISTS 
   )`
 export const columnOrder = `array_position(ARRAY(SELECT col->>'id' FROM jsonb_array_elements(
     (SELECT columns FROM nexo_projects WHERE id=t."projectId")) col),coalesce(t."columnId",t.status))`
+/** Ordem das colunas para consultas de um só projeto: sem correlação, o PostgreSQL calcula uma vez. */
+export const laneOrder = (
+  project: string,
+) => `array_position(ARRAY(SELECT col->>'id' FROM jsonb_array_elements(
+    (SELECT columns FROM nexo_projects WHERE id=${project})) col),coalesce(t."columnId",t.status))`
 
 export function requireEditable(task: Task, unlock = false) {
   if (task.deletedAt) fail(404, 'A tarefa está na lixeira.')

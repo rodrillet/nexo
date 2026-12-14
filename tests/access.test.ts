@@ -243,6 +243,8 @@ test(
               'github_events',
               'handoff_task',
               'list_agents',
+              'list_blockers',
+              'list_labels',
               'list_projects',
               'list_recipients',
               'list_sessions',

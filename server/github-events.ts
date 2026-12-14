@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS nexo_github_pending (
 CREATE INDEX IF NOT EXISTS nexo_github_pending_received ON nexo_github_pending(received);
 CREATE INDEX IF NOT EXISTS nexo_github_pending_refs ON nexo_github_pending USING gin(refs);
 ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS history jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE INDEX IF NOT EXISTS nexo_github_repo ON nexo_github_events ((lower(split_part(url,'/',4)||'/'||split_part(url,'/',5))));
 CREATE INDEX IF NOT EXISTS nexo_github_task_time ON nexo_github_events("taskId","createdAt" DESC);
 CREATE TABLE IF NOT EXISTS nexo_github_sync (
   "projectId" uuid PRIMARY KEY REFERENCES nexo_projects(id) ON DELETE CASCADE,
@@ -470,7 +471,7 @@ export class GithubEvents {
       JOIN nexo_projects p ON p.id=t."projectId"
       WHERE t."projectId"=$1 AND p."deletedAt" IS NULL AND t."deletedAt" IS NULL
         AND lower(split_part(e.url,'/',4)||'/'||split_part(e.url,'/',5))=lower(p.repo)
-      ORDER BY e."createdAt" DESC,e.id`,
+      ORDER BY e."createdAt" DESC,e.id LIMIT 1000`,
       [projectId],
     )
     return rows.map((r) => r.event)

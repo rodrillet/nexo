@@ -1,4 +1,5 @@
 import { deny, hash } from './members.js'
+import { accessCache } from './members.js'
 import { applyMigration } from './migrations.js'
 export { manageAccess } from './members.js'
 import { readFileSync } from 'node:fs'
@@ -36,7 +37,25 @@ export async function migrateAccess(pool: DB['pool']) {
  CREATE INDEX IF NOT EXISTS nexo_audit_member ON nexo_audit("memberId",id DESC);`,
   )
 }
+// Cache curto de convites válidos: evita uma consulta por requisição MCP.
+// Uma revogação feita em outro processo vale em até 10 s.
+const accessTtl = 10000
 export async function authenticateMcp(db: DB, token: string): Promise<Access | null> {
+  const cached = accessCache.get(token)
+  if (
+    cached &&
+    Date.now() - cached.at < accessTtl &&
+    Date.parse(String(cached.access.expiresAt)) > Date.now()
+  )
+    return cached.access
+  const access = await lookupAccess(db, token)
+  if (access) {
+    if (accessCache.size > 1000) accessCache.clear()
+    accessCache.set(token, { at: Date.now(), access })
+  } else accessCache.delete(token)
+  return access
+}
+async function lookupAccess(db: DB, token: string): Promise<Access | null> {
   if (!/^nx_[a-f0-9]{64}$/.test(token)) return null
   const { rows } = await db.pool.query<Access>(
     `SELECT m.id,m."projectId",m.role,m.name,m."expiresAt",m."revokedAt"
@@ -56,6 +75,8 @@ const reads = new Set<Op>([
   'list_tasks',
   'get_task',
   'task_page',
+  'list_blockers',
+  'list_labels',
   'list_agents',
   'list_recipients',
   'metrics',
@@ -188,13 +209,11 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
     const input = JSON.parse(Buffer.concat(chunks).toString())
     if (url === '/guest/board' || url === '/guest/login') {
       const get = async () => {
-        const b = await db.store.board(access.projectId)
-        const project = b.projects.find((p) => p.id === access.projectId)
-        if (!project) return deny()
-        const { id, key, name, description, columns, locked } = project
+        const b = await db.store.guestBoard(access.projectId)
+        if (!b?.project) return deny()
         return {
           member: { id: access.id, role: access.role, name: access.name },
-          project: { id, key, name, description, columns, locked },
+          project: b.project,
           tasks: b.tasks.map(
             ({
               id,
@@ -226,9 +245,7 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
               intervention: !interventionMemberId || interventionMemberId === access.id ? intervention : null,
             }),
           ),
-          notes: b.notes
-            .filter((n) => n.kind === 'comment')
-            .map(({ id, taskId, author, body, kind }) => ({ id, taskId, author, body, kind })),
+          notes: b.notes,
         }
       }
       return reply(200, url === '/guest/login' ? await audit(db, access, 'login', null, get) : await get())
