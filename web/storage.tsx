@@ -16,7 +16,7 @@ import {
   Box,
   LockKeyhole,
 } from './icons'
-import { Copy } from './management'
+import { Copy } from './admin'
 import './storage.css'
 
 function size(bytes: number) {

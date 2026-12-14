@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Project, Task, Activity } from '../server/types'
 import { useWorkspace, Select } from './controls'
-import { Copy } from './management'
+import { Copy } from './admin'
 import { Logo, Overlay, date, titleKey, type Run } from './ui'
 import {
   ArrowRightLeft,

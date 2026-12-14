@@ -1,11 +1,13 @@
 import { useInbox, RequestMenu } from './inbox'
 import type { PendingRequest } from '../server/attention'
 import { ContextMenu, type Anchor } from './context-menu'
-import { Admin, MonitorPanel, Library, Confirm, type ProjectTab } from './management'
+import { Library, Confirm } from './management'
+import { Admin, type ProjectTab } from './admin'
+import { MonitorPanel } from './monitor'
 import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
 import { StoragePanel } from './storage'
 import { Hints } from './hints'
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
@@ -551,7 +553,12 @@ function App() {
       </button>
     </div>
   ) : null
-  const modal = Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+  // O aviso de erro precisa ficar dentro do diálogo aberto. Lê o DOM depois do commit,
+  // quando o diálogo desta renderização já existe.
+  const [modal, setModal] = useState<Element | null>(null)
+  useLayoutEffect(() => {
+    setModal(toast.error ? (Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null) : null)
+  }, [toast, dialog])
   if (init && !init.configured)
     return (
       <div className="app onboarding" data-theme={prefs.theme || 'dark'}>
