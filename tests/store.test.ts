@@ -516,6 +516,69 @@ test(
       assert.deepEqual(cleared.steps, [])
     })
 
+    await t.test('Concluir exige etapas verificadas e stepOps marca etapa isolada', async () => {
+      const { id: projectId } = await store.createProject({ key: 'CHK', name: 'Checklist' })
+      const steps = [
+        { title: 'Implementar', done: false },
+        { title: 'Testar', done: false },
+      ]
+      await assert.rejects(store.createTask({ projectId, title: 'Direto', status: 'done', steps }), {
+        status: 409,
+      })
+      const task = await store.createTask({ projectId, title: 'Fluxo', steps })
+      const one = await store.updateTask({
+        taskId: task.id,
+        version: task.version,
+        stepOps: [{ index: 0, done: true }],
+      })
+      assert.deepEqual(
+        one.steps.map((s) => s.done),
+        [true, false],
+      )
+      await assert.rejects(
+        store.updateTask({ taskId: task.id, version: one.version, stepOps: [{ index: 5, done: true }] }),
+        {
+          status: 400,
+        },
+      )
+      await assert.rejects(
+        store.updateTask({
+          taskId: task.id,
+          version: one.version,
+          steps,
+          stepOps: [{ index: 0, done: true }],
+        }),
+        { status: 400 },
+      )
+      await assert.rejects(store.updateTask({ taskId: task.id, version: one.version, status: 'done' }), {
+        status: 409,
+        message: /1 etapa aberta/,
+      })
+      const done = await store.updateTask({
+        taskId: task.id,
+        version: one.version,
+        status: 'done',
+        stepOps: [{ index: 1, done: true }],
+      })
+      assert.equal(done.status, 'done')
+      // Tarefa concluída segue editável, inclusive o checklist.
+      const reopened = await store.updateTask({
+        taskId: done.id,
+        version: done.version,
+        stepOps: [{ index: 1, done: false }],
+      })
+      assert.equal(reopened.steps[1].done, false)
+      assert.equal((await store.metrics({ projectId })).doneWithOpenSteps, 1)
+      const forced = await store.createTask({
+        projectId,
+        title: 'Verificada',
+        status: 'done',
+        steps,
+        completeSteps: true,
+      })
+      assert.ok(forced.steps.every((s) => s.done))
+    })
+
     await t.test(
       'Duas conexões MCP do mesmo agente exigem transferência explícita e encerram sem interferir entre si',
       async () => {

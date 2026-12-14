@@ -175,7 +175,8 @@ export async function submitDraft(store: Store, op: 'create_task' | 'update_task
     interventionMemberId: f.request.trim() ? f.interventionMemberId : null,
     dependsOn: f.deps,
     steps:
-      f.draft.trim() && f.steps.length < 200 ? [...f.steps, { title: f.draft.trim(), done: false }] : f.steps,
+      f.draft.trim() && f.steps.length < 200 ? [...f.steps, { title: f.draft.trim(), done: false }] : f.steps, // O formulário é humano: escolher a etapa concluída confirma o checklist.
+    completeSteps: true,
   }
   sending.add(path)
   try {

@@ -323,6 +323,8 @@ export type Metrics = {
   overdue: number
   completedLast7Days: number
   averageCycleHours: number | null
+  /** Concluídas com etapas abertas: legado anterior à verificação do checklist. */
+  doneWithOpenSteps: number
   daily: { date: string; completed: number }[]
   byAssignee: { assignee: string | null; total: number; done: number }[]
 }

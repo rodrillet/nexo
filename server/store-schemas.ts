@@ -1,6 +1,6 @@
 // Esquemas de entrada e constantes SQL do Store. Toda escrita passa por parse() antes do SQL.
 import { z } from 'zod'
-import { boardFields, taskOptions, taskBase, fail } from './management.js'
+import { boardFields, taskOptions, taskBase, fail, stepOps } from './management.js'
 import { defaultColumns } from './types.js'
 
 export const uuid = z.uuid().toLowerCase()
@@ -79,6 +79,7 @@ export const newTask = taskFields.extend({
 })
 export const taskPatch = taskFields.partial().extend({
   taskId: uuid,
+  stepOps: stepOps.optional(),
   version: positive,
   beforeId: uuid.nullable().optional(),
   locked: z.boolean().optional(),

@@ -158,7 +158,13 @@ export function Board({
     for (const [i, t] of list.entries())
       await run(
         'update_task',
-        { taskId: t.id, version: t.version, actor, ...change },
+        {
+          taskId: t.id,
+          version: t.version,
+          actor,
+          completeSteps: change.status === 'done' || undefined,
+          ...change,
+        },
         i === list.length - 1 ? text.replace('{n}', String(list.length)) : undefined,
       )
   }
@@ -283,6 +289,8 @@ export function Board({
       status: c.status,
       columnId: c.id,
       beforeId,
+      // Mover para concluído pela interface é a verificação humana do checklist.
+      completeSteps: c.status === 'done' || undefined,
       actor,
     }).finally(() => O(undefined))
   }
@@ -809,6 +817,7 @@ export function Board({
                         status: c.status,
                         columnId: c.id,
                         beforeId: null,
+                        completeSteps: c.status === 'done' || undefined,
                         actor,
                       })
                       A(undefined)

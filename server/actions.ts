@@ -4,7 +4,7 @@ import { adminActions } from './admin-tools.js'
 import { storageActions } from './storage.js'
 import { Github } from './github.js'
 import type { Store } from './store.js'
-import { boardFields, taskBase, taskOptions } from './management.js'
+import { boardFields, stepOps, taskBase, taskOptions } from './management.js'
 import { GithubMonitor } from './github-monitor.js'
 import { GithubEvents } from './github-events.js'
 import { stages, providers, type Task } from './types.js'
@@ -233,6 +233,7 @@ export const actions = {
       ...taskId,
       version: z.number().int().positive(),
       beforeId: id.nullable().optional(),
+      stepOps: stepOps.optional(),
     },
     false,
     (store, x) => taskResult(store.updateTask(x), x.compact),

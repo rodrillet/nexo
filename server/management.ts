@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
-import { providers, stages, type Project, type Task, type Stage } from './types.js'
+import { providers, stages, type Project, type Task, type Stage, type Step } from './types.js'
 
 export const columnId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 const name = z.string().trim().min(1).max(120)
@@ -53,6 +53,10 @@ export const boardFields = {
 }
 export const taskOptions = {
   columnId: columnId.nullable(),
+  completeSteps: z
+    .boolean()
+    .optional()
+    .describe('Ao concluir, marca como feitas as etapas abertas. Use só para trabalho verificado.'),
   dependsOn: z
     .array(z.uuid().toLowerCase())
     .max(100)
@@ -79,6 +83,39 @@ export const taskBase = {
   labels: z.array(z.string().trim().min(1).max(64)).max(50),
   dueDate: z.iso.date().nullable(),
   handoff: z.string().max(131072),
+}
+/** Marcações pontuais do checklist, aplicadas sobre o estado salvo. */
+export const stepOps = z
+  .array(z.object({ index: z.number().int().min(0).max(199), done: z.boolean() }).strict())
+  .min(1)
+  .max(200)
+  .describe('Marque etapas pelo índice (0 = primeira) sem reenviar o checklist.')
+/**
+ * Aplica stepOps e impede entrar em done com etapas abertas, salvo completeSteps.
+ * Tarefas já concluídas continuam editáveis, inclusive as antigas.
+ */
+export function settleSteps(
+  steps: Step[],
+  status: Stage,
+  change: { steps?: Step[]; stepOps?: z.output<typeof stepOps>; completeSteps?: boolean },
+  entering: boolean,
+): Step[] {
+  if (change.stepOps && change.steps) fail(400, 'Use steps ou stepOps, não os dois.')
+  let next = steps
+  if (change.stepOps) {
+    next = steps.map((s) => ({ ...s }))
+    for (const op of change.stepOps)
+      (next[op.index] ?? fail(400, 'A etapa ' + (op.index + 1) + ' não existe.')).done = op.done
+  }
+  if (status !== 'done' || !entering) return next
+  const open = next.filter((s) => !s.done).length
+  if (!open) return next
+  if (change.completeSteps) return next.map((s) => ({ ...s, done: true }))
+  fail(
+    409,
+    (open === 1 ? '1 etapa aberta' : open + ' etapas abertas') +
+      '. Marque com stepOps ou envie completeSteps: true para concluir trabalho verificado.',
+  )
 }
 export function fail(status: number, message: string): never {
   throw Object.assign(new Error(message), { status })

@@ -35,8 +35,9 @@ function fixture(t: TestContext) {
       assert.equal(id, projectId)
       return fn()
     },
-    async createTask(input) {
+    async createTask(input, _creationId, origin) {
       const task = {
+        ...(origin?.completedAt && { completedAt: origin.completedAt }),
         id: 't' + tasks.length,
         description: '',
         version: 1,
@@ -134,6 +135,16 @@ test('pull ignora PRs, pagina, evita duplicação e preserva a etapa enquanto a 
     assert.equal(tasks[0].status, state === 'closed' ? 'done' : 'todo')
   }
   assert.ok(calls.every((c) => c.method === 'GET'))
+})
+
+test('pull importa issue fechada com a data real de conclusão e etapas verificadas', async (t) => {
+  const { github, send, tasks } = fixture(t)
+  const closedAt = '2026-03-02T10:00:00Z'
+  send([{ ...issue, comments: 0, state: 'closed', created_at: '2026-03-01T10:00:00Z', closed_at: closedAt }])
+  await github.pull({ projectId })
+  assert.equal(tasks[0].status, 'done')
+  assert.equal(tasks[0].completedAt, closedAt)
+  assert.equal((tasks[0] as Task & { completeSteps?: boolean }).completeSteps, true)
 })
 
 test('pull e publicação protegem alterações independentes nas duas pontas', async (t) => {

@@ -230,6 +230,7 @@ export function TaskView({
       version: t.version,
       columnId,
       status: p.columns.find((c) => c.id === columnId)?.status,
+      completeSteps: p.columns.find((c) => c.id === columnId)?.status === 'done' || undefined,
       actor,
     })
     setBusy(false)

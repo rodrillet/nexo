@@ -17,6 +17,7 @@ import {
   timerTotal,
   endWork,
   remapColumns,
+  settleSteps,
 } from './management.js'
 import {
   stages,
@@ -1110,7 +1111,12 @@ export class Store implements Storage {
     })
   }
 
-  async createTask(input: CreateTask, creationId?: string) {
+  /** origin carrega datas reais de uma importação, para não inflar as métricas do dia. */
+  async createTask(
+    input: CreateTask,
+    creationId?: string,
+    origin?: { createdAt?: string; completedAt?: string },
+  ) {
     const t = parse(newTask, await this.withTemplate(input))
     return this.transaction(async (c) => {
       const project = await lockProject(c, t)
@@ -1124,6 +1130,7 @@ export class Store implements Storage {
       if (t.assignee) await authorize(c, project, t.assignee)
       if (t.status === 'done' && t.intervention)
         fail(409, 'Resolva o pedido de intervenção antes de concluir.')
+      t.steps = settleSteps(t.steps, t.status, t, true)
       await checkDependencies(c, project, t)
       checkGithub(project, t)
       const { task } = await one<{ task: Task }>(
@@ -1135,14 +1142,15 @@ export class Store implements Storage {
           RETURNING last_number
         ) INSERT INTO nexo_tasks AS t
         ("projectId",number,title,description,status,priority,labels,assignee,position,handoff,
-         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention,"interventionMemberId",id)
+         "dueDate","githubIssue","githubHash","startedAt","completedAt",color,steps,"createdBy","columnId","dependsOn",intervention,"interventionMemberId",id,"createdAt")
         VALUES ($1,
           (SELECT last_number FROM seq),
           $2,$3,$4,$5,$6,$7,
           (SELECT count(*) FROM nexo_tasks WHERE "projectId"=$1 AND "laneKey"=$15),
           $8,$9,$10,$11,
           CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END,
-          CASE WHEN $4='done' THEN clock_timestamp() END,$12,$13,$14,$15,$16,$17,$18,coalesce($19::uuid,gen_random_uuid()))
+          CASE WHEN $4='done' THEN COALESCE($20::timestamptz,clock_timestamp()) END,$12,$13,$14,$15,$16,$17,$18,coalesce($19::uuid,gen_random_uuid()),
+          COALESCE($21::timestamptz,clock_timestamp()))
         RETURNING ${taskJson} AS task`,
         [
           t.projectId,
@@ -1164,6 +1172,8 @@ export class Store implements Storage {
           t.intervention,
           t.interventionMemberId,
           creationId ?? null,
+          origin?.completedAt ?? null,
+          origin?.createdAt ?? null,
         ],
       )
       const trace = await this.track(c, task, t.actor, 'create')
@@ -1258,6 +1268,7 @@ export class Store implements Storage {
     const column = destination(p, data, old)
     t.status = column.status
     t.columnId = column.id
+    t.steps = settleSteps(t.steps, t.status, data, old.status !== 'done')
     if (
       mcp.getStore() &&
       t.status === 'doing' &&
@@ -1741,7 +1752,8 @@ export class Store implements Storage {
           COALESCE(round(100.0 * count("completedAt")/nullif(count(*),0)),0)::int AS "completionRate",
           (count(*) FILTER (WHERE status <> 'done' AND "dueDate" < (SELECT max(day) FROM calendar)))::int AS overdue,
           (count(*) FILTER (WHERE completed >= (SELECT max(day)-6 FROM calendar)))::int AS "completedLast7Days",
-          round(avg(extract(epoch FROM "completedAt"-"startedAt")/3600),2)::float8 AS "averageCycleHours"
+          round(avg(extract(epoch FROM "completedAt"-"startedAt")/3600),2)::float8 AS "averageCycleHours",
+          (count(*) FILTER (WHERE status='done' AND steps @> '[{"done":false}]'))::int AS "doneWithOpenSteps"
         FROM tasks
       )
       SELECT stats.*,

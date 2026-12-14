@@ -198,12 +198,13 @@ export type CreateTask = Pick<Task, 'projectId' | 'title'> &
       | 'githubHash'
       | 'githubIssue'
     >
-  > & { actor?: string }
+  > & { actor?: string; completeSteps?: boolean }
 export type UpdateTask = Partial<Omit<CreateTask, 'projectId'>> & {
   taskId: string
   version: number
   beforeId?: string | null
   locked?: boolean
+  stepOps?: { index: number; done: boolean }[]
 }
 export type AddNote = Pick<Note, 'taskId' | 'author' | 'body'> &
   Partial<Pick<Note, 'kind' | 'githubCommentId'>>
@@ -213,7 +214,11 @@ export interface Storage {
   snapshot(): Promise<Snapshot>
   createProject(input: CreateProject): Promise<Project>
   updateProject(input: UpdateProject): Promise<Project>
-  createTask(input: CreateTask): Promise<Task>
+  createTask(
+    input: CreateTask,
+    creationId?: string,
+    origin?: { createdAt?: string; completedAt?: string },
+  ): Promise<Task>
   updateTask(input: UpdateTask): Promise<Task>
   addNote(input: AddNote): Promise<Note>
   linkNote(input: { noteId: string; githubCommentId: number; body?: string }): Promise<Note>
