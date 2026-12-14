@@ -68,7 +68,7 @@ test(
       const body = 'A análise encontrou dois tipos de planilha.'
       const { projectId, taskId, version, nextId } = await session(url.href, async (client) => {
         const { tools } = await client.listTools()
-        assert.equal(tools.length, 43)
+        assert.equal(tools.length, 44)
         assert.match(client.getInstructions() ?? '', /create_agent/)
         assert.ok(tools.some((tool) => tool.name === 'create_agent'))
         assert.equal(tools.find((tool) => tool.name === 'get_context')?.annotations?.readOnlyHint, true)

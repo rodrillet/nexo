@@ -251,6 +251,7 @@ test(
               'release_session',
               'start_timer',
               'stop_timer',
+              'task_page',
               'update_task',
             ])
             assert.match(client.getInstructions() ?? '', /convite/)
@@ -261,6 +262,7 @@ test(
             )
             await assert.rejects(invoke('list_tasks', { projectId: q.id }), /negado/)
             await assert.rejects(invoke('get_task', { taskId: b.id }), /negado/)
+            await assert.rejects(invoke('task_page', { taskId: b.id, tab: 'notes' }), /negado/)
             const forbidden = { projectId: p.id, allowedAgents: [], version: 2 }
             await assert.rejects(invoke('update_project', forbidden), /Tool update_project not found/)
             await assert.rejects(

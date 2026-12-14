@@ -71,6 +71,14 @@ test(
         assert.deepEqual(summary.notes, [])
         assert.equal(summary.noteCounts?.[taskId], 65)
         assert.deepEqual(summary.tasks, (await store.board(projectId)).tasks)
+        const detail = await store.getTask({ taskId })
+        assert.equal(detail.notes.length, 30)
+        assert.equal(detail.sessions.length, 30)
+        assert.equal(detail.activity.length, 30)
+        assert.deepEqual(detail.totals, { notes: 65, activity: 66, sessions: 65 })
+        const ctx = await store.context({ projectId, taskId })
+        assert.equal(ctx.notes.length, 30)
+        assert.equal(ctx.queueTotal, 1)
         for (const tab of ['notes', 'sessions', 'history']) {
           const table =
             tab === 'sessions' ? 'nexo_sessions' : tab === 'notes' ? 'nexo_notes' : 'nexo_activity'

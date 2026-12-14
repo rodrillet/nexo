@@ -50,6 +50,7 @@ const reads = new Set<Op>([
   'get_brief',
   'list_tasks',
   'get_task',
+  'task_page',
   'list_agents',
   'list_recipients',
   'metrics',
