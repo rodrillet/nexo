@@ -84,7 +84,7 @@ test(
 
         const agent = 'Litografia'
         const { projectId, taskId, owner } = await connect(async (client) => {
-          assert.equal((await client.listTools()).tools.length, 44)
+          assert.equal((await client.listTools()).tools.length, 47)
           assert.match(client.getInstructions() ?? '', /create_agent/)
           const { id: projectId } = await invoke<Project>(client, 'create_project', {
             key: 'HTTP',

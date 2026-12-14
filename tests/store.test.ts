@@ -25,6 +25,56 @@ test(
     })
     const store = new Store(pool)
     await Promise.all([store.migrate(), new Store(pool).migrate()])
+    await t.test('Busca, filtros, etiquetas e dependências', async () => {
+      const { id: projectId } = await store.createProject({ key: 'BSC', name: 'Busca' })
+      const a = await store.createTask({
+        projectId,
+        title: 'Exportar relatório',
+        labels: ['dados'],
+        dueDate: '2026-01-10',
+      })
+      const b = await store.createTask({
+        projectId,
+        title: 'Revisar 100% das notas',
+        description: 'Conferir o CSV',
+        dependsOn: [a.id],
+      })
+      await store.addNote({ taskId: a.id, author: 'Ana', body: 'O cliente pediu gráfico de pizza' })
+      assert.deepEqual(
+        (await store.searchTasks({ query: 'relatório' })).map((r) => r.id),
+        [a.id],
+      )
+      assert.equal((await store.searchTasks({ query: 'pizza', projectId }))[0].match, 'note')
+      assert.deepEqual(
+        (await store.searchTasks({ query: '100%' })).map((r) => r.id),
+        [b.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, labels: ['dados'] })).map((r) => r.id),
+        [a.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, dueBefore: '2026-02-01' })).map((r) => r.id),
+        [a.id],
+      )
+      assert.deepEqual(
+        (await store.listTasks({ projectId, query: 'csv' })).map((r) => r.id),
+        [b.id],
+      )
+      assert.equal((await store.listTasks({ projectId, limit: 1, offset: 1 }))[0].id, b.id)
+      assert.deepEqual(await store.listLabels({ projectId }), [{ name: 'dados', color: null, tasks: 1 }])
+      const links = await store.taskLinks({ taskId: a.id })
+      assert.deepEqual(
+        links.dependents.map((d) => d.id),
+        [b.id],
+      )
+      assert.deepEqual(
+        (await store.taskLinks({ taskId: b.id })).blockers.map((d) => d.id),
+        [a.id],
+      )
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
+    })
     await t.test('Leitura com agente declarado respeita a restrição do projeto', async () => {
       const { id: projectId } = await store.createProject({
         key: 'RDX',

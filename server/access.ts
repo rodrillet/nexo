@@ -56,6 +56,8 @@ const reads = new Set<Op>([
   'list_tasks',
   'get_task',
   'task_page',
+  'list_blockers',
+  'list_labels',
   'list_agents',
   'list_recipients',
   'metrics',
@@ -188,13 +190,11 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
     const input = JSON.parse(Buffer.concat(chunks).toString())
     if (url === '/guest/board' || url === '/guest/login') {
       const get = async () => {
-        const b = await db.store.board(access.projectId)
-        const project = b.projects.find((p) => p.id === access.projectId)
-        if (!project) return deny()
-        const { id, key, name, description, columns, locked } = project
+        const b = await db.store.guestBoard(access.projectId)
+        if (!b?.project) return deny()
         return {
           member: { id: access.id, role: access.role, name: access.name },
-          project: { id, key, name, description, columns, locked },
+          project: b.project,
           tasks: b.tasks.map(
             ({
               id,
@@ -226,9 +226,7 @@ export async function guestWeb(db: DB, req: IncomingMessage, res: ServerResponse
               intervention: !interventionMemberId || interventionMemberId === access.id ? intervention : null,
             }),
           ),
-          notes: b.notes
-            .filter((n) => n.kind === 'comment')
-            .map(({ id, taskId, author, body, kind }) => ({ id, taskId, author, body, kind })),
+          notes: b.notes,
         }
       }
       return reply(200, url === '/guest/login' ? await audit(db, access, 'login', null, get) : await get())
