@@ -80,6 +80,48 @@ test(
       await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
       await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
     })
+    await t.test('Modelos do projeto preenchem a nova tarefa', async () => {
+      const project = await store.createProject({ key: 'MOD', name: 'Modelos' })
+      const updated = await store.updateProject({
+        projectId: project.id,
+        version: project.version,
+        templates: [
+          {
+            name: 'Bug',
+            title: '',
+            description: 'Passos para reproduzir',
+            steps: ['Reproduzir', 'Corrigir'],
+            labels: ['bug'],
+            priority: 'high',
+          },
+        ],
+      })
+      assert.equal(updated.templates?.[0].name, 'Bug')
+      const task = await store.createTask({
+        projectId: project.id,
+        title: 'Falha no login',
+        template: 'Bug',
+      } as never)
+      assert.equal(task.description, 'Passos para reproduzir')
+      assert.deepEqual(task.steps, [
+        { title: 'Reproduzir', done: false },
+        { title: 'Corrigir', done: false },
+      ])
+      assert.deepEqual([task.priority, task.labels], ['high', ['bug']])
+      const own = await store.createTask({
+        projectId: project.id,
+        title: 'Outro',
+        template: 'Bug',
+        priority: 'low',
+      } as never)
+      assert.equal(own.priority, 'low')
+      await assert.rejects(
+        store.createTask({ projectId: project.id, title: 'X', template: 'Nada' } as never),
+        { status: 404 },
+      )
+      await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [project.id])
+      await pool.query('DELETE FROM nexo_projects WHERE id=$1', [project.id])
+    })
     await t.test('Retenção apaga só atividade e sessões encerradas antigas', async () => {
       const { id: projectId } = await store.createProject({ key: 'RET', name: 'Retenção' })
       const { id: taskId } = await store.createTask({ projectId, title: 'Antiga' })

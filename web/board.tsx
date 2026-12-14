@@ -37,7 +37,7 @@ import {
   type Prefs,
   type Run,
 } from './ui'
-import { useWorkspace, native } from './controls'
+import { useWorkspace, native, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 export type BoardProps = {
   p: Project
@@ -147,6 +147,27 @@ export function Board({
     setMenuPanel('main')
     setMenu(next)
   }
+  const [picked, setPicked] = useState<string[]>([])
+  const pickCard = (id: string) =>
+    setPicked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
+  const pickedTasks = cards.filter((t) => picked.includes(t.id) && !t.locked)
+  /** Aplica a mesma mudança a cada tarefa selecionada, uma por vez, com a versão de cada uma. */
+  async function batch(change: Record<string, unknown>, text: string) {
+    const list = pickedTasks
+    setPicked([])
+    for (const [i, t] of list.entries())
+      await run(
+        'update_task',
+        { taskId: t.id, version: t.version, actor, ...change },
+        i === list.length - 1 ? text.replace('{n}', String(list.length)) : undefined,
+      )
+  }
+  useEffect(() => {
+    if (!picked.length) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setPicked([])
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [picked.length])
   const bookmarks = prefs.bookmarks || [],
     preset = prefs.views?.[p.id]
   const panel = useRef<HTMLDivElement>(null)
@@ -292,8 +313,62 @@ export function Board({
       y,
     })
   }
+  const selection = picked.length ? (
+    <div className="batch-bar" role="toolbar" aria-label="Operações em lote">
+      <strong>
+        {pickedTasks.length} {pickedTasks.length === 1 ? 'tarefa selecionada' : 'tarefas selecionadas'}
+      </strong>
+      <Select
+        label="Mover selecionadas"
+        value=""
+        onChange={(id) => {
+          const col = p.columns.find((x) => x.id === id)
+          if (col)
+            void batch(
+              { status: col.status, columnId: col.id, beforeId: null },
+              '{n} tarefas movidas para ' + col.name,
+            )
+        }}
+        items={[
+          { value: '', label: 'Mover para…' },
+          ...p.columns.map((c) => ({ value: c.id, label: c.name })),
+        ]}
+      />
+      <Select
+        label="Atribuir selecionadas"
+        value=""
+        onChange={(name) => {
+          if (name) void batch({ assignee: name === '-' ? null : name }, '{n} tarefas atribuídas')
+        }}
+        items={[
+          { value: '', label: 'Atribuir a…' },
+          { value: '-', label: 'Sem responsável' },
+          ...agents.map((a) => ({ value: a, label: a })),
+        ]}
+      />
+      <Select
+        label="Prioridade das selecionadas"
+        value=""
+        onChange={(level) => {
+          if (level)
+            void batch(
+              { priority: level },
+              '{n} tarefas com prioridade ' + priorities[level as Task['priority']],
+            )
+        }}
+        items={[
+          { value: '', label: 'Prioridade…' },
+          ...Object.entries(priorities).map(([value, label]) => ({ value, label })),
+        ]}
+      />
+      <button className="btn" onClick={() => setPicked([])}>
+        Limpar seleção
+      </button>
+    </div>
+  ) : null
   return (
     <>
+      {selection}
       <div className="toolbar">
         <div className="switch">
           <button className={view === 'board' ? 'chosen' : ''} onClick={() => V('board')}>
@@ -544,10 +619,18 @@ export function Board({
                               e.stopPropagation()
                               show(t, e.clientX, e.clientY)
                             }}
-                            onClick={() => open(t)}
+                            onClick={(e) => {
+                              // ⌘ ou Shift seleciona para operações em lote; clique simples abre.
+                              if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                                e.preventDefault()
+                                pickCard(t.id)
+                              } else open(t)
+                            }}
+                            aria-pressed={picked.includes(t.id) || undefined}
                             style={{ '--tone': t.color || c.color } as CSSProperties}
                             className={[
                               'task',
+                              picked.includes(t.id) ? 'picked' : '',
                               moving?.id === t.id ? 'moving' : '',
                               hover === t.id ? 'before' : '',
                               t.status === 'done' ? 'finished' : '',

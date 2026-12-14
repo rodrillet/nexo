@@ -302,6 +302,35 @@ export function TaskActions({
         className="option"
         disabled={p.locked}
         onClick={() => {
+          const name = t.title.trim().slice(0, 80)
+          const template = {
+            name,
+            title: '',
+            description: t.description.slice(0, 20000),
+            steps: t.steps.map((s) => s.title).slice(0, 50),
+            labels: t.labels.slice(0, 20),
+            priority: t.priority,
+          }
+          void run(
+            'update_project',
+            {
+              projectId: p.id,
+              version: p.version,
+              templates: [...(p.templates ?? []).filter((x) => x.name !== name), template].slice(-30),
+              actor,
+            },
+            'Modelo “' + name + '” salvo no projeto',
+          )
+          close()
+        }}
+      >
+        <CopyGlyph />
+        Salvar como modelo
+      </button>
+      <button
+        className="option"
+        disabled={p.locked}
+        onClick={() => {
           void run('update_task', { ...ref, locked: !t.locked })
           close()
         }}

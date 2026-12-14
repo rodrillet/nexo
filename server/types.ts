@@ -35,6 +35,14 @@ export const defaultColumns: Column[] = [
   { id: 'review', name: 'Em revisão', status: 'review', color: '#9a80ef' },
   { id: 'done', name: 'Concluído', status: 'done', color: '#39b984' },
 ]
+export type TaskTemplate = {
+  name: string
+  title: string
+  description: string
+  steps: string[]
+  labels: string[]
+  priority: 'urgent' | 'high' | 'medium' | 'low'
+}
 export type Project = {
   pauseOnReview?: boolean
   archived: boolean
@@ -45,6 +53,7 @@ export type Project = {
   allowedAgents: string[]
   allowedProviders: string[]
   labelColors: Record<string, string>
+  templates?: TaskTemplate[]
   id: string
   name: string
   key: string
@@ -167,6 +176,7 @@ export type UpdateProject = Partial<Omit<CreateProject, 'key'>> & {
   version?: number
   archived?: boolean
   locked?: boolean
+  templates?: TaskTemplate[]
 }
 export type CreateTask = Pick<Task, 'projectId' | 'title'> &
   Partial<

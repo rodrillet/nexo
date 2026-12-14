@@ -56,6 +56,11 @@ const task = {
   compact,
   ...z.object(taskBase).partial().shape,
   title: taskBase.title,
+  template: z
+    .string()
+    .max(80)
+    .optional()
+    .describe('Nome de um modelo do projeto; preenche descrição, passos, etiquetas e prioridade.'),
   actor,
   assignee: name.nullable().optional(),
   handoff: taskBase.handoff
