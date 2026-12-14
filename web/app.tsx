@@ -4,7 +4,7 @@ import { ContextMenu, type Anchor } from './context-menu'
 import { Library, Confirm } from './management'
 import { Admin, type ProjectTab } from './admin'
 import { MonitorPanel } from './monitor'
-import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Tag } from './icons'
+import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Settings2 } from './icons'
 import { StoragePanel } from './storage'
 import { Hints } from './hints'
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
@@ -1070,21 +1070,10 @@ function App() {
                   <HardDrive />
                   Worktrees e caches
                 </button>
+                {/* Etapas, badges, agentes, acessos e auditoria vivem nas abas de um só painel. */}
                 <button className="option" onClick={() => manage('columns')}>
-                  <Columns3 />
-                  Configurar etapas
-                </button>
-                <button className="option" onClick={() => manage('badges')}>
-                  <Tag />
-                  Gerenciar badges
-                </button>
-                <button className="option" onClick={() => manage('policy')}>
-                  <UsersRound />
-                  Permissões dos agentes
-                </button>
-                <button className="option" onClick={() => manage('audit')}>
-                  <Activity />
-                  Auditoria de acessos
+                  <Settings2 />
+                  Configurações do projeto
                 </button>
                 <hr />
                 {projectOptions(p)}
