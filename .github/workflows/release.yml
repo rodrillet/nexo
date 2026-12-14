@@ -22,6 +22,8 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       NEXO_MCP_PORT: '0'
+      # Assinatura Developer ID e notarização só rodam quando os segredos existem.
+      SIGNING: ${{ secrets.NEXO_CERT_P12 != '' && secrets.NEXO_NOTARY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -60,10 +62,37 @@ jobs:
       - run: npm run test:install
       - run: node tests/github-ui.mjs
 
+      - name: Preparar assinatura e notarização
+        if: env.SIGNING == 'true'
+        env:
+          CERT_P12: ${{ secrets.NEXO_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.NEXO_CERT_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NEXO_NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NEXO_NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NEXO_NOTARY_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.NEXO_SIGN_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/nexo.keychain-db"
+          pass="$(openssl rand -hex 16)"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          xcrun notarytool store-credentials nexo-ci --apple-id "$NOTARY_APPLE_ID" \
+            --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD" --keychain "$keychain"
+          echo "NEXO_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+          echo "NEXO_NOTARY_PROFILE=nexo-ci" >> "$GITHUB_ENV"
+          echo "NEXO_NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
       - name: Compilar a janela nativa e montar o ZIP
         run: |
           bash macos/build.sh
-          bash macos/release.sh --skip-build
+          if [[ "$SIGNING" == true ]]; then bash macos/release.sh --skip-build --notarize
+          else bash macos/release.sh --skip-build; fi
           cd build
           shasum -a 256 -c "$ARCHIVE.sha256"
 

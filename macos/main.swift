@@ -1,9 +1,11 @@
 import AppKit
+import ServiceManagement
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
 
 @MainActor
-final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UNUserNotificationCenterDelegate {
     private enum Connection: String {
         case connecting, online, offline, setup, unavailable
 
@@ -17,13 +19,18 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
     }
 
-    private enum Command: String { case task, mcp, settings }
+    private enum Command: String { case task, mcp, settings, search }
 
     private var window: NSWindow!
     private var view: WKWebView!
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let connectionItem = NSMenuItem()
     private let inboxItem = NSMenuItem()
+    private let updateItem = NSMenuItem()
+    private let loginItem = NSMenuItem(title: "Abrir ao iniciar sessão", action: #selector(toggleLogin), keyEquivalent: "")
+    private var notificationsAllowed: Bool?
+    private static let zoomKey = "pageZoom"
+    private static let releases = URL(string: "https://github.com/rodrillet/nexo/releases/latest")!
     private struct Requests: Decodable {
         struct Item: Decodable { let id: UUID; let title: String }
         let total: Int
@@ -63,7 +70,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         setupView()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        UNUserNotificationCenter.current().delegate = self
         start()
+        checkForUpdate()
     }
 
     private func setupStatusItem() {
@@ -84,6 +93,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         inboxItem.title = "Pendências"
         inboxItem.isHidden = true
         menu.addItem(inboxItem)
+        updateItem.isHidden = true
+        updateItem.target = self
+        updateItem.action = #selector(openReleases)
+        menu.addItem(updateItem)
         menu.addItem(withTitle: "Abrir Nexo", action: #selector(showWindow), keyEquivalent: "").target = self
         menu.addItem(.separator())
         // Os atalhos desta lista ficam ativos só com o menu aberto. A página controla os seus.
@@ -110,6 +123,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             case .task: item.isEnabled = connection == .online
             case .mcp: item.isEnabled = connection == .online || connection == .offline
             case .settings: item.isEnabled = connection == .online || connection == .offline
+            case .search: item.isEnabled = connection == .online
             }
         }
         flushCommand()
@@ -124,6 +138,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         inboxItem.title = "Pendências (\(requests.total))"
         inboxItem.isHidden = requests.total == 0
+        NSApp.dockTile.badgeLabel = requests.total > 0 ? String(requests.total) : nil
         inboxItem.submenu = menu
         status.button?.imagePosition = .imageLeading
         status.button?.title = (status.button?.image == nil ? "Nexo" : "") + (requests.total > 0 ? " \(requests.total)" : "")
@@ -221,6 +236,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         view.autoresizingMask = [.width, .height]
         view.navigationDelegate = self
         view.uiDelegate = self
+        let zoom = UserDefaults.standard.double(forKey: Self.zoomKey)
+        if zoom > 0 { view.pageZoom = min(1.8, max(0.6, zoom)) }
         view.allowsMagnification = false
 
         NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
@@ -258,6 +275,11 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         let app = group("Nexo")
         app.addItem(withTitle: "Sobre o Nexo", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Procurar atualizações…", action: #selector(openReleases), keyEquivalent: "").target = self
+        app.addItem(.separator())
+        loginItem.target = self
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        app.addItem(loginItem)
         app.addItem(.separator())
         app.addItem(withTitle: "Ocultar Nexo", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Ocultar outros", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
@@ -280,17 +302,109 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         display.addItem(withTitle: "Reduzir", action: #selector(zoomOut), keyEquivalent: "-").target = self
         display.addItem(.separator())
         display.addItem(withTitle: "Tela cheia", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f").keyEquivalentModifierMask = [.command, .control]
+        let tasks = group("Tarefa")
+        // Sem atalhos aqui: ⌘N, ⌘K e ⌘, continuam com a página, que conhece o contexto (diálogos, campos).
+        func command(_ command: Command, _ title: String) {
+            let item = tasks.addItem(withTitle: title, action: #selector(sendCommand(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = command.rawValue
+        }
+        command(.task, "Nova tarefa  ⌘N")
+        command(.search, "Buscar tarefas  ⌘K")
+        tasks.addItem(.separator())
+        command(.mcp, "Agentes MCP")
+        command(.settings, "Ajustes…  ⌘,")
         let windows = group("Janela")
         windows.addItem(withTitle: "Minimizar", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         windows.addItem(withTitle: "Fechar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.windowsMenu = windows
+        let help = group("Ajuda")
+        help.addItem(withTitle: "Guia do Nexo", action: #selector(openHelp), keyEquivalent: "?").target = self
+        NSApp.helpMenu = help
         NSApp.mainMenu = menu
     }
 
-    @objc private func zoomIn() { view.pageZoom = min(1.8, view.pageZoom + 0.1) }
-    @objc private func zoomOut() { view.pageZoom = max(0.6, view.pageZoom - 0.1) }
-    @objc private func zoomDefault() { view.pageZoom = 1 }
+    @objc private func zoomIn() { setZoom(view.pageZoom + 0.1) }
+    @objc private func zoomOut() { setZoom(view.pageZoom - 0.1) }
+    @objc private func zoomDefault() { setZoom(1) }
+    private func setZoom(_ value: CGFloat) {
+        view.pageZoom = min(1.8, max(0.6, value))
+        UserDefaults.standard.set(Double(view.pageZoom), forKey: Self.zoomKey)
+    }
+
+    // MARK: Abrir ao iniciar sessão
+
+    @objc private func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Não foi possível alterar a abertura ao iniciar sessão."
+            alert.informativeText = "Confira em Ajustes do Sistema › Geral › Itens de Início. \(error.localizedDescription)"
+            alert.runModal()
+        }
+        loginItem.state = service.status == .enabled ? .on : .off
+    }
+
+    // MARK: Notificações
+
+    private func notify(_ text: String) {
+        if let sound = NSSound(named: "Glass") { sound.play() } else { NSSound.beep() }
+        // Com a janela à frente, o aviso da página basta.
+        guard !(NSApp.isActive && window.isVisible) else { return }
+        if notificationsAllowed == true { post(text); return }
+        if notificationsAllowed == false { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { granted, _ in
+            Task { @MainActor in
+                self.notificationsAllowed = granted
+                if granted { self.post(text) }
+            }
+        }
+    }
+
+    private func post(_ text: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Nexo"
+        content.body = text
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        Task { @MainActor in self.showWindow() }
+        completionHandler()
+    }
+
+    // MARK: Atualizações
+
+    /// Consulta a última versão publicada no GitHub uma vez por dia e avisa no menu da barra.
+    private func checkForUpdate() {
+        let key = "updateCheckedAt"
+        let last = UserDefaults.standard.double(forKey: key)
+        guard Date().timeIntervalSince1970 - last > 86400,
+              let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return }
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/rodrillet/nexo/releases/latest")!)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = json["tag_name"] as? String else { return }
+            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            Task { @MainActor in
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
+                guard latest.compare(current, options: .numeric) == .orderedDescending else { return }
+                self.updateItem.title = "Atualização disponível: Nexo \(latest)"
+                self.updateItem.isHidden = false
+                self.notify("Nexo \(latest) está disponível. Abra o menu do Nexo para baixar.")
+            }
+        }.resume()
+    }
+
+    @objc private func openReleases() { NSWorkspace.shared.open(Self.releases) }
+    @objc private func openHelp() { NSWorkspace.shared.open(URL(string: "https://github.com/rodrillet/nexo#readme")!) }
     @objc private func reload() {
         if let base {
             connection = .connecting
@@ -504,9 +618,9 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                   let requests = try? JSONDecoder().decode(Requests.self, from: Data(raw.utf8)) else { return }
             renderInbox(requests)
         case "nexoNotify":
-            guard let title = message.body as? String, !title.isEmpty, !isQuitting, !restarting else { return }
-            if let sound = NSSound(named: "Glass") { sound.play() }
-            else { NSSound.beep() }
+            guard let title = message.body as? String, !title.isEmpty, title.count <= 200,
+                  !isQuitting, !restarting else { return }
+            notify(title)
         case "nexoRestart":
             if message.body as? String == "restart" { restart() }
         case "nexoDrag":
