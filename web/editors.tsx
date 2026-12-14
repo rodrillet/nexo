@@ -16,6 +16,8 @@ import {
   type Activity,
 } from '../server/types'
 import {
+  call,
+  fold,
   Overlay,
   github,
   Logo,
@@ -443,45 +445,142 @@ export function TaskView({
     </Overlay>
   )
 }
+type Found = { id: string; projectId: string; key: string; number: number; title: string; status: Stage; match: string }
+const matchNames: Record<string, string> = { description: 'descrição', handoff: 'handoff', note: 'nota' }
+
+/** Realça o trecho buscado ignorando acentos e caixa. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const needle = fold(query.trim())
+  const at = needle ? fold(text).indexOf(needle) : -1
+  if (at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + needle.length)}</mark>
+      {text.slice(at + needle.length)}
+    </>
+  )
+}
+
 export function Find({
   tasks,
   p,
   open,
+  jump,
   close,
 }: {
   tasks: Task[]
   p: Project
   open: (t: Task) => void
+  jump: (projectId: string, taskId: string) => void
   close: () => void
 }) {
   const [query, setQuery] = useState('')
-  const matches = tasks.filter((t) =>
-    [t.title, t.description, t.assignee, titleKey(p, t), p.key + '-' + t.number, t.handoff, ...t.labels]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
-  )
+  const [active, setActive] = useState(0)
+  const [remote, setRemote] = useState<Found[]>([])
+  const needle = fold(query.trim())
+  const local = needle
+    ? tasks
+        .filter((t) =>
+          fold(
+            [t.title, t.description, t.assignee, titleKey(p, t), p.key + '-' + t.number, t.handoff, ...t.labels].join(
+              ' ',
+            ),
+          ).includes(needle),
+        )
+        .slice(0, 50)
+    : tasks.filter((t) => t.status !== 'done').slice(0, 12)
+  // Notas e outros projetos vêm do servidor (search_tasks), sem repetir o que já está acima.
+  useEffect(() => {
+    if (needle.length < 2) {
+      setRemote([])
+      return
+    }
+    const timer = window.setTimeout(() => {
+      call<Found[]>('search_tasks', { query: query.trim(), limit: 20 })
+        .then(setRemote)
+        .catch(() => setRemote([]))
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [needle])
+  const shown = new Set(local.map((t) => t.id))
+  const extra = remote.filter((r) => !shown.has(r.id))
+  const total = local.length + extra.length
+  const pick = (i: number) => {
+    if (i < local.length) open(local[i])
+    else if (extra[i - local.length]) jump(extra[i - local.length].projectId, extra[i - local.length].id)
+  }
+  useEffect(() => setActive(0), [needle])
+  useEffect(() => {
+    document.getElementById('find-' + active)?.scrollIntoView({ block: 'nearest' })
+  }, [active])
   return (
     <Overlay title={'Buscar em ' + p.name} close={close}>
       <div className="find">
         <input
           data-focus
-          placeholder="Título, chave, responsável ou conteúdo"
+          placeholder="Título, chave, responsável, conteúdo ou nota"
           type="search"
+          role="combobox"
+          aria-expanded={total > 0}
+          aria-controls="find-results"
+          aria-activedescendant={total ? 'find-' + active : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && matches.length) open(matches[0])
+            if (e.key === 'ArrowDown' && total) {
+              e.preventDefault()
+              setActive((active + 1) % total)
+            } else if (e.key === 'ArrowUp' && total) {
+              e.preventDefault()
+              setActive((active - 1 + total) % total)
+            } else if (e.key === 'Enter' && total) pick(active)
           }}
         />
-        {matches.map((t) => (
-          <button key={t.id} onClick={() => open(t)}>
-            <Status value={t.status} />
-            <code>{titleKey(p, t)}</code>
-            <span>{t.title}</span>
-          </button>
-        ))}
-        {!matches.length && <p>Nenhuma tarefa encontrada.</p>}
+        <div id="find-results" role="listbox" aria-label="Resultados">
+          {!needle && local.length > 0 && <small className="find-group">Em aberto</small>}
+          {local.map((t, i) => (
+            <button
+              key={t.id}
+              id={'find-' + i}
+              role="option"
+              aria-selected={i === active}
+              className={i === active ? 'active' : ''}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => open(t)}
+            >
+              <Status value={t.status} />
+              <code>{titleKey(p, t)}</code>
+              <span>
+                <Highlight text={t.title} query={query} />
+              </span>
+            </button>
+          ))}
+          {extra.length > 0 && <small className="find-group">Notas e outros projetos</small>}
+          {extra.map((r, j) => {
+            const i = local.length + j
+            return (
+              <button
+                key={r.id}
+                id={'find-' + i}
+                role="option"
+                aria-selected={i === active}
+                className={i === active ? 'active' : ''}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(i)}
+              >
+                <Status value={r.status} />
+                <code>{r.key + '-' + String(r.number).padStart(2, '0')}</code>
+                <span>
+                  <Highlight text={r.title} query={query} />
+                </span>
+                {matchNames[r.match] && <em>em {matchNames[r.match]}</em>}
+              </button>
+            )
+          })}
+        </div>
+        {needle && !total && <p>Nenhuma tarefa encontrada.</p>}
+        <small className="find-hint">↑ ↓ para navegar · Enter para abrir · Esc para fechar</small>
       </div>
     </Overlay>
   )

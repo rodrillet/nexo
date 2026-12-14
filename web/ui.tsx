@@ -66,6 +66,8 @@ export const titleKey = (p: Project, t: Task) => p.key + '-' + String(t.number).
 /** Fuso do sistema de quem usa o app. Todas as datas da interface seguem este valor. */
 export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const locale = 'pt-BR'
+/** Minúsculas sem acentos, para comparar textos digitados. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: zone })
 export function date(s: string, year = false) {
   return new Date(s + (s.length === 10 ? 'T12:00:00' : ''))

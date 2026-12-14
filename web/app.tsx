@@ -219,6 +219,11 @@ function App() {
       chosen.current = project
       setCurrent(project)
       setData(info)
+      if (openAfter.current) {
+        const target = info.tasks.find((t) => t.id === openAfter.current)
+        openAfter.current = undefined
+        if (target) open(target)
+      }
       if (jump.current?.projectId === project) {
         const pending = jump.current
         jump.current = undefined
@@ -471,6 +476,17 @@ function App() {
     focusSessions(false)
     setId(t.id)
     show('task')
+  }
+  // Abre uma tarefa de outro projeto: troca o quadro e abre quando o snapshot chegar.
+  const openAfter = useRef<string | undefined>(undefined)
+  function jumpTo(projectId: string, taskId: string) {
+    const task = projectId === current ? tasks.find((t) => t.id === taskId) : undefined
+    if (task) return open(task)
+    const target = data?.projects.find((x) => x.id === projectId)
+    if (!target) return message('Projeto não encontrado ou oculto.', true)
+    openAfter.current = taskId
+    show('')
+    switchTo(target)
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1311,7 +1327,7 @@ function App() {
             eventId={data.activity.find((a) => a.taskId === id)?.id}
           />
         )}
-        {p && dialog === 'search' && <Find {...{ p, tasks, open, close }} />}
+        {p && dialog === 'search' && <Find {...{ p, tasks, open, close, jump: jumpTo }} />}
         {p && dialog === 'github' && (
           <GitHubPanel {...{ p, gh, close, run }} edit={() => show('edit')} recheck={githubCheck} />
         )}

@@ -26,7 +26,7 @@ import {
 } from './icons'
 import { stages, type Project, type Task, type Activity } from '../server/types'
 import { Select, useWorkspace } from './controls'
-import { Logo, Status, date, stageNames, titleKey, today, github, zone } from './ui'
+import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold } from './ui'
 import './insights.css'
 
 type Shared = { p: Project; tasks: Task[]; open: (id: string) => void }
@@ -37,7 +37,6 @@ const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-dig
 const iso = (stamp: string) => isoFormatter.format(new Date(stamp))
 const shift = (day: string, n: number) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10)
 const format = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 const activityTypes: { label: string; icon: NexoIcon; color: string; match: RegExp }[] = [
   {
