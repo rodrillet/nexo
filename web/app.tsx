@@ -4,7 +4,7 @@ import { ContextMenu, type Anchor } from './context-menu'
 import { Library, Confirm } from './management'
 import { Admin, type ProjectTab } from './admin'
 import { MonitorPanel } from './monitor'
-import { Archive, Copy, LockKeyhole, Trash2, Inbox, UsersRound, Columns3, Radio, Settings2 } from './icons'
+import { Archive, Copy, LockKeyhole, Trash2, UsersRound, Columns3, Settings2 } from './icons'
 import { StoragePanel } from './storage'
 import { Hints } from './hints'
 import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
@@ -15,8 +15,6 @@ import {
   Search,
   PanelLeft,
   SquareKanban,
-  ChartNoAxesColumn,
-  Activity,
   Plus,
   Settings,
   ChevronDown,
@@ -28,7 +26,6 @@ import {
   Check,
   FolderKanban,
   Cable,
-  Command,
   CircleAlert,
   RefreshCw,
   Folder,
@@ -61,7 +58,9 @@ import { Workspace, native, copy } from './controls'
 import { AgentForm } from './task-flow'
 import { Stats, Timeline } from './insights'
 import type { GitEvent } from '../server/github-events'
-import { Board, needs } from './board'
+import { Board } from './board'
+import { useShortcuts } from './shortcuts'
+import { Sidebar } from './sidebar'
 import './style.css'
 import './workspace.css'
 
@@ -501,77 +500,21 @@ function App() {
     show('')
     switchTo(target)
   }
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!ready.current || document.querySelector('dialog[open]')) return
-      if (
-        !e.metaKey &&
-        !e.ctrlKey &&
-        e.target instanceof HTMLElement &&
-        e.target.closest('input,textarea,[contenteditable=true]')
-      )
-        return
-      if (e.key === 'Escape') setDrawer(false)
-      if (e.metaKey || e.ctrlKey) {
-        if (e.shiftKey && e.key.toLowerCase() === 'l') {
-          e.preventDefault()
-          show('library')
-        }
-        if (e.shiftKey && e.key.toLowerCase() === 'f' && p) {
-          e.preventDefault()
-          go('Tarefas')
-          setAgent('')
-          mineOnly(true)
-        }
-        if (e.key.toLowerCase() === 'k' && p) {
-          e.preventDefault()
-          show('search')
-        }
-        if (e.key === 'b') {
-          e.preventDefault()
-          toggleSidebar()
-        }
-        if (e.shiftKey && e.key.toLowerCase() === 'm') {
-          e.preventDefault()
-          show('mcp')
-        }
-        if (['1', '2', '3'].includes(e.key) && p) {
-          e.preventDefault()
-          mineOnly(false)
-          go((['Tarefas', 'Atividade', 'Métricas'] as const)[Number(e.key) - 1])
-        }
-        if (e.key.toLowerCase() === 'n') {
-          e.preventDefault()
-          if (p && !e.shiftKey) create()
-          else show('project')
-        }
-        if (e.key === ',') {
-          e.preventDefault()
-          show('settings')
-        }
-      } else if (e.key === 'c' && !e.altKey && p) create()
-    }
-    function command(e: Event) {
-      if (!ready.current) return
-      if (document.querySelector('dialog[open]')) {
-        message('Conclua ou feche o painel aberto antes de usar o menu.', true)
-        return
-      }
-      const action = (e as CustomEvent<string>).detail
-      if (action === 'task') {
-        if (p) create()
-        else show('project')
-      }
-      if (action === 'settings' || action === 'mcp') show(action)
-      if (action === 'search' && p) show('search')
-    }
-    window.addEventListener('nexo-command', command)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('nexo-command', command)
-    }
-  }, [p, prefs.collapsed, narrow, drawer])
+  useShortcuts({
+    ready,
+    p,
+    collapsed: prefs.collapsed,
+    narrow,
+    drawer,
+    setDrawer,
+    show,
+    go,
+    setAgent,
+    mineOnly,
+    create,
+    toggleSidebar,
+    message,
+  })
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
   const alert = toast.text ? (
@@ -801,179 +744,29 @@ function App() {
         )}
         <Hints />
         {sidebar && (
-          <aside
-            onClick={(e) => {
-              if (narrow && (e.target as HTMLElement).closest('button')) setDrawer(false)
-            }}
-          >
-            <div className="brand">
-              <img src="mark.svg" alt="" width="28" height="28" />
-              Nexo
-              <div className="spacer" />
-              <button
-                className="icon"
-                aria-label="Recolher barra lateral"
-                title="Recolher barra lateral"
-                onClick={toggleSidebar}
-              >
-                <PanelLeft />
-              </button>
-            </div>
-            <button className="search" aria-label="Buscar" onClick={() => show('search')} disabled={!p}>
-              <Search />
-              Buscar
-              <kbd>
-                <Command size={11} /> K
-              </kbd>
-            </button>
-            <nav>
-              {(
-                [
-                  ['Tarefas', SquareKanban],
-                  ['Atividade', Activity],
-                  ['Métricas', ChartNoAxesColumn],
-                ] as const
-              ).map(([name, Icon]) => (
-                <button
-                  key={name}
-                  className={'nav-item ' + (page === name && !mine ? 'selected' : '')}
-                  disabled={!p}
-                  onClick={() => {
-                    setAgent('')
-                    mineOnly(false)
-                    go(name)
-                  }}
-                >
-                  <Icon />
-                  {name}
-                  {name === 'Tarefas' && p && <span className="nav-num">{tasks.length}</span>}
-                </button>
-              ))}
-              <button
-                className={'nav-item ' + (mine ? 'selected' : '')}
-                disabled={!p}
-                onClick={() => {
-                  mineOnly(!mine)
-                  setAgent('')
-                  go('Tarefas')
-                }}
-              >
-                <Inbox />
-                Minhas tarefas
-                <span className="nav-num">{tasks.filter((t) => needs(t, actor, data.desktopId)).length}</span>
-              </button>
-              <h4>
-                Projetos
-                <button
-                  className="icon tiny"
-                  title="Criar projeto"
-                  aria-label="Criar projeto"
-                  onClick={() => show('project')}
-                >
-                  <Plus />
-                </button>
-              </h4>
-              {projects.map((x) => (
-                <button
-                  key={x.id}
-                  data-project={x.id}
-                  data-hint="Clique direito para editar, ocultar, arquivar ou excluir"
-                  className={'nav-item project ' + (x.id === current ? 'current' : '')}
-                  onClick={() => switchTo(x)}
-                >
-                  <ProjectIcon p={x} />
-                  <span>{x.name}</span>
-                  {x.locked ? (
-                    <LockKeyhole size={12} className="end" />
-                  ) : (
-                    x.id === current && <span className="dot" />
-                  )}
-                </button>
-              ))}
-              <button className="nav-item muted" onClick={() => show('project')}>
-                <Plus />
-                Novo projeto
-              </button>
-              <button
-                className="nav-item muted"
-                onClick={() => show('library')}
-                title="Ver projetos arquivados e ocultos, restaurar ou excluir itens para sempre"
-              >
-                <Trash2 />
-                Ocultos e lixeira
-              </button>
-              {p && (
-                <>
-                  <h4>
-                    Agentes e equipe
-                    <button
-                      className="icon tiny"
-                      onClick={() => show('agent')}
-                      aria-label="Novo agente"
-                      title="Novo agente"
-                    >
-                      <Plus />
-                    </button>
-                  </h4>
-                  {!agents.length && (
-                    <button className="nav-item muted" onClick={() => show('agent')}>
-                      <Plus />
-                      Criar agente
-                    </button>
-                  )}
-                  {agents.map((a) => (
-                    <button
-                      key={a}
-                      data-agent={a}
-                      className={'nav-item ' + (agent === a ? 'current' : '')}
-                      onClick={() => {
-                        setAgent(a === agent ? '' : a)
-                        go('Tarefas')
-                      }}
-                    >
-                      <Logo name={a} size={20} />
-                      <span>{a}</span>
-                      {activeSessions.some((s) => s.agent === a) && (
-                        <i className="running" title="Sessão MCP ativa" />
-                      )}
-                      <span className="nav-num" title="Tarefas em aberto">
-                        {tasks.filter((t) => t.assignee === a && t.status !== 'done').length}
-                      </span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </nav>
-            <div className="aside-bottom">
-              {p && (
-                <button
-                  className="nav-item"
-                  onClick={() => show('storage')}
-                  title="Worktrees, caches e sugestões de limpeza deste projeto"
-                >
-                  <HardDrive />
-                  Espaço no Mac
-                </button>
-              )}
-              <button className="nav-item" onClick={() => show('health')}>
-                <Radio />
-                Sistema
-              </button>
-              <button className="nav-item" onClick={() => show('mcp')}>
-                <Cable />
-                Agentes MCP
-              </button>
-              <button className="nav-item" onClick={() => show('settings')}>
-                <Settings />
-                Configurações
-              </button>
-            </div>
-            <button className="user" onClick={() => show('settings')}>
-              <Logo name={!prefs.photo && actor === 'Você' && gh.login ? gh.login : actor} size={31} />
-              <span>{actor === 'Você' && gh.login ? gh.login : actor}</span>
-              <Ellipsis className="end" />
-            </button>
-          </aside>
+          <Sidebar
+            narrow={narrow}
+            setDrawer={setDrawer}
+            toggleSidebar={toggleSidebar}
+            show={show}
+            p={p}
+            page={page}
+            go={go}
+            mine={mine}
+            mineOnly={mineOnly}
+            agent={agent}
+            setAgent={setAgent}
+            tasks={tasks}
+            actor={actor}
+            desktopId={data.desktopId}
+            projects={projects}
+            current={current}
+            switchTo={switchTo}
+            agents={agents}
+            activeSessions={activeSessions}
+            photo={prefs.photo}
+            login={gh.login}
+          />
         )}
         {sidebar && narrow && (
           <button aria-label="Fechar navegação" className="nav-cover" onClick={() => setDrawer(false)} />
