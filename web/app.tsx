@@ -561,10 +561,10 @@ function App() {
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
   const alert = toast.text ? (
-    <div role="status" className={'toast ' + (toast.error ? 'error' : '')}>
-      {toast.error ? <CircleAlert /> : <Check />}
+    <div role={toast.error ? 'alert' : 'status'} className={'toast ' + (toast.error ? 'error' : '')}>
+      {toast.error ? <CircleAlert aria-hidden /> : <Check aria-hidden />}
       {toast.text}
-      <button className="icon" onClick={() => setToast({ text: '', error: false })}>
+      <button className="icon" aria-label="Fechar aviso" onClick={() => setToast({ text: '', error: false })}>
         <X />
       </button>
     </div>

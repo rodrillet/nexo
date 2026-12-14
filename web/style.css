@@ -1602,3 +1602,17 @@ article p {
     transition: none !important;
   }
 }
+
+.menu-group {
+  display: block;
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.menu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}

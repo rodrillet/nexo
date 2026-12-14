@@ -326,6 +326,7 @@ export function Pop({
         title={title}
         aria-label={title}
         onClick={() => set(!show)}
+        aria-haspopup="menu"
         aria-expanded={show}
       >
         {button}

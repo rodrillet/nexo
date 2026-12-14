@@ -24,6 +24,8 @@ export function ContextMenu({
     }
     fit()
     const entries = () => Array.from(el.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+    for (const b of el.querySelectorAll('button'))
+      if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem')
     el.focus({ preventScroll: true })
     const down = (e: Event) => {
       if (!el.contains(e.target as Node)) dismiss.current()
@@ -70,7 +72,7 @@ export function ContextMenu({
       className="ctx menu"
       ref={ref}
       tabIndex={-1}
-      role="group"
+      role="menu"
       aria-label="Menu de contexto"
       onContextMenu={(e) => {
         e.preventDefault()

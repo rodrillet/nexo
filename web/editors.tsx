@@ -445,7 +445,15 @@ export function TaskView({
     </Overlay>
   )
 }
-type Found = { id: string; projectId: string; key: string; number: number; title: string; status: Stage; match: string }
+type Found = {
+  id: string
+  projectId: string
+  key: string
+  number: number
+  title: string
+  status: Stage
+  match: string
+}
 const matchNames: Record<string, string> = { description: 'descrição', handoff: 'handoff', note: 'nota' }
 
 /** Realça o trecho buscado ignorando acentos e caixa. */
@@ -483,9 +491,15 @@ export function Find({
     ? tasks
         .filter((t) =>
           fold(
-            [t.title, t.description, t.assignee, titleKey(p, t), p.key + '-' + t.number, t.handoff, ...t.labels].join(
-              ' ',
-            ),
+            [
+              t.title,
+              t.description,
+              t.assignee,
+              titleKey(p, t),
+              p.key + '-' + t.number,
+              t.handoff,
+              ...t.labels,
+            ].join(' '),
           ).includes(needle),
         )
         .slice(0, 50)

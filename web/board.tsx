@@ -736,6 +736,55 @@ export function Board({
             <Copy />
             Copiar resumo em Markdown
           </button>
+          {!menu.task.locked && !p.locked && (
+            <>
+              <hr />
+              <small className="menu-group">Mover para</small>
+              {p.columns
+                .filter((c) => c.id !== (menu.task.columnId || menu.task.status))
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    className="option"
+                    onClick={() => {
+                      void run('update_task', {
+                        taskId: menu.task.id,
+                        version: menu.task.version,
+                        status: c.status,
+                        columnId: c.id,
+                        beforeId: null,
+                        actor,
+                      })
+                      A(undefined)
+                    }}
+                  >
+                    <i className="menu-dot" style={{ background: c.color }} aria-hidden />
+                    {c.name}
+                  </button>
+                ))}
+              <small className="menu-group">Prioridade</small>
+              {Object.entries(priorities)
+                .filter(([key]) => key !== menu.task.priority)
+                .map(([key, label]) => (
+                  <button
+                    key={key}
+                    className="option"
+                    onClick={() => {
+                      void run('update_task', {
+                        taskId: menu.task.id,
+                        version: menu.task.version,
+                        priority: key,
+                        actor,
+                      })
+                      A(undefined)
+                    }}
+                  >
+                    <PriorityIcon value={key as Task['priority']} />
+                    {label}
+                  </button>
+                ))}
+            </>
+          )}
           <hr />
           <TaskActions
             t={menu.task}
