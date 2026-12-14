@@ -36,10 +36,13 @@ import {
   Empty,
   type Prefs,
   type Run,
+  fold,
 } from './ui'
-import { useWorkspace, native, Select } from './controls'
+import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 export type BoardProps = {
+  /** Mensagem breve da janela, a mesma das demais ações. */
+  notify: (text: string, error?: boolean) => void
   p: Project
   tasks: Task[]
   noteCounts: Record<string, number>
@@ -76,20 +79,25 @@ const sorts = [
   'Título',
 ]
 const toggles = [
-  'Precisa de mim',
+  'Pedidos para mim',
   'Sem responsável',
   'Sem prazo',
   'Vence hoje',
   'Com dependências',
-  'Bloqueadas',
+  'Travadas',
   'Sessão ativa',
   'Timer ativo',
   'GitHub',
   'Sem etiquetas',
   'Favoritas',
   'Aguardando aceite',
+  'Esperando dependência',
 ]
+// Filtros salvos com os nomes anteriores continuam valendo.
+const renamed: Record<string, string> = { 'Precisa de mim': 'Pedidos para mim', Bloqueadas: 'Travadas' }
+const current = (names: string[]) => names.map((n) => renamed[n] ?? n)
 export function Board({
+  notify,
   p,
   tasks,
   noteCounts,
@@ -148,8 +156,18 @@ export function Board({
     setMenu(next)
   }
   const [picked, setPicked] = useState<string[]>([])
-  const pickCard = (id: string) =>
-    setPicked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]))
+  const anchor = useRef<string | undefined>(undefined)
+  // ⌘ alterna uma tarefa; Shift seleciona o intervalo visível desde a última escolhida.
+  const pickCard = (id: string, range = false) => {
+    const order = filtered.map((t) => t.id)
+    const from = anchor.current ? order.indexOf(anchor.current) : -1
+    const to = order.indexOf(id)
+    if (range && from >= 0 && to >= 0) {
+      const span = order.slice(Math.min(from, to), Math.max(from, to) + 1)
+      setPicked((prev) => [...new Set([...prev, ...span])])
+    } else setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    anchor.current = id
+  }
   /**
    * Aplica a mesma mudança a cada tarefa selecionada e visível, com a versão de
    * cada uma, e recarrega o quadro só no fim.
@@ -179,6 +197,20 @@ export function Board({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [picked.length])
+  const [text, setText] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  // "/" foca o filtro de texto, como em buscadores e editores.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || el.closest('input,textarea,[contenteditable],dialog'))
+        return
+      e.preventDefault()
+      search.current?.focus()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   const bookmarks = prefs.bookmarks || [],
     preset = prefs.views?.[p.id]
   const panel = useRef<HTMLDivElement>(null)
@@ -195,7 +227,8 @@ export function Board({
     arr.includes(key) ? arr.filter((x) => x !== key) : [...arr, key]
   const labels = [...new Set([...Object.keys(p.labelColors), ...tasks.flatMap((t) => t.labels)])]
   const count = priority.length + label.length + special.length
-  const hasFilters = !!(count || agent || mine || scope)
+  const hasFilters = !!(count || agent || mine || scope || text.trim())
+  const byId = new Map(tasks.map((t) => [t.id, t]))
   const matches = (t: Task, k: string) =>
     [
       requested(t, desktopId),
@@ -210,9 +243,15 @@ export function Board({
       !t.labels.length,
       !!prefs.bookmarks?.includes(t.id),
       !!t.handoffPending,
+      t.status !== 'done' && t.dependsOn.some((id) => byId.get(id)?.status !== 'done'),
     ][toggles.indexOf(k)]
+  const needle = fold(text.trim())
   const filtered = cards.filter(
     (t) =>
+      (!needle ||
+        fold(titleKey(p, t) + ' ' + t.title + ' ' + t.labels.join(' ') + ' ' + (t.assignee ?? '')).includes(
+          needle,
+        )) &&
       (!mine || needs(t, actor, desktopId)) &&
       (!scope || scopes.find((s) => s[0] === scope)?.[2](t)) &&
       (!agent || (agent === '-' ? !t.assignee : t.assignee === agent)) &&
@@ -257,6 +296,7 @@ export function Board({
       }
     })
   const clear = () => {
+    setText('')
     P([])
     L([])
     F([])
@@ -417,6 +457,16 @@ export function Board({
           ))}
         </div>
         <div className="spacer" />
+        <input
+          ref={search}
+          className="board-search"
+          type="search"
+          value={text}
+          placeholder="Filtrar  /"
+          aria-label="Filtrar tarefas por texto"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (setText(''), e.currentTarget.blur())}
+        />
         {hasFilters && (
           <button className="clear" onClick={clear} title="Limpar todos os filtros">
             <X size={13} />
@@ -512,7 +562,7 @@ export function Board({
                     onClick={() => {
                       P(preset.priority)
                       L(preset.label)
-                      F(preset.special)
+                      F(current(preset.special))
                       Q(preset.scope)
                       S(preset.sort)
                       setAgent(preset.agent)
@@ -644,7 +694,7 @@ export function Board({
                               // ⌘ ou Shift seleciona para operações em lote; clique simples abre.
                               if (e.metaKey || e.ctrlKey || e.shiftKey) {
                                 e.preventDefault()
-                                pickCard(t.id)
+                                pickCard(t.id, e.shiftKey)
                               } else open(t)
                             }}
                             aria-pressed={picked.includes(t.id) || undefined}
@@ -877,8 +927,9 @@ export function Board({
               <button
                 className="option"
                 onClick={() => {
-                  const key = titleKey(p, menu.task)
-                  if (!native('nexoCopy', key)) void navigator.clipboard.writeText(key)
+                  void copy(titleKey(p, menu.task)).then((ok) =>
+                    notify(ok ? 'Chave copiada' : 'Não foi possível copiar.', !ok),
+                  )
                   A(undefined)
                 }}
               >
@@ -902,10 +953,14 @@ export function Board({
                   const text = [
                     titleKey(p, t) + ' · ' + t.title,
                     t.description,
-                    'Próximo passo · ' + t.handoff,
+                    t.handoff && 'Próximo passo · ' + t.handoff,
                     ...t.steps.map((step) => '- [' + (step.done ? 'x' : ' ') + '] ' + step.title),
-                  ].join('\n')
-                  if (!native('nexoCopy', text)) void navigator.clipboard.writeText(text)
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                  void copy(text).then((ok) =>
+                    notify(ok ? 'Resumo copiado' : 'Não foi possível copiar.', !ok),
+                  )
                   A(undefined)
                 }}
               >

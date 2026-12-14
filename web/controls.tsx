@@ -41,6 +41,15 @@ export function native(name: string, data: string) {
   bridge.postMessage(data)
   return true
 }
+/** Copia pela ponte nativa ou pela API do navegador; devolve false se falhar. */
+export async function copy(value: string) {
+  try {
+    if (!native('nexoCopy', value)) await navigator.clipboard.writeText(value)
+    return true
+  } catch {
+    return false
+  }
+}
 export const palette = ['#a78bfa', '#719ff7', '#48c8bf', '#64ce93', '#f2b455', '#f68676', '#eb83be']
 export function Colors({
   value,

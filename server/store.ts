@@ -332,6 +332,12 @@ export class Store implements Storage {
       )
       const session = rows[0] ?? fail(409, 'A tarefa não está em execução nesta conexão.')
       checkInvitedAgent(session.agent)
+      // Pausa o cronômetro sem mudar a versão: liberar não é edição da tarefa.
+      await c.query(
+        `UPDATE nexo_tasks SET "elapsedSeconds"=${timerTotal},"timerStartedAt"=NULL
+        WHERE id=$1 AND "timerStartedAt" IS NOT NULL`,
+        [taskId],
+      )
       await record(
         c,
         p.id,
@@ -1093,8 +1099,9 @@ export class Store implements Storage {
       const start = action === 'start'
       if (start && (!ready || old.status === 'done'))
         fail(409, 'Resolva as pendências e use uma tarefa aberta.')
-      if (start === !!old.timerStartedAt)
-        fail(409, start ? 'O cronômetro já está em execução.' : 'O cronômetro está parado.')
+      // claim_next já inicia o cronômetro: start_timer repetido é inofensivo.
+      if (start && old.timerStartedAt) return old
+      if (!start && !old.timerStartedAt) fail(409, 'O cronômetro está parado.')
       const identity = mcp.getStore()
       let author = mcpActor(x.actor)
       const live =
@@ -1349,7 +1356,8 @@ export class Store implements Storage {
         "handoffPending"="handoffPending" AND $4='doing' AND assignee IS NOT DISTINCT FROM $7,
         "handoffFrom"=CASE WHEN $4='doing' AND assignee IS NOT DISTINCT FROM $7 THEN "handoffFrom" END,
         "elapsedSeconds"=CASE WHEN $4='done' OR $17::text IS NOT NULL OR $19::boolean THEN ${timerTotal} ELSE "elapsedSeconds" END,
-        "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL AND NOT $19::boolean THEN "timerStartedAt" END,
+        "timerStartedAt"=CASE WHEN $4<>'done' AND $17::text IS NULL AND NOT $19::boolean
+          THEN CASE WHEN $20::boolean THEN COALESCE("timerStartedAt",clock_timestamp()) ELSE "timerStartedAt" END END,
         "startedAt"=CASE
           WHEN status='done' AND $4<>'done' THEN CASE WHEN $4 IN ('doing','review') THEN clock_timestamp() END
           WHEN $4 IN ('doing','review') THEN COALESCE("startedAt",clock_timestamp()) ELSE "startedAt" END,
@@ -1377,6 +1385,8 @@ export class Store implements Storage {
         t.intervention,
         t.interventionMemberId,
         !!p.pauseOnReview && old.status !== 'review' && t.status === 'review',
+        // Assumir pela fila já conta tempo: o agente não precisa de start_timer.
+        claim,
       ],
     )
     const trace = await this.track(c, task, t.actor, claim ? 'claim' : 'edit', old, replaceSessionId)
@@ -1845,15 +1855,45 @@ export class Store implements Storage {
           COALESCE(sum("reopenCount"),0)::int AS reopened,
           (count(*) FILTER (WHERE status='done' AND steps @> '[{"done":false}]'))::int AS "doneWithOpenSteps"
         FROM tasks
+      ), phases AS (
+        -- Cada transição dura até a próxima da mesma tarefa: base do tempo em revisão.
+        SELECT "toStatus",extract(epoch FROM lead("createdAt") OVER (PARTITION BY "taskId" ORDER BY "createdAt")-"createdAt")/3600 AS hours
+        FROM nexo_activity WHERE "projectId"=$1 AND "toStatus" IS NOT NULL AND "taskId" IN (SELECT id FROM tasks)
       )
       SELECT stats.*,
         $3::int AS days,
+        COALESCE((SELECT json_agg(h ORDER BY h.hours DESC) FROM (
+          -- Sessões são o registro de tempo por agente: início, último sinal e fim.
+          SELECT s.agent,count(DISTINCT s."taskId")::int AS tasks,
+            round((sum(extract(epoch FROM COALESCE(s."endedAt",s."lastSeenAt")-s."startedAt"))/3600)::numeric,2)::float8 AS hours
+          FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId"
+          WHERE s."startedAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
+          GROUP BY s.agent
+        ) h),'[]') AS "agentHours",
+        (SELECT json_build_object(
+            'handoffs',count(*) FILTER (WHERE "eventKind"='handoff'),
+            'returns',count(*) FILTER (WHERE "eventKind"='return'),
+            'acceptHours',round((avg(wait) FILTER (WHERE "eventKind"='handoff' AND next='accept'))::numeric,2)::float8)
+          FROM (SELECT "eventKind",
+              extract(epoch FROM lead("createdAt") OVER w-"createdAt")/3600 AS wait,
+              lead("eventKind") OVER w AS next
+            FROM nexo_activity WHERE "projectId"=$1 AND "eventKind" IN ('handoff','return','accept')
+              AND "createdAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
+            WINDOW w AS (PARTITION BY "taskId" ORDER BY "createdAt")) x
+        ) AS transfers,
+        (SELECT round(avg(hours)::numeric,2)::float8 FROM phases WHERE "toStatus"='review') AS "averageReviewHours",
+        (SELECT count(*)::int FROM tasks t WHERE status<>'done' AND EXISTS (
+          SELECT 1 FROM nexo_tasks dep JOIN nexo_tasks me ON me.id=t.id
+          WHERE dep.id=ANY(me."dependsOn") AND (dep.status<>'done' OR dep."deletedAt" IS NOT NULL))) AS blocked,
         (SELECT count(*)::int FROM nexo_agents WHERE "projectId"=$1) AS agents,
         (SELECT count(*)::int FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId" WHERE ${sessionActive}) AS "activeSessions",
         (SELECT COALESCE(sum(jsonb_array_length(steps)),0)::int FROM tasks) AS "totalSteps",
         (SELECT count(*)::int FROM tasks CROSS JOIN LATERAL jsonb_array_elements(steps) AS step WHERE step->>'done'='true') AS "doneSteps",
         (SELECT json_agg(d ORDER BY date) FROM (
-          SELECT day AS date,count(completed) AS completed FROM calendar LEFT JOIN tasks ON completed=day GROUP BY day
+          SELECT day AS date,
+            (SELECT count(*) FROM tasks WHERE completed=day)::int AS completed,
+            (SELECT count(*) FROM tasks WHERE ("createdAt" AT TIME ZONE $2)::date=day)::int AS created
+          FROM calendar
         ) d) AS daily,
         COALESCE((SELECT json_object_agg(lane,n) FROM (
           SELECT COALESCE("columnId",status) AS lane,count(*)::int AS n FROM tasks GROUP BY 1

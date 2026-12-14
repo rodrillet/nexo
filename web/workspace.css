@@ -1986,3 +1986,26 @@ input:not([type='file']),
   color: var(--accent);
   flex-shrink: 0;
 }
+
+/* Filtro de texto do quadro: "/" foca. */
+.toolbar .board-search {
+  width: 150px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  transition: width 0.15s ease;
+}
+.toolbar .board-search:focus,
+.toolbar .board-search:not(:placeholder-shown) {
+  width: 220px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toolbar .board-search {
+    transition: none;
+  }
+}

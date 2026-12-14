@@ -412,6 +412,8 @@ const shortcuts = [
   ['Minhas tarefas', '⌘ ⇧ F'],
   ['Ocultos e lixeira', '⌘ ⇧ L'],
   ['Buscar no projeto', '⌘ K'],
+  ['Filtrar o quadro', '/'],
+  ['Selecionar várias tarefas', '⌘ ou ⇧ + clique'],
   ['Nova tarefa', '⌘ N ou C'],
   ['Salvar tarefa', '⌘ Enter'],
   ['Novo projeto', '⌘ ⇧ N'],

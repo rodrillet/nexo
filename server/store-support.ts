@@ -344,6 +344,14 @@ export type Metrics = {
   byColumn: Record<string, number>
   /** Concluídas com etapas abertas: legado anterior à verificação do checklist. */
   doneWithOpenSteps: number
-  daily: { date: string; completed: number }[]
+  daily: { date: string; completed: number; created: number }[]
+  /** Média de horas em revisão por passagem, a partir das transições registradas. */
+  averageReviewHours: number | null
+  /** Abertas que esperam dependências não concluídas. */
+  blocked: number
+  /** Horas de sessão por agente na janela. */
+  agentHours: { agent: string; tasks: number; hours: number }[]
+  /** Transferências na janela e espera média até o aceite, em horas. */
+  transfers: { handoffs: number; returns: number; acceptHours: number | null }
   byAssignee: { assignee: string | null; total: number; done: number }[]
 }

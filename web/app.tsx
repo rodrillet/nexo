@@ -57,7 +57,7 @@ import {
 import { ProjectForm, TaskView, Find } from './editors'
 import { MCP, GitHubPanel } from './panels'
 import { Settings as Preferences, Setup } from './setup'
-import { Workspace, native } from './controls'
+import { Workspace, native, copy } from './controls'
 import { AgentForm } from './task-flow'
 import { Stats, Timeline } from './insights'
 import type { GitEvent } from '../server/github-events'
@@ -471,12 +471,8 @@ function App() {
   }
   const lane = p?.columns.find((c) => c.id === menu?.lane)
   async function copyText(value: string) {
-    try {
-      if (!native('nexoCopy', value)) await navigator.clipboard.writeText(value)
-      message('Copiado')
-    } catch {
-      message('Não foi possível copiar.', true)
-    }
+    if (await copy(value)) message('Copiado')
+    else message('Não foi possível copiar.', true)
   }
   function create(s: Stage = 'todo', lane?: string) {
     if (p?.locked) {
@@ -1210,6 +1206,7 @@ function App() {
               )}
               {page === 'Tarefas' && (
                 <Board
+                  notify={message}
                   key={p.id}
                   prefs={prefs}
                   save={save}
