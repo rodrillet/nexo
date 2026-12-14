@@ -37,6 +37,8 @@ export interface TaskCardProps {
   bookmarked: boolean
   picked: boolean
   moving: boolean
+  /** Cartão recém-solto, à espera da confirmação do servidor. */
+  landed?: boolean
   /** Mostra o ponto de soltura antes deste cartão durante o arraste. */
   before: boolean
   overdue: boolean
@@ -61,6 +63,7 @@ export function TaskCard({
   bookmarked,
   picked,
   moving,
+  landed,
   before,
   overdue,
   desktopId,
@@ -103,6 +106,7 @@ export function TaskCard({
           'task',
           picked ? 'picked' : '',
           moving ? 'moving' : '',
+          landed ? 'landed' : '',
           before ? 'before' : '',
           t.status === 'done' ? 'finished' : '',
         ].join(' ')}

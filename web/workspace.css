@@ -42,29 +42,6 @@
   container-type: inline-size;
   container-name: board;
 }
-.board .task {
-  display: grid;
-  grid-template-areas: 'id priority' 'title title' 'tags tags' 'agent meta';
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 9px 8px;
-  padding: 14px 15px 13px;
-  background: color-mix(in srgb, var(--tone) 11%, var(--card));
-  border: 1px solid color-mix(in srgb, var(--tone) 24%, var(--edge));
-}
-.board .task:hover {
-  background: color-mix(in srgb, var(--tone) 16%, var(--card));
-  border-color: color-mix(in srgb, var(--tone) 62%, var(--edge));
-}
-[data-theme='light'] .board .task {
-  background: color-mix(in srgb, var(--tone) 9%, var(--card));
-}
-.board .task-top code {
-  color: color-mix(in srgb, var(--ink) 28%, var(--tone));
-  font-size: 11.5px;
-}
-[data-theme='light'] .board .task-top code {
-  color: color-mix(in srgb, var(--ink) 45%, var(--tone));
-}
 .task-top:before {
   content: '';
   display: inline-block;
@@ -89,7 +66,7 @@
   justify-self: end;
 }
 .priority svg {
-  stroke-width: 2.7;
+  stroke-width: 1.8;
   width: 16px;
   height: 16px;
 }
@@ -118,24 +95,12 @@
 .card-info .label {
   background: color-mix(in srgb, currentColor 13%, transparent);
 }
-.board .task-title {
-  font-size: 14.5px;
-  line-height: 1.37;
-  min-height: 0;
-  margin: 1px 0 2px;
-  letter-spacing: -0.018em;
-  font-weight: 555;
-}
 .board .task-assignee {
   justify-self: start;
-  gap: 6px;
   color: var(--text);
-  font-size: 11.8px;
-  font-weight: 480;
   max-width: 100%;
 }
 .board .metadata {
-  font-size: 11.5px;
   color: var(--text);
 }
 .board .finished .task-title {
@@ -511,7 +476,6 @@ input:not([type='file']),
   box-shadow:
     0 10px 36px #03040b35,
     0 2px 5px #03040b18;
-  scrollbar-width: thin;
   position: fixed;
   z-index: 120;
   overflow: auto;
@@ -625,7 +589,6 @@ input:not([type='file']),
 .flow-fields {
   padding: 23px 25px;
   overflow: auto;
-  scrollbar-width: thin;
   min-height: 0;
   flex: 1;
 }
@@ -1127,7 +1090,7 @@ input:not([type='file']),
   color: var(--muted);
   gap: 5px;
   height: 30px;
-  padding: 0 6px;
+  padding: 0 5px;
 }
 .totals button:hover,
 .totals .on {
@@ -1158,19 +1121,21 @@ input:not([type='file']),
 .totals i.done {
   background: var(--green);
 }
+/* Coluna: superfície própria com a cor da etapa num filete no topo. */
 .board .lane {
   container: lane / inline-size;
-  --lane-bg: color-mix(in srgb, var(--lane) 5.5%, var(--base));
+  --lane-bg: color-mix(in srgb, var(--lane) 4%, var(--surface));
   background: var(--lane-bg);
-  border-radius: 13px;
-  border: 1px solid color-mix(in srgb, var(--lane) 16%, var(--edge));
+  border-radius: var(--r-lane);
+  border: 1px solid color-mix(in srgb, var(--lane) 14%, var(--edge));
 }
 .app .board .lane-head {
   height: 47px;
-  padding: 0 11px 0 14px;
-  border-radius: 12px 12px 0 0;
-  background: color-mix(in srgb, var(--lane) 10%, var(--base));
-  border-bottom: 1px solid color-mix(in srgb, var(--lane) 18%, var(--edge));
+  padding: 0 10px 0 14px;
+  border-radius: calc(var(--r-lane) - 1px) calc(var(--r-lane) - 1px) 0 0;
+  background: color-mix(in srgb, var(--lane) 8%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--lane) 16%, var(--edge));
+  box-shadow: inset 0 2px color-mix(in srgb, var(--lane) 80%, transparent);
 }
 .lane .stage > svg {
   color: var(--lane);
@@ -1186,8 +1151,9 @@ input:not([type='file']),
 }
 .board .stage .count {
   color: color-mix(in srgb, var(--lane) 65%, var(--ink));
-  background: color-mix(in srgb, var(--lane) 12%, transparent);
-  font-size: 12px;
+  background: color-mix(in srgb, var(--lane) 14%, transparent);
+  font-size: 11.5px;
+  font-weight: 560;
 }
 .board .card-stack {
   padding: 9px;
@@ -1207,20 +1173,26 @@ input:not([type='file']),
   width: 100%;
   min-width: 0;
 }
+/* Cartão do quadro: neutro, contorno suave e sombra só sob o ponteiro. */
 .board .slot > .task {
+  grid-template-areas: 'id priority' 'title title' 'tags tags' 'agent meta';
   background: var(--card);
   padding: 11px 12px 10px;
   gap: 7px 5px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-card);
+  box-shadow: inset 0 1px var(--edge-light);
 }
 .board .slot > .task:hover,
 .board .slot:focus-within > .task {
-  background: color-mix(in srgb, var(--tone) 4%, var(--card));
-  border-color: color-mix(in srgb, var(--tone) 56%, var(--border));
+  background: color-mix(in srgb, var(--tone) 3%, var(--raised));
+  border-color: color-mix(in srgb, var(--tone) 50%, var(--border));
+  box-shadow:
+    inset 0 1px var(--edge-light),
+    0 8px 18px -10px var(--shade);
 }
 [data-theme='light'] .board .lane {
-  --lane-bg: color-mix(in srgb, var(--lane) 5%, var(--base));
+  --lane-bg: color-mix(in srgb, var(--lane) 5%, var(--surface));
 }
 .board .slot .task-top {
   gap: 6px;
@@ -1273,14 +1245,24 @@ input:not([type='file']),
 .step-ratio > i {
   height: 4px;
   border-radius: 4px;
-  width: 23px;
-  background: var(--border);
+  width: 28px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--lane) 16%, var(--item));
 }
 .step-ratio > i > i {
   height: 100%;
   background: var(--lane);
   border-radius: 4px;
   display: block;
+  transition: width var(--t-slow) var(--ease-out);
+}
+/* Prazo vencido ganha fundo além da cor, para não depender só do tom. */
+.board .slot .metadata .overdue {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  font-weight: 520;
 }
 .board .slot .task-assignee,
 .board .slot .metadata {
@@ -1733,16 +1715,21 @@ input:not([type='file']),
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.board .slot > .task.picked {
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
 
 /* ── Profundidade, sombras e camadas (antes depth.css). ── */
 
 .app {
-  --shade: rgba(0, 0, 5, 0.28);
-  --edge-light: rgba(255, 255, 255, 0.055);
+  --shade: rgba(0, 0, 5, 0.42);
+  --edge-light: rgba(255, 255, 255, 0.045);
+  --card-edge: #2c2d33;
 }
 .app[data-theme='light'] {
-  --shade: rgba(23, 20, 49, 0.1);
+  --shade: rgba(23, 20, 49, 0.14);
   --edge-light: rgba(255, 255, 255, 0.88);
+  --card-edge: #dfe0e7;
 }
 .app .menu,
 .app .dialog-body,
@@ -1767,8 +1754,8 @@ input:not([type='file']),
   background: color-mix(in srgb, var(--raised) 95%, transparent);
   backdrop-filter: blur(22px) saturate(135%);
   -webkit-backdrop-filter: blur(22px) saturate(135%);
-  border-radius: 13px;
-  animation: none;
+  border-radius: var(--r-menu);
+  transform-origin: top left;
   outline: 1px solid var(--border);
   overscroll-behavior: contain;
 }
@@ -1824,22 +1811,6 @@ input:not([type='file']),
 }
 .app .menu .option.danger:not(:disabled):is(:hover, :focus-visible) > svg {
   color: inherit;
-}
-.app .board .slot > .task {
-  box-shadow:
-    inset 0 1px var(--edge-light),
-    0 1px 2px var(--shade),
-    0 4px 9px -6px var(--shade);
-  transition:
-    box-shadow 0.14s,
-    border-color 0.14s,
-    background 0.14s;
-}
-.app .board .slot > .task:hover {
-  box-shadow:
-    inset 0 1px var(--edge-light),
-    0 2px 4px var(--shade),
-    0 9px 18px -8px var(--shade);
 }
 .app .btn.primary,
 .app .switch > .chosen {
@@ -1928,23 +1899,23 @@ input:not([type='file']),
 
 /* Filtro de texto do quadro: "/" foca. */
 .toolbar .board-search {
-  width: 150px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  background: transparent;
+  width: 136px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--side);
   color: inherit;
   font: inherit;
-  font-size: 13px;
-  transition: width 0.15s ease;
+  font-size: 12.5px;
+  transition-property: width, border-color, background-color;
+  transition-duration: var(--t-base);
+  transition-timing-function: var(--ease-out);
+}
+.toolbar .board-search:hover {
+  border-color: var(--strong);
 }
 .toolbar .board-search:focus,
 .toolbar .board-search:not(:placeholder-shown) {
   width: 220px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .toolbar .board-search {
-    transition: none;
-  }
 }

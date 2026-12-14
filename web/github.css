@@ -27,8 +27,6 @@ dialog.gh-window {
   overflow: auto;
   min-height: 115px;
   max-height: clamp(178px, 39vh, 490px);
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
   padding-right: 6px;
 }
 .gh-content > *,
