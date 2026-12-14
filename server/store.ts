@@ -813,7 +813,7 @@ export class Store implements Storage {
           WHERE "taskId"=$1 ORDER BY "lastSeenAt" DESC LIMIT ${detailLimit}) s),'[]') AS sessions,
         COALESCE((SELECT json_agg(n ORDER BY n."createdAt") FROM (SELECT * FROM nexo_notes WHERE "taskId"=$1
           ORDER BY "createdAt" DESC LIMIT ${detailLimit}) n),'[]') AS notes,
-        COALESCE((SELECT json_agg(to_jsonb(a) || jsonb_build_object('previousHandoff',h.body) ORDER BY a."createdAt" DESC)
+        COALESCE((SELECT json_agg(to_jsonb(a) || jsonb_build_object('previousHandoff',left(h.body,300)) ORDER BY a."createdAt" DESC)
           FROM (SELECT * FROM nexo_activity WHERE "taskId"=$1 ORDER BY "createdAt" DESC LIMIT ${detailLimit}) a
           LEFT JOIN nexo_handoffs h ON h."activityId"=a.id),'[]') AS activity,
         json_build_object(
@@ -1760,7 +1760,8 @@ export class Store implements Storage {
             ELSE status='doing' AND NOT "handoffPending" AND ($2::text IS NULL OR assignee=$2) END
         ORDER BY ${laneOrder('$1')},position LIMIT 1
       )
-      SELECT to_jsonb(p) AS project,
+      SELECT jsonb_build_object('id',p.id,'key',p.key,'name',p.name,'repo',p.repo,'locked',p.locked,
+        'description',p.description,'columns',p.columns) AS project,
         COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId"=$1),'[]') AS agents,
         COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
           FROM nexo_sessions s JOIN current_task t ON t.id=s."taskId"),'[]') AS sessions,
@@ -1776,7 +1777,8 @@ export class Store implements Storage {
         ) q),'[]') AS queue,
         (SELECT count(*)::int FROM nexo_tasks t WHERE "projectId"=$1 AND status <> 'done' AND t."deletedAt" IS NULL) AS "queueTotal",
         COALESCE((SELECT json_agg(a) FROM (
-          SELECT * FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 30
+          SELECT id,"taskId",actor,action,"sessionId","eventKind","fromStatus","toStatus","createdAt"
+          FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 15
         ) a),'[]') AS activity
       FROM nexo_projects p WHERE id=$1 AND p."deletedAt" IS NULL`,
       [projectId, agent, taskId],

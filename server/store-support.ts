@@ -306,13 +306,16 @@ export type Brief = {
   nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
 }
 export type Context = {
-  project: Project
+  project: Pick<Project, 'id' | 'key' | 'name' | 'repo' | 'locked' | 'description' | 'columns'>
   current: Task | null
   next: Task | null
   notes: Note[]
   queue: QueueItem[]
   queueTotal: number
-  activity: Activity[]
+  activity: Pick<
+    Activity,
+    'id' | 'taskId' | 'actor' | 'action' | 'sessionId' | 'eventKind' | 'fromStatus' | 'toStatus' | 'createdAt'
+  >[]
   agents: Agent[]
   sessions: Session[]
 }

@@ -463,7 +463,15 @@ export class GithubEvents {
     await applyMigration(this.pool, '003-github', schema)
   }
 
-  async list({ projectId }: { projectId: string }): Promise<GitEvent[]> {
+  async list({
+    projectId,
+    taskId,
+    limit = 50,
+  }: {
+    projectId: string
+    taskId?: string
+    limit?: number
+  }): Promise<GitEvent[]> {
     const { rows } = await this.pool.query<{ event: GitEvent }>(
       `
       SELECT to_jsonb(e)-'remoteUpdatedAt' AS event FROM nexo_github_events e
@@ -471,8 +479,9 @@ export class GithubEvents {
       JOIN nexo_projects p ON p.id=t."projectId"
       WHERE t."projectId"=$1 AND p."deletedAt" IS NULL AND t."deletedAt" IS NULL
         AND lower(split_part(e.url,'/',4)||'/'||split_part(e.url,'/',5))=lower(p.repo)
-      ORDER BY e."createdAt" DESC,e.id LIMIT 1000`,
-      [projectId],
+        AND ($2::uuid IS NULL OR t.id=$2)
+      ORDER BY e."createdAt" DESC,e.id LIMIT $3`,
+      [projectId, taskId ?? null, Math.min(Math.max(limit, 1), 1000)],
     )
     return rows.map((r) => r.event)
   }

@@ -123,6 +123,10 @@ test(
           projects.map((p) => p.id),
           [projectId],
         )
+        // A listagem do agente omite modelos e cores; full devolve tudo.
+        assert.equal('templates' in projects[0], false)
+        const [full] = await call<Project[]>(client, 'list_projects', { full: true })
+        assert.ok(Array.isArray(full.templates))
         const context = await call<{ current: Task; next: Task; notes: Note[] }>(client, 'get_context', {
           projectId,
           agent,

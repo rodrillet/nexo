@@ -265,7 +265,7 @@ function App() {
       const version = ++changes
       background = window.setTimeout(() => {
         updateInbox()
-        void call<Project[]>('list_projects')
+        void call<Project[]>('list_projects', { full: true })
           .then((projects) => {
             if (changes === version) setData((prev) => (prev ? { ...prev, projects } : prev))
           })

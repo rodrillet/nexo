@@ -29,12 +29,27 @@ const model = name
   .optional()
   .describe('ID real do modelo, se conhecido. Não estime.')
 const execution = { clientSessionId, model }
-const compact = z.boolean().optional().describe('Devolva só a identificação, a versão e o estado.')
+const compact = z
+  .boolean()
+  .optional()
+  .describe('Devolva só identificação, versão, estado, título e próxima etapa.')
 async function taskResult(result: Promise<Task | null>, compact = false) {
   const task = await result
   if (!compact || !task) return task
-  const { id, number, version, status, assignee, handoffPending, handoffFrom } = task
-  return { id, number, version, status, assignee, handoffPending, handoffFrom }
+  const { id, number, version, status, assignee, handoffPending, handoffFrom, title, steps } = task
+  return {
+    id,
+    number,
+    title,
+    version,
+    status,
+    assignee,
+    handoffPending,
+    handoffFrom,
+    stepsDone: steps.filter((s) => s.done).length,
+    stepsTotal: steps.length,
+    nextStep: steps.find((s) => !s.done)?.title ?? null,
+  }
 }
 const version = z.number().int().positive()
 const taskChange = { ...taskId, version, actor, ...execution }
@@ -85,10 +100,13 @@ export const actions = {
   ...adminActions,
   ...storageActions,
   list_projects: define(
-    'Liste projetos e IDs. Localize o repositório correto antes de alterar tarefas.',
-    {},
+    'Liste projetos e IDs. Localize o repositório correto antes de alterar tarefas. full inclui modelos e cores de etiquetas.',
+    { full: z.boolean().optional() },
     true,
-    (store) => store.listProjects(),
+    async (store, x) =>
+      x.full
+        ? store.listProjects()
+        : (await store.listProjects()).map(({ templates: _t, labelColors: _l, ...p }) => p),
   ),
   create_project: define(
     'Crie projeto. Use key única de 2 a 8 letras ou dígitos e repo opcional.',
@@ -334,8 +352,8 @@ export const actions = {
     (store, x) => new GithubMonitor(store).reviews(x),
   ),
   github_events: define(
-    'Consulte os vínculos e eventos do GitHub deste projeto.',
-    projectId,
+    'Consulte os vínculos e eventos do GitHub deste projeto, opcionalmente de uma tarefa. limit padrão 50.',
+    { ...projectId, taskId: id.optional(), limit: z.number().int().min(1).max(1000).optional() },
     true,
     (store, x) => new GithubEvents(store.pool, store).list(x),
   ),

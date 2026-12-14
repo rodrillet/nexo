@@ -278,7 +278,9 @@ async function start() {
       if (op === 'board') {
         const snapshot = await db.store.boardSummary(z.uuid().optional().parse(data.projectId))
         const project = snapshot.projects.find((p) => p.id === data.projectId) || snapshot.projects[0]
-        const git = project?.repo ? await actions.github_events.run(db.store, { projectId: project.id }) : []
+        const git = project?.repo
+          ? await actions.github_events.run(db.store, { projectId: project.id, limit: 1000 })
+          : []
         const board = {
           ...snapshot,
           desktopId,
