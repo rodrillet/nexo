@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import { Store } from '../server/store.js'
 import { defaultColumns } from '../server/types.js'
 import { schema } from '../server/schema.js'
+import { health } from '../server/health.js'
 
 const connectionString = process.env.NEXO_TEST_DATABASE_URL
 test(
@@ -563,6 +564,19 @@ test(
       })
       assert.equal(cleared.color, null)
       assert.deepEqual(cleared.steps, [])
+    })
+
+    await t.test('Saúde distingue backup ausente, atrasado e falha de leitura', async () => {
+      assert.equal((await health({ pool })).backup, null)
+      await pool.query(`CREATE TABLE nexo_backup_health(singleton boolean PRIMARY KEY,checked_at timestamptz NOT NULL,
+        valid_at timestamptz,bytes bigint,last_attempt_ok boolean NOT NULL)`)
+      await pool.query(`INSERT INTO nexo_backup_health VALUES(true,now(),now()-interval '2 days',10,true)`)
+      const late = await health({ pool })
+      assert.equal(late.backup?.stale, true)
+      assert.deepEqual(late.errors, [])
+      await pool.query(`UPDATE nexo_backup_health SET valid_at=now()`)
+      assert.equal((await health({ pool })).backup?.stale, false)
+      await pool.query('DROP TABLE nexo_backup_health')
     })
 
     await t.test('Urgente fura a ordem manual da fila', async () => {

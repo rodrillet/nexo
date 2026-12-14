@@ -95,14 +95,27 @@ export function MonitorPanel({
                     })}{' '}
                     KiB criptografados
                   </small>
-                ) : (
+                ) : health.backup ? (
                   <small>Sem cópia verificada neste banco.</small>
+                ) : (
+                  <small>
+                    Backup não configurado neste banco. Na VPS, use <code>backup.sh configure</code> e{' '}
+                    <code>backup.sh schedule HH:MM</code>.
+                  </small>
                 )}
                 {health.backup && !health.backup.lastAttemptOk && (
                   <small className="warning">Última tentativa falhou · {time(health.backup.checkedAt)}</small>
                 )}
+                {health.backup?.lastAttemptOk && health.backup.stale && (
+                  <small className="warning">Nenhuma cópia verificada nas últimas 26 horas.</small>
+                )}
               </div>
             </div>
+            {health.errors?.map((e) => (
+              <small key={e} className="warning">
+                Leitura parcial: {e}
+              </small>
+            ))}
             <small>Consulta automática a cada 15 segundos · {time(health.checkedAt)}</small>
           </>
         )}
