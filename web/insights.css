@@ -925,3 +925,13 @@
     display: none;
   }
 }
+
+.in-more {
+  display: block;
+  margin: 8px auto 24px;
+}
+.in-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}

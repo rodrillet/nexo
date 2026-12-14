@@ -265,6 +265,7 @@ async function start() {
       if (op === 'health') return end(200, await health(db, mcp?.url))
       if (['members', 'invite', 'revoke'].includes(op)) return end(200, await manageAccess(db, op, data))
       if (op === 'task_page') return end(200, await db.store.detailPage(data))
+      if (op === 'activity_page') return end(200, await db.store.activityPage(data))
       if (op === 'webhooks') return end(200, await listWebhooks(db.pool, data))
       if (op === 'webhook_add') return end(200, await addWebhook(db.pool, data))
       if (op === 'webhook_remove') return end(200, await removeWebhook(db.pool, data))

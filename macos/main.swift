@@ -219,6 +219,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         controller.add(self, name: "nexoNotify")
         controller.add(self, name: "nexoInbox")
         controller.add(self, name: "nexoRestart")
+        controller.add(self, name: "nexoSave")
         controller.add(self, contentWorld: .defaultClient, name: "nexoDrag")
         controller.addUserScript(WKUserScript(source: """
             window.addEventListener('mousedown', event => {
@@ -621,6 +622,19 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             guard let title = message.body as? String, !title.isEmpty, title.count <= 200,
                   !isQuitting, !restarting else { return }
             notify(title)
+        case "nexoSave":
+            // Exportações da página: o usuário escolhe onde salvar no painel do sistema.
+            guard let raw = message.body as? String, raw.utf8.count < 20_000_000,
+                  let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: String],
+                  let name = json["name"], let text = json["text"] else { return }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = (name as NSString).lastPathComponent
+            panel.canCreateDirectories = true
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK, let url = panel.url else { return }
+                do { try text.write(to: url, atomically: true, encoding: .utf8) }
+                catch { NSSound.beep() }
+            }
         case "nexoRestart":
             if message.body as? String == "restart" { restart() }
         case "nexoDrag":

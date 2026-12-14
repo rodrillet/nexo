@@ -63,6 +63,11 @@ test(
       )
       assert.equal((await store.listTasks({ projectId, limit: 1, offset: 1 }))[0].id, b.id)
       assert.deepEqual(await store.listLabels({ projectId }), [{ name: 'dados', color: null, tasks: 1 }])
+      const first = await store.activityPage({ projectId, limit: 1 })
+      assert.equal(first.items.length, 1)
+      assert.ok(first.next)
+      const second = await store.activityPage({ projectId, limit: 1, cursor: first.next })
+      assert.notEqual(second.items[0].id, first.items[0].id)
       const links = await store.taskLinks({ taskId: a.id })
       assert.deepEqual(
         links.dependents.map((d) => d.id),

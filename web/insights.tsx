@@ -25,8 +25,8 @@ import {
   type NexoIcon,
 } from './icons'
 import { stages, type Project, type Task, type Activity } from '../server/types'
-import { Select, useWorkspace } from './controls'
-import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold } from './ui'
+import { Select, useWorkspace, saveFile, csv } from './controls'
+import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold, call } from './ui'
 import './insights.css'
 
 type Shared = { p: Project; tasks: Task[]; open: (id: string) => void }
@@ -63,8 +63,40 @@ export function Timeline(props: FeedProps) {
   return <Feed key={props.p.id} {...props} />
 }
 
-function Feed({ data, tasks, p, open }: FeedProps) {
+function Feed({ data: recent, tasks, p, open }: FeedProps) {
   const { sessions } = useWorkspace()
+  // O snapshot traz os 100 eventos mais recentes; o resto vem por páginas.
+  const [older, setOlder] = useState<Activity[]>([])
+  const [more, setMore] = useState<{ at: string; id: string } | null | undefined>(undefined)
+  const [loading, setLoading] = useState(false)
+  const data = useMemo(() => {
+    const seen = new Set(recent.map((a) => a.id))
+    return [...recent, ...older.filter((a) => !seen.has(a.id))]
+  }, [recent, older])
+  const own = recent.filter((a) => a.projectId === p.id)
+  const cursor =
+    more === undefined
+      ? own.length >= 100
+        ? { at: own[own.length - 1].createdAt, id: own[own.length - 1].id }
+        : null
+      : more
+  async function loadMore() {
+    if (!cursor || loading) return
+    setLoading(true)
+    try {
+      const page = await call<{ items: Activity[]; next: { at: string; id: string } | null }>(
+        'activity_page',
+        {
+          projectId: p.id,
+          cursor,
+        },
+      )
+      setOlder((prev) => [...prev, ...page.items])
+      setMore(page.next)
+    } finally {
+      setLoading(false)
+    }
+  }
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [actor, setActor] = useState('')
@@ -188,10 +220,23 @@ function Feed({ data, tasks, p, open }: FeedProps) {
         )}
         <small role="status">
           {filtered ? visible.length + ' de ' : ''}
-          {rows.length === 100
-            ? '100 eventos recentes'
-            : rows.length + (rows.length === 1 ? ' evento' : ' eventos')}
+          {rows.length + (rows.length === 1 ? ' evento' : ' eventos') + (cursor ? ' recentes' : '')}
         </small>
+        <button
+          className="btn"
+          disabled={!visible.length}
+          onClick={() =>
+            saveFile(
+              'atividade-' + p.key.toLowerCase() + '-' + day + '.csv',
+              csv([
+                ['Data', 'Autor', 'Tipo', 'Tarefa', 'Ação'],
+                ...visible.map((r) => [r.a.createdAt, r.a.actor, r.kind.label, r.taskKey, r.action]),
+              ]),
+            )
+          }
+        >
+          Exportar CSV
+        </button>
       </div>
       {!!visible.length && (
         <div className="in-feed-layout">
@@ -259,6 +304,11 @@ function Feed({ data, tasks, p, open }: FeedProps) {
                 </section>
               )
             })}
+            {cursor && (
+              <button className="btn in-more" disabled={loading} onClick={() => void loadMore()}>
+                {loading ? 'Carregando…' : 'Carregar eventos anteriores'}
+              </button>
+            )}
           </div>
           <section className="in-breakdown" aria-label="Resumo da atividade">
             <h2>Últimos 7 dias</h2>
@@ -672,8 +722,42 @@ function Dashboard({ p, tasks, open }: StatsProps) {
         </div>
       </div>
     )
+  function exportTasks() {
+    saveFile(
+      'tarefas-' + p.key.toLowerCase() + '-' + today() + '.csv',
+      csv([
+        [
+          'Chave',
+          'Título',
+          'Etapa',
+          'Prioridade',
+          'Responsável',
+          'Prazo',
+          'Etiquetas',
+          'Passos',
+          'Atualizada',
+        ],
+        ...tasks.map((t) => [
+          titleKey(p, t),
+          t.title,
+          stageNames[t.status],
+          t.priority,
+          t.assignee,
+          t.dueDate,
+          t.labels.join(' '),
+          t.steps.filter((s) => s.done).length + '/' + t.steps.length,
+          t.updatedAt,
+        ]),
+      ]),
+    )
+  }
   return (
     <div className="page insights">
+      <div className="in-actions">
+        <button className="btn" disabled={!tasks.length} onClick={exportTasks}>
+          Exportar tarefas (CSV)
+        </button>
+      </div>
       <dl className="in-summary">
         {summary.map(({ label, icon: Icon, value, help }) => (
           <div key={label} title={help}>

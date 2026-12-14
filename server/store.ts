@@ -676,6 +676,27 @@ export class Store implements Storage {
     return rows[0] ?? fail(404, 'Tarefa não encontrada.')
   }
 
+  /** Atividade do projeto do mais recente ao mais antigo, por cursor (createdAt, id). */
+  async activityPage(input: unknown) {
+    const { projectId, cursor, limit } = parse(
+      z.object({
+        projectId: uuid,
+        cursor: z.object({ at: z.iso.datetime({ offset: true }), id: uuid }).nullish(),
+        limit: z.number().int().min(1).max(500).default(200),
+      }),
+      input,
+    )
+    const { rows } = await this.pool.query<{ a: Activity }>(
+      `SELECT to_jsonb(a) AS a FROM nexo_activity a WHERE "projectId"=$1
+       ${cursor ? 'AND ("createdAt",id) < ($3::timestamptz,$4::uuid)' : ''}
+       ORDER BY "createdAt" DESC,id DESC LIMIT $2`,
+      [projectId, limit + 1, ...(cursor ? [cursor.at, cursor.id] : [])],
+    )
+    const items = rows.slice(0, limit).map((r) => r.a)
+    const last = items.at(-1)
+    return { items, next: rows.length > limit && last ? { at: last.createdAt, id: last.id } : null }
+  }
+
   /** Etiquetas em uso no projeto, com cor e contagem. */
   async listLabels(input: { projectId: string }) {
     const { projectId } = parse(z.object({ projectId: uuid }), input)
