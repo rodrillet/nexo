@@ -41,6 +41,8 @@ export interface SidebarProps {
   agent: string
   setAgent: (agent: string) => void
   tasks: Task[]
+  /** Visões salvas e favoritos do projeto aberto. */
+  saved?: React.ReactNode
   /** Itens da caixa de entrada que bloqueiam um agente. */
   inbox: number
   actor: string
@@ -68,6 +70,7 @@ export function Sidebar({
   agent,
   setAgent,
   tasks,
+  saved,
   inbox,
   actor,
   desktopId,
@@ -211,6 +214,7 @@ export function Sidebar({
           <Trash2 />
           Ocultos e lixeira
         </button>
+        {saved}
         {p && (
           <>
             <h4>

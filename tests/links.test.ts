@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { nativeNotice, parseLink, projectLink, taskLink } from '../web/links.js'
+import { nativeNotice, parseLink, projectLink, taskLink, viewLink } from '../web/links.js'
 
 test('deep link aceita só tarefa e projeto no formato esperado', () => {
   assert.deepEqual(parseLink('task/NEX-80'), { key: 'NEX', number: 80 })
@@ -8,6 +8,7 @@ test('deep link aceita só tarefa e projeto no formato esperado', () => {
   assert.deepEqual(parseLink('project/orb'), { key: 'ORB' })
   assert.deepEqual(parseLink(taskLink('AB12', 3)), { key: 'AB12', number: 3 })
   assert.deepEqual(parseLink(projectLink('NEX')), { key: 'NEX' })
+  assert.deepEqual(parseLink(viewLink('ab12cd34')), { view: 'ab12cd34' })
   for (const bad of [
     '',
     'task/NEX',
@@ -20,6 +21,9 @@ test('deep link aceita só tarefa e projeto no formato esperado', () => {
     'project/../x',
     'project/<script>',
     'settings/NEX',
+    'view/AB12CD34',
+    'view/abc',
+    'view/ab12cd34/x',
     ' task/NEX-1',
     'task/NEX-1\n',
     'project/' + 'A'.repeat(9),

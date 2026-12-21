@@ -186,10 +186,10 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
 
     // MARK: Links nexo://
 
-    /// Só `task/CHAVE-N` e `project/CHAVE` passam. O texto vem de fora do app.
+    /// Só `task/CHAVE-N`, `project/CHAVE` e `view/<id>` passam. O texto vem de fora do app.
     nonisolated static func destination(_ raw: String) -> String? {
         guard raw.utf8.count <= 40,
-              raw.range(of: "^(task/[A-Za-z0-9]{2,8}-[0-9]{1,9}|project/[A-Za-z0-9]{2,8})$",
+              raw.range(of: "^(task/[A-Za-z0-9]{2,8}-[0-9]{1,9}|project/[A-Za-z0-9]{2,8}|view/[a-z0-9]{6,16})$",
                         options: .regularExpression) != nil else { return nil }
         return raw
     }

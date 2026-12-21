@@ -44,12 +44,18 @@ import { TaskCard, needs, requested, completion, trails, type AgentState, type C
 import { useStageMotion } from './stage-motion'
 import { runAt } from './trace'
 import { sequences } from './commands'
+import { newViewId, sameView, viewsFor, type ViewState } from './views'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
   notify: (text: string, error?: boolean) => void
   p: Project
   tasks: Task[]
   noteCounts: Record<string, number>
+  /** Visão salva em uso, a que deve ser aplicada agora e o aviso de que já foi. */
+  viewId: string
+  setViewId: (id: string) => void
+  applied?: ViewState
+  consumed: () => void
   open: (t: Task) => void
   create: (s: Stage, columnId?: string) => void
   run: Run
@@ -141,6 +147,10 @@ export function Board({
   mine,
   resetMine,
   openId,
+  viewId,
+  setViewId,
+  applied,
+  consumed,
 }: BoardProps) {
   const { sessions, git, desktopId, recipients } = useWorkspace()
   // Movimento otimista: o cartão fica no destino enquanto a gravação não volta.
@@ -201,6 +211,7 @@ export function Board({
     [doneView, setDoneView] = useState<keyof typeof doneViews>(layout?.done ?? 'all'),
     [showEmpty, setShowEmpty] = useState(layout?.empty ?? true),
     [display, setDisplay] = useState(false),
+    [displaySide, setDisplaySide] = useState(''),
     [folds, setFolds] = useState<string[]>([]),
     [priority, setPriority] = useState<string[]>([]),
     [label, setLabel] = useState<string[]>([]),
@@ -228,6 +239,43 @@ export function Board({
     hidden: (v: string[]) => (setHidden(v), remember({ hidden: v })),
     done: (v: keyof typeof doneViews) => (setDoneView(v), remember({ done: v })),
     empty: (v: boolean) => (setShowEmpty(v), remember({ empty: v })),
+  }
+  // Visão salva: o quadro atual vira um retrato comparável com o que foi guardado.
+  const nowView: ViewState = {
+    filter: { priority, label, special, scope, agent },
+    layout: { view, group, sort, hidden, done: doneView, empty: showEmpty },
+  }
+  const activeView = viewsFor(prefs.saved, p.id).find((v) => v.id === viewId)
+  const [naming, setNaming] = useState<{ name: string; all: boolean }>()
+  const applyView = ({ filter: f, layout: l }: ViewState) => {
+    setPriority(f.priority)
+    setLabel(f.label)
+    setSpecial(current(f.special))
+    setScope(f.scope)
+    setAgent(f.agent)
+    setView(l.view)
+    setGroup(l.group)
+    setSort(sorts.includes(l.sort) ? l.sort : sorts[0])
+    setHidden(l.hidden)
+    setDoneView(l.done)
+    setShowEmpty(l.empty)
+    remember(l)
+  }
+  useEffect(() => {
+    if (!applied) return
+    applyView(applied)
+    consumed()
+  }, [applied])
+  const saveView = () => {
+    const name = naming?.name.trim()
+    if (!name) return
+    const id = newViewId()
+    void save({
+      saved: [...(prefs.saved || []), { id, name, projectId: naming!.all ? undefined : p.id, ...nowView }],
+    })
+    setViewId(id)
+    setNaming(undefined)
+    setFilter(false)
   }
   const customDisplay =
     group !== 'stage' || sort !== sorts[0] || hidden.length > 0 || doneView !== 'all' || !showEmpty
@@ -307,8 +355,7 @@ export function Board({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
-  const bookmarks = prefs.bookmarks || [],
-    preset = prefs.views?.[p.id]
+  const bookmarks = prefs.bookmarks || []
   const panel = useRef<HTMLDivElement>(null)
   const now = today()
   const late = (t: Task) => t.status !== 'done' && !!t.dueDate && t.dueDate < now
@@ -831,32 +878,41 @@ export function Board({
                     </div>
                   ),
               )}
-              <div className="row view-save">
-                <button
-                  onClick={() =>
-                    save({
-                      views: { ...prefs.views, [p.id]: { priority, label, special, scope, agent, sort } },
-                    })
-                  }
+              {naming ? (
+                <form
+                  className="view-save"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    saveView()
+                  }}
                 >
-                  {preset ? 'Substituir filtro salvo' : 'Salvar filtro neste Mac'}
-                </button>
-                {preset && (
-                  <button
-                    onClick={() => {
-                      setPriority(preset.priority)
-                      setLabel(preset.label)
-                      setSpecial(current(preset.special))
-                      setScope(preset.scope)
-                      setSort(preset.sort)
-                      setAgent(preset.agent)
-                      setFilter(false)
-                    }}
-                  >
-                    Aplicar salvo
+                  <input
+                    autoFocus
+                    maxLength={60}
+                    aria-label="Nome da visão"
+                    placeholder="Nome da visão"
+                    value={naming.name}
+                    onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+                  />
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={naming.all}
+                      onChange={(e) => setNaming({ ...naming, all: e.target.checked })}
+                    />
+                    Valer para todos os projetos
+                  </label>
+                  <button className="btn" disabled={!naming.name.trim()}>
+                    Salvar visão
                   </button>
-                )}
-              </div>
+                </form>
+              ) : (
+                <div className="row view-save">
+                  <button onClick={() => setNaming({ name: '', all: false })}>
+                    Salvar como visão na barra lateral
+                  </button>
+                </div>
+              )}
               <button className="btn primary" onClick={() => setFilter(false)}>
                 Ver {filtered.length} de {tasks.length} tarefas
               </button>
@@ -868,7 +924,14 @@ export function Board({
             className={'btn ' + (display || customDisplay ? 'active' : '')}
             aria-expanded={display}
             aria-label="Exibição"
-            onClick={() => (setFilter(false), setDisplay(!display))}
+            onClick={(e) => {
+              // Com a barra quebrada em duas linhas o botão fica à esquerda: o menu abre para a direita.
+              const box = e.currentTarget.getBoundingClientRect()
+              const edge = e.currentTarget.closest('main')?.getBoundingClientRect().left ?? 0
+              setDisplaySide(box.right - 420 < edge ? ' left' : '')
+              setFilter(false)
+              setDisplay(!display)
+            }}
             title={
               'Exibição · ' +
               (view === 'board' ? 'Quadro' : 'Lista') +
@@ -880,7 +943,7 @@ export function Board({
             Exibição
           </button>
           {display && (
-            <div className="menu multi display-menu">
+            <div className={'menu multi display-menu' + displaySide}>
               <div className="row">
                 <strong>Exibição</strong>
                 {customDisplay && (
@@ -956,6 +1019,40 @@ export function Board({
           <Columns3 size={18} />
         </button>
       </div>
+      {activeView && (
+        <div className="view-bar" role="status">
+          <ListFilter size={14} />
+          <strong>{activeView.name}</strong>
+          {!sameView(activeView, nowView) && (
+            <>
+              <span>alterada</span>
+              <button
+                className="btn"
+                onClick={() =>
+                  save({
+                    saved: (prefs.saved || []).map((v) =>
+                      v.id === activeView.id ? { ...v, ...nowView } : v,
+                    ),
+                  })
+                }
+              >
+                Salvar alterações
+              </button>
+              <button className="btn" onClick={() => applyView(activeView)}>
+                Voltar
+              </button>
+            </>
+          )}
+          <button
+            className="icon tiny"
+            title="Sair da visão"
+            aria-label="Sair da visão"
+            onClick={() => setViewId('')}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
       {count > 0 && (
         <div className="filter-chips" aria-label="Filtros em uso">
           {(

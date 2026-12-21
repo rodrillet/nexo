@@ -1,5 +1,7 @@
 import { useInbox, RequestMenu } from './inbox'
 import { AttentionBox, urgent } from './attention'
+import { SavedLists } from './saved'
+import type { SavedView } from './views'
 import { parseLink, taskLink, projectLink, nativeNotice } from './links'
 import type { PendingRequest } from '../server/attention'
 import { ContextMenu, type Anchor } from './context-menu'
@@ -120,6 +122,9 @@ function App() {
     I(tab)
     show('admin')
   }
+  // Visão salva em uso e a que o quadro ainda precisa aplicar.
+  const [viewId, setViewId] = useState(''),
+    [applied, setApplied] = useState<SavedView>()
   const [page, go] = useState<Page>('Tarefas'),
     [dialog, setDialog] = useState<Dialog>(''),
     [palette, setPalette] = useState(false),
@@ -493,6 +498,13 @@ function App() {
     }
     if (document.querySelector('dialog[open]'))
       return message('Feche o painel atual para abrir o link.', true)
+    if (link.view !== undefined) {
+      const saved = prefs.saved?.find((v) => v.id === link.view)
+      if (!saved) return message('Visão não encontrada neste Mac.', true)
+      const home = saved.projectId ? projects.find((x) => x.id === saved.projectId && !x.archived) : p
+      if (!home) return message('O projeto desta visão não está disponível.', true)
+      return applyView(saved, home)
+    }
     const project = projects.find((x) => x.key === link.key && !x.archived)
     if (!project) return message('Projeto ' + link.key + ' não encontrado.', true)
     if (
@@ -511,6 +523,15 @@ function App() {
     window.addEventListener('nexo-open', receive)
     return () => window.removeEventListener('nexo-open', receive)
   }, [])
+  function applyView(v: SavedView, home = p) {
+    if (!home) return
+    setViewId(v.id)
+    setApplied(v)
+    if (home.id !== p?.id) return switchTo(home)
+    setAgent('')
+    mineOnly(false)
+    go('Tarefas')
+  }
   function switchTo(next: Project, request?: PendingRequest) {
     jump.current = request
     setMenu(undefined)
@@ -1031,6 +1052,16 @@ function App() {
             setAgent={setAgent}
             tasks={tasks}
             inbox={box.items.filter(urgent).length}
+            saved={
+              p && (
+                <SavedLists
+                  {...{ p, tasks, prefs, save, viewId, applyView }}
+                  leaveView={() => setViewId('')}
+                  openTask={open}
+                  notify={message}
+                />
+              )
+            }
             actor={actor}
             desktopId={data.desktopId}
             projects={projects}
@@ -1272,6 +1303,10 @@ function App() {
                   resetMine={() => mineOnly(false)}
                   manage={() => manage('columns')}
                   openId={dialog === 'task' ? id : undefined}
+                  viewId={viewId}
+                  setViewId={setViewId}
+                  applied={applied}
+                  consumed={() => setApplied(undefined)}
                   {...{
                     p,
                     tasks,

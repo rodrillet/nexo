@@ -69,6 +69,21 @@ export type Prefs = {
   askProject?: boolean
   sound?: boolean
   bookmarks?: string[]
+  /** Visões salvas: filtros e exibição com nome, de um projeto ou de todos. */
+  saved?: {
+    id: string
+    name: string
+    projectId?: string
+    filter: { priority: string[]; label: string[]; special: string[]; scope: string; agent: string }
+    layout: {
+      view: 'board' | 'list'
+      group: 'stage' | 'assignee' | 'priority' | 'origin' | 'situation'
+      sort: string
+      hidden: string[]
+      done: 'all' | 'week' | 'none'
+      empty: boolean
+    }
+  }[]
   views?: Record<
     string,
     { priority: string[]; label: string[]; special: string[]; sort: string; scope: string; agent: string }
