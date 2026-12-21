@@ -55,6 +55,7 @@ import {
 } from './ui'
 import { ProjectForm, TaskView, Find } from './editors'
 import { keysOf, type Command } from './commands'
+import { inverse, type UndoStep } from './undo'
 import { MCP, GitHubPanel } from './panels'
 import { Settings as Preferences, Setup } from './setup'
 import { Workspace, native, copy } from './controls'
@@ -208,10 +209,41 @@ function App() {
       if (!document.querySelector('dialog[open]')) message(text)
     }
   }, [data, p, prefs.sound])
-  function message(text: string, error = false) {
+  // Desfazer: passos da última ação, válidos enquanto o aviso está na tela (5 s).
+  const [undo, setUndo] = useState<UndoStep[]>()
+  const undoing = useRef<UndoStep[]>([])
+  const pendingUndo = useRef(false)
+  function hold(ms: number) {
     clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      setToast({ text: '', error: false })
+      setUndo(undefined)
+      pendingUndo.current = false
+    }, ms)
+  }
+  function message(text: string, error = false) {
     setToast({ text, error })
-    timer.current = window.setTimeout(() => setToast({ text: '', error: false }), error ? 7500 : 2800)
+    if (error) {
+      setUndo(undefined)
+      pendingUndo.current = false
+    }
+    hold(error ? 7500 : pendingUndo.current ? 5000 : 2800)
+  }
+  async function revert() {
+    const steps = undo
+    if (!steps?.length) return
+    setUndo(undefined)
+    pendingUndo.current = false
+    try {
+      // Cada passo usa a versão devolvida pela ação: se a tarefa mudou depois, o servidor recusa.
+      for (const s of [...steps].reverse())
+        await call(s.op, { taskId: s.taskId, version: s.version, actor, ...s.fields })
+      await refresh()
+      message(steps.length === 1 ? 'Ação desfeita' : steps.length + ' ações desfeitas')
+    } catch {
+      void refresh()
+      message('Não deu para desfazer: a tarefa mudou nesse meio-tempo.', true)
+    }
   }
   const etagFor = useRef<{ project?: string; etag?: string }>({})
   async function refresh() {
@@ -381,7 +413,32 @@ function App() {
     try {
       const own = (input as { taskId?: unknown }).taskId
       if (typeof own === 'string') ownEdits.current.set(own, Date.now())
+      // Guarda a mudança inversa antes de gravar; ações em lote acumulam até a última.
+      const before = typeof own === 'string' ? tasks.find((t) => t.id === own) : undefined
+      const back =
+        before && op === 'update_task'
+          ? inverse(
+              input as Record<string, unknown>,
+              before,
+              tasks.filter((t) => (t.columnId || t.status) === (before.columnId || before.status)),
+            )
+          : before && op === 'trash_task'
+            ? {}
+            : undefined
       const value = await call<T>(op, input)
+      const next = (value as { version?: unknown } | undefined)?.version
+      if (back && before && typeof next === 'number')
+        undoing.current.push({
+          op: op === 'trash_task' ? 'restore_task' : 'update_task',
+          taskId: before.id,
+          version: next,
+          fields: back,
+        })
+      if (reload) {
+        pendingUndo.current = undoing.current.length > 0
+        setUndo(pendingUndo.current ? undoing.current : undefined)
+        undoing.current = []
+      }
       const made = op === 'create_task' && (value as { id?: unknown } | undefined)?.id
       if (typeof made === 'string') ownEdits.current.set(made, Date.now())
       if (op === 'trash_project' && (input as { projectId: string }).projectId === current) {
@@ -390,8 +447,11 @@ function App() {
       }
       if (reload && !['github_repos', 'github_status'].includes(op)) await refresh()
       if (text) message(text)
+      else if (pendingUndo.current)
+        message(before ? titleKey(p!, before) + ' atualizada' : 'Tarefa atualizada')
       return value
     } catch (e) {
+      undoing.current = []
       message((e as Error).message, true)
       void refresh()
     }
@@ -577,14 +637,41 @@ function App() {
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
   const alert = toast.text ? (
-    <div role={toast.error ? 'alert' : undefined} className={'toast ' + (toast.error ? 'error' : '')}>
+    <div
+      role={toast.error ? 'alert' : 'status'}
+      className={'toast ' + (toast.error ? 'error' : '')}
+      // Sob o ponteiro ou em foco o aviso espera, para dar tempo de desfazer.
+      onMouseEnter={() => clearTimeout(timer.current)}
+      onMouseLeave={() => hold(2500)}
+      onFocus={() => clearTimeout(timer.current)}
+      onBlur={() => hold(2500)}
+    >
       {toast.error ? <CircleAlert aria-hidden /> : <Check aria-hidden />}
       {toast.text}
+      {undo && !toast.error && (
+        <button className="toast-undo" onClick={() => void revert()}>
+          Desfazer<kbd>⌘ Z</kbd>
+        </button>
+      )}
       <button className="icon" aria-label="Fechar aviso" onClick={() => setToast({ text: '', error: false })}>
         <X />
       </button>
     </div>
   ) : null
+  // ⌘Z desfaz a última ação enquanto o aviso está na tela, fora de campos de texto.
+  const revertNow = useRef(revert)
+  revertNow.current = revert
+  useEffect(() => {
+    if (!undo) return
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return
+      if ((e.target as HTMLElement).closest('input,textarea,[contenteditable]')) return
+      e.preventDefault()
+      void revertNow.current()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [undo])
   // O aviso de erro precisa ficar dentro do diálogo aberto. Lê o DOM depois do commit,
   // quando o diálogo desta renderização já existe.
   const [modal, setModal] = useState<Element | null>(null)
