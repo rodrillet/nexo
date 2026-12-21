@@ -291,6 +291,7 @@ git diff --stat | nexo note --agent Lua --analysis -
 nexo release --agent Lua          # libera a sessão ao fim da conversa
 nexo open NEX-12                  # abre o cartão no app (nexo open NEX abre o projeto)
 nexo hooks install                # hooks do Claude Code; nexo hooks remove desfaz
+nexo hooks install --client codex # hooks do Codex, em ~/.codex/hooks.json
 ```
 
 - O projeto vem do repositório git da pasta atual. Informe `--project CHAVE` ou `NEXO_PROJECT` fora de um repositório. O agente vem de `--agent` ou `NEXO_AGENT`.
@@ -308,6 +309,15 @@ nexo hooks install                # hooks do Claude Code; nexo hooks remove desf
 - **SessionEnd**: libera a sessão que a própria conversa deixou ativa, pelo `session_id` do evento. Responsável e etapas ficam como estão. O trabalho segue em processo solto, porque o Claude Code dá 1,5 s para os hooks de fim de sessão.
 
 O hook `Stop` fica de fora de propósito: ele dispara ao fim de cada resposta e encerraria a sessão no meio do trabalho. Os hooks do Nexo terminam com o marcador `# nexo-hooks`; instalar de novo troca só essas entradas, e `nexo hooks remove` tira só elas. Os demais hooks e ajustes do arquivo são preservados, com a mesma indentação. Se `settings.json` não for um JSON válido, o instalador avisa e não mexe nele. Fora de um projeto do Nexo, com o app fechado ou em qualquer erro, o hook sai em silêncio e não atrasa a conversa.
+
+### Hooks do Codex
+
+O Codex usa os mesmos eventos e o mesmo formato. `mcp.cjs install` (ou `nexo hooks install --client codex`) grava `SessionStart` e `SessionEnd` em `~/.codex/hooks.json`, ou em `$CODEX_HOME/hooks.json`.
+
+- O Codex só executa um hook novo ou alterado depois que você o aprova: abra o Codex, digite `/hooks` e confie nas duas entradas do Nexo. O instalador não mexe nessa aprovação.
+- As entradas do Nexo vão para o fim de cada evento. O Codex guarda a aprovação pela posição do hook no arquivo, então as dos outros hooks continuam valendo.
+- O Codex não entrega o ID da conversa ao servidor MCP. Por isso o resumo do início traz esse ID e pede que o agente o informe em `clientSessionId`; é com ele que o `SessionEnd` libera a sessão certa.
+- `nexo hooks remove --client codex` tira só as entradas do Nexo.
 
 ## GitHub
 

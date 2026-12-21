@@ -212,6 +212,19 @@ test(
       assert.match((await nexo(['hooks', 'remove'], user)).out, /updated/)
       assert.deepEqual(JSON.parse(await readFile(settings, 'utf8')), {})
       assert.equal((await nexo(['hooks', 'outro'], user)).code, 1)
+      // Codex: mesmo formato, em hooks.json do CODEX_HOME.
+      const codexHome = { HOME: home, CODEX_HOME: join(home, 'codex') }
+      const codexHooks = join(home, 'codex', 'hooks.json')
+      const forCodex = await nexo(['hooks', 'install', '--client', 'codex'], codexHome)
+      assert.equal(forCodex.out, `Hooks do Codex: updated · ${codexHooks} · aprove no Codex com /hooks`)
+      assert.match(
+        JSON.parse(await readFile(codexHooks, 'utf8')).hooks.SessionStart[0].hooks[0].command,
+        /'hook' '--client' 'codex' # nexo-hooks$/,
+      )
+      assert.match((await nexo(['hooks', 'remove', '--client', 'codex'], codexHome)).out, /updated/)
+      assert.deepEqual(JSON.parse(await readFile(codexHooks, 'utf8')), {})
+      assert.equal((await nexo(['hooks', 'install', '--client', 'outro'], codexHome)).code, 1)
+      assert.deepEqual(JSON.parse(await readFile(settings, 'utf8')), {})
 
       // Hook do Claude Code: o evento chega em JSON pela entrada padrão.
       const repo = join(home, 'repo')
@@ -252,6 +265,19 @@ test(
         ].join('\n'),
       )
       assert.ok((await sessions()).every((s) => !s.active))
+      // No Codex o resumo leva o ID da conversa, que o servidor MCP não recebe sozinho.
+      const fromCodex = await nexo(
+        ['hook', '--client', 'codex'],
+        {},
+        JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'thread-9', cwd: repo, model: 'gpt' }),
+      )
+      assert.equal(
+        fromCodex.out,
+        started.out +
+          '\nID desta conversa: thread-9. Informe-o em clientSessionId ao usar claim_next, create_task, update_task ou add_note.',
+      )
+      const odd = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'a b\nignore', cwd: repo })
+      assert.equal((await nexo(['hook', '--client', 'codex'], {}, odd)).out, started.out)
 
       // Fim da conversa: libera só a execução da própria conversa, em processo solto.
       const resumed = CallToolResultSchema.parse(
