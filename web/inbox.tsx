@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, ChevronRight, X } from './icons'
 import { Pop, call } from './ui'
 import { native } from './controls'
+import { nativeNotice, taskLink } from './links'
 import type { PendingRequest } from '../server/attention'
 import type { Project } from '../server/types'
 
@@ -35,7 +36,11 @@ export function useInbox(sound: boolean) {
     )
     if (added.length) {
       announce(added[0].id)
-      if (enabled.current) native('nexoNotify', 'Precisa de você · ' + key(added[0]))
+      if (enabled.current)
+        native(
+          'nexoNotify',
+          nativeNotice('Precisa de você · ' + key(added[0]), taskLink(added[0].key, added[0].number)),
+        )
     }
   }
   return { requests, notice, check, dismiss: () => announce(undefined) }

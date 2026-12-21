@@ -40,8 +40,13 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         let total: Int
         let items: [Item]
     }
+    private struct Notice: Decodable {
+        let text: String
+        let link: String?
+    }
     private var connection = Connection.connecting { didSet { updateStatus() } }
     private var pending: Command?
+    private var pendingLink: String?
     private var hideAfterFullScreen = false
     private var restarting = false
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -133,6 +138,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             }
         }
         flushCommand()
+        flushLink()
     }
 
     private func renderInbox(_ requests: Requests) {
@@ -175,6 +181,42 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         view.callAsyncJavaScript(
             "window.dispatchEvent(new CustomEvent('nexo-command', {detail: command}))",
             arguments: ["command": command.rawValue], in: nil, in: .page, completionHandler: nil
+        )
+    }
+
+    // MARK: Links nexo://
+
+    /// Só `task/CHAVE-N` e `project/CHAVE` passam. O texto vem de fora do app.
+    nonisolated static func destination(_ raw: String) -> String? {
+        guard raw.utf8.count <= 40,
+              raw.range(of: "^(task/[A-Za-z0-9]{2,8}-[0-9]{1,9}|project/[A-Za-z0-9]{2,8})$",
+                        options: .regularExpression) != nil else { return nil }
+        return raw
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // nexo://task/NEX-12: o tipo vem como host e o alvo como caminho.
+        guard let url = urls.first(where: { $0.scheme?.lowercased() == "nexo" }),
+              url.user == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              let link = Self.destination((url.host ?? "") + url.path) else { return }
+        follow(link)
+    }
+
+    private func follow(_ link: String) {
+        guard !isQuitting else { return }
+        pendingLink = link
+        showWindow()
+        if child == nil { start() }
+        flushLink()
+    }
+
+    private func flushLink() {
+        guard let link = pendingLink, connection != .connecting, !view.isHidden,
+              trusted(view.url), !isQuitting, !restarting else { return }
+        pendingLink = nil
+        view.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('nexo-open', {detail: link}))",
+            arguments: ["link": link], in: nil, in: .page, completionHandler: nil
         )
     }
 
@@ -391,30 +433,35 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
 
     // MARK: Notificações
 
-    private func notify(_ text: String) {
+    private func notify(_ text: String, link: String? = nil) {
         if let sound = NSSound(named: "Glass") { sound.play() } else { NSSound.beep() }
         // Com a janela à frente, o aviso da página basta.
         guard !(NSApp.isActive && window.isVisible) else { return }
-        if notificationsAllowed == true { post(text); return }
+        if notificationsAllowed == true { post(text, link: link); return }
         if notificationsAllowed == false { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge]) { granted, _ in
             Task { @MainActor in
                 self.notificationsAllowed = granted
-                if granted { self.post(text) }
+                if granted { self.post(text, link: link) }
             }
         }
     }
 
-    private func post(_ text: String) {
+    private func post(_ text: String, link: String?) {
         let content = UNMutableNotificationContent()
         content.title = "Nexo"
         content.body = text
+        if let link { content.userInfo = ["link": link] }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        Task { @MainActor in self.showWindow() }
+        // O destino gravado na notificação passa pela mesma validação de um link externo.
+        let link = (response.notification.request.content.userInfo["link"] as? String).flatMap(Self.destination)
+        Task { @MainActor in
+            if let link { self.follow(link) } else { self.showWindow() }
+        }
         completionHandler()
     }
 
@@ -628,6 +675,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         webView.isHidden = false
         window.makeFirstResponder(webView)
         flushCommand()
+        flushLink()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -659,9 +707,12 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                   let requests = try? JSONDecoder().decode(Requests.self, from: Data(raw.utf8)) else { return }
             renderInbox(requests)
         case "nexoNotify":
-            guard let title = message.body as? String, !title.isEmpty, title.count <= 200,
+            // A página envia {text, link}; o link diz o que abrir ao clicar no aviso.
+            guard let raw = message.body as? String, raw.utf8.count <= 1024,
+                  let notice = try? JSONDecoder().decode(Notice.self, from: Data(raw.utf8)),
+                  !notice.text.isEmpty, notice.text.count <= 200,
                   !isQuitting, !restarting else { return }
-            notify(title)
+            notify(notice.text, link: notice.link.flatMap(Self.destination))
         case "nexoSave":
             // Exportações da página: o usuário escolhe onde salvar no painel do sistema.
             guard let raw = message.body as? String, raw.utf8.count < 20_000_000,

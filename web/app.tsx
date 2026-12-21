@@ -1,4 +1,5 @@
 import { useInbox, RequestMenu } from './inbox'
+import { parseLink, taskLink, projectLink, nativeNotice } from './links'
 import type { PendingRequest } from '../server/attention'
 import { ContextMenu, type Anchor } from './context-menu'
 import { Library, Confirm } from './management'
@@ -189,11 +190,15 @@ function App() {
           : t.status !== prior.status || t.columnId !== prior.columnId
             ? 'Mudou de etapa'
             : ''
-      return action ? [action + ' · ' + titleKey(p, t) + ' · ' + t.title] : []
+      return action
+        ? [{ text: action + ' · ' + titleKey(p, t) + ' · ' + t.title, link: taskLink(p.key, t.number) }]
+        : []
     })
     if (changes.length) {
-      const text = changes.length === 1 ? changes[0] : changes.length + ' atualizações no quadro'
-      if (prefs.sound !== false) native('nexoNotify', text.slice(0, 160))
+      const one = changes.length === 1
+      const text = one ? changes[0].text : changes.length + ' atualizações no quadro'
+      if (prefs.sound !== false)
+        native('nexoNotify', nativeNotice(text, one ? changes[0].link : projectLink(p.key)))
       if (!document.querySelector('dialog[open]')) message(text)
     }
   }, [data, p, prefs.sound])
@@ -208,7 +213,10 @@ function App() {
     try {
       const projectId = chosen.current || undefined
       // Sem pedido pendente, o servidor pode responder só que nada mudou.
-      const etag = !jump.current && etagFor.current.project === projectId ? etagFor.current.etag : undefined
+      const etag =
+        !jump.current && !linked.current && etagFor.current.project === projectId
+          ? etagFor.current.etag
+          : undefined
       const reply = await call<Snapshot & { etag?: string; unchanged?: boolean }>('board', {
         projectId,
         etag,
@@ -230,6 +238,18 @@ function App() {
         openAfter.current = undefined
         if (target) open(target)
       }
+      if (linked.current?.raw) {
+        // Link recebido antes do primeiro snapshot: resolve agora que há projetos.
+        const { raw } = linked.current
+        linked.current = undefined
+        void openLink(raw, info.projects)
+      } else if (linked.current?.projectId === project) {
+        const { number } = linked.current
+        linked.current = undefined
+        const target = info.tasks.find((t) => t.number === number)
+        if (target && !document.querySelector('dialog[open]')) open(target)
+        else if (!target) message('Tarefa do link não encontrada neste projeto.', true)
+      }
       if (jump.current?.projectId === project) {
         const pending = jump.current
         jump.current = undefined
@@ -242,6 +262,7 @@ function App() {
     } catch (e) {
       if (token !== revision.current) return
       jump.current = undefined
+      linked.current = undefined
       setOnline(false)
       fail((e as Error).message)
       if (chosen.current && /encontrado|lixeira/.test((e as Error).message)) {
@@ -392,6 +413,35 @@ function App() {
     setDrawer(false)
     switchTo(project, r)
   }
+  // Deep link nexo://task/NEX-12 ou nexo://project/NEX, vindo do macOS ou de uma notificação.
+  const linked = useRef<{ raw?: string; projectId?: string; number?: number } | undefined>(undefined)
+  async function openLink(raw: unknown, projects = data?.projects) {
+    const link = parseLink(raw)
+    if (!link) return
+    if (!projects) {
+      linked.current = { raw: raw as string }
+      return
+    }
+    if (document.querySelector('dialog[open]'))
+      return message('Feche o painel atual para abrir o link.', true)
+    const project = projects.find((x) => x.key === link.key && !x.archived)
+    if (!project) return message('Projeto ' + link.key + ' não encontrado.', true)
+    if (
+      prefs.hidden?.includes(project.id) &&
+      !(await save({ hidden: prefs.hidden.filter((id) => id !== project.id) }))
+    )
+      return
+    setDrawer(false)
+    if (link.number) linked.current = { projectId: project.id, number: link.number }
+    switchTo(project)
+  }
+  const follow = useRef(openLink)
+  follow.current = openLink
+  useEffect(() => {
+    const receive = (e: Event) => void follow.current((e as CustomEvent).detail)
+    window.addEventListener('nexo-open', receive)
+    return () => window.removeEventListener('nexo-open', receive)
+  }, [])
   function switchTo(next: Project, request?: PendingRequest) {
     jump.current = request
     setMenu(undefined)

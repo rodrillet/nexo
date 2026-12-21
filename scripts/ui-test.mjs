@@ -116,6 +116,26 @@ try {
     await page.locator('[data-card]').filter({ hasText: asked.title }).waitFor({ state: 'detached' })
     console.log('Precisa de você: faixa, contador, resposta e resolução OK')
   }
+  {
+    // Deep link nexo://, entregue pelo app como evento nexo-open.
+    const follow = (detail) =>
+      page.evaluate((d) => window.dispatchEvent(new CustomEvent('nexo-open', { detail: d })), detail)
+    const dialog = page.locator('dialog[open]')
+    for (const bad of ['task/ORB-8/extra', 'javascript:alert(1)', 'settings/ORB', { key: 'ORB' }])
+      await follow(bad)
+    await follow('project/ZZZ')
+    await page.getByText('Projeto ZZZ não encontrado.').waitFor()
+    assert.equal(await dialog.count(), 0)
+    await follow('task/orb-08')
+    await dialog.getByText('Implementar webhooks de pagamento', { exact: true }).first().waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    await follow('task/ORB-999')
+    await page.getByText('Tarefa do link não encontrada neste projeto.').waitFor()
+    await follow('project/ORB')
+    await page.locator('[data-card]').first().waitFor()
+    console.log('Deep links: tarefa, projeto e formatos recusados OK')
+  }
   if (process.argv.includes('--antigravity')) {
     await button('Agentes MCP').click()
     await antigravityTest(page, shot, url)
