@@ -1,8 +1,12 @@
-# Nexo 0.5.1 · Guia de recursos
+# Nexo 0.9.0 · Guia de recursos
 
 O quadro abre no último projeto escolhido no Mac. Para começar um projeto, escolha uma sigla curta e cadastre os agentes pelo nome. Para que um agente retome o trabalho em outra sessão, peça que ele atualize o checklist e registre as decisões e o próximo passo na própria tarefa.
 
 [Instalação](../README.md#instalar-no-macos) · [Fluxo MCP](ARQUITETURA.md#ciclo-de-trabalho-por-mcp) · [GitHub](GITHUB.md) · [Outro computador ou VPS](VPS.md)
+
+## Novidades das versões 0.6.0 a 0.9.0
+
+O [README](../README.md) lista o que entrou em cada versão: regras do projeto, faixa **Precisa de você**, links `nexo://`, linha de comando, faixa **Agentes agora**, hooks do Claude Code e instalação em todos os agentes. O servidor MCP registra 50 ferramentas no perfil pessoal e 26 para agentes convidados; a [tabela do README](../README.md#ferramentas-mcp) mostra quais.
 
 ## Novidades da versão 0.5.1
 
