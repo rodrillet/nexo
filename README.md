@@ -176,7 +176,12 @@ Em **Agentes MCP** (**⌘⇧M**), clique em **Instalar**, ou rode no Terminal:
 ~/Applications/Nexo.app/Contents/MacOS/node ~/Applications/Nexo.app/Contents/Resources/mcp.cjs install
 ```
 
-O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um, grava os [hooks do Claude Code](#hooks-do-claude-code) e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`. No Codex, a entrada `nexo` do `config.toml` recebe `env_vars` com as variáveis de sessão e ambiente (`ORCA_AGENT_SESSION_ID`, `T3CODE_THREAD_ID` e outras), porque o Codex só repassa ao servidor MCP as variáveis listadas ali.
+O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, Claude Desktop e Antigravity IDE neste Mac, registra o servidor `nexo` em cada um, grava os hooks do [Claude Code](#hooks-do-claude-code) e do [Codex](#hooks-do-codex) e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`. No Codex, a entrada `nexo` do `config.toml` recebe `env_vars` com as variáveis de sessão e ambiente (`ORCA_AGENT_SESSION_ID`, `T3CODE_THREAD_ID` e outras), porque o Codex só repassa ao servidor MCP as variáveis listadas ali.
+
+No Claude Desktop a entrada vai para `~/Library/Application Support/Claude/claude_desktop_config.json`; feche e abra o app para ele ler o arquivo. No Antigravity IDE ela vai para `~/.gemini/config/mcp_config.json`, o mesmo arquivo do Antigravity CLI; atualize os servidores MCP no editor. Nos dois, só a entrada `nexo` de `mcpServers` muda: o resto do arquivo, a indentação e campos como `disabled` ficam como estão, e um arquivo que não é JSON válido não é alterado.
+
+Para desfazer, troque `install` por `uninstall`. O comando tira o servidor `nexo`, os hooks e o bloco de instrução de cada cliente e preserva o que não é do Nexo.
+
 
 ### Conectar um cliente específico
 
@@ -219,7 +224,7 @@ O comando cria ou atualiza a entrada `nexo`. Se já existir uma conexão com ess
 
 **Antigravity IDE**
 
-Em **Agentes MCP → Antigravity IDE → Conexão**, copie o JSON. Abra a configuração dos servidores MCP no editor. Se já existir a seção `mcpServers`, mescle apenas a entrada `nexo`. Salve e atualize os servidores. Se a entrada já estiver disponível por meio do CLI, use a conexão existente.
+**Instalar em todos os agentes** já registra o Nexo no arquivo do editor. Para fazer à mão, em **Agentes MCP → Antigravity IDE → Conexão**, copie o JSON. Abra a configuração dos servidores MCP no editor. Se já existir a seção `mcpServers`, mescle apenas a entrada `nexo`. Salve e atualize os servidores. Se a entrada já estiver disponível por meio do CLI, use a conexão existente.
 
 Em **Orquestração**, escolha um agente ou crie um com nome próprio. No MCP, use `provider: "Antigravity"` ao cadastrar o agente com `create_agent`. Informe o modelo separadamente quando conhecido.
 

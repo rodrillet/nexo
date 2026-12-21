@@ -1,20 +1,26 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { database } from './connection.js'
 import { createMcpServer } from './mcp-tools.js'
-import { installAgents } from './agents-install.js'
+import { installAgents, removeAgents } from './agents-install.js'
 import { commands, main } from './cli.js'
 import { detectClient } from './client-env.js'
 import { join } from 'node:path'
 
-/** `mcp.cjs install`: registra o Nexo em todos os agentes deste Mac e sai. */
-async function install() {
+/**
+ * `mcp.cjs install`: registra o Nexo em todos os agentes deste Mac e sai.
+ * `mcp.cjs uninstall` desfaz o registro, os hooks e o bloco de instrução.
+ */
+async function install(remove = false) {
   const labels = {
     installed: 'instalado',
-    current: 'já configurado',
+    current: remove ? 'nada a remover' : 'já configurado',
     missing: 'não encontrado',
     failed: 'falhou',
+    removed: 'removido',
   }
-  const results = await installAgents({ command: process.execPath, args: [join(__dirname, 'mcp.cjs')] })
+  const results = remove
+    ? await removeAgents()
+    : await installAgents({ command: process.execPath, args: [join(__dirname, 'mcp.cjs')] })
   for (const r of results)
     console.log(
       [
@@ -22,7 +28,7 @@ async function install() {
         labels[r.mcp],
         r.instructions && '· instrução ' + r.instructions,
         r.hooks && '· hooks ' + r.hooks,
-        r.detail,
+        r.detail && '· ' + r.detail,
       ]
         .filter(Boolean)
         .join(' '),
@@ -63,7 +69,8 @@ async function start() {
   server.server.onclose = stop
   await server.connect(new StdioServerTransport())
 }
-if (process.argv[2] === 'install') void install()
+if (process.argv[2] === 'install' || process.argv[2] === 'uninstall')
+  void install(process.argv[2] === 'uninstall')
 else if ((commands as readonly string[]).includes(process.argv[2])) void main(process.argv.slice(2))
 else
   start().catch(() => {
