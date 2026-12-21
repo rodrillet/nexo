@@ -1430,6 +1430,96 @@ input:not([type='file']),
 .menu.rules li button {
   padding: 5px;
 }
+.needs-you {
+  margin: 0 var(--pad) 12px;
+  padding: 10px 12px 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--yellow) 8%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--yellow) 28%, transparent);
+  flex: none;
+}
+.needs-you h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  color: var(--yellow);
+  font-size: 13px;
+  font-weight: 560;
+}
+.needs-you h3 span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 480;
+}
+.needs-you ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 172px;
+  overflow: auto;
+}
+.needs-you li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(260px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--yellow) 16%, transparent);
+}
+.needs-title {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.needs-title > * {
+  max-width: 100%;
+}
+.needs-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.needs-title strong,
+.needs-you p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.needs-title strong {
+  font-weight: 540;
+}
+.needs-title:hover strong {
+  color: var(--accent);
+}
+.needs-you p {
+  margin: 0;
+  color: var(--text);
+}
+.needs-you form {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.needs-you input {
+  flex: 1;
+  padding: 0 10px;
+}
+.needs-you .btn {
+  flex: none;
+}
+.nav-item.needs-nav,
+.nav-item.needs-nav .nav-num {
+  color: var(--yellow);
+}
+@media (max-width: 900px) {
+  .needs-you li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
 .attention {
   color: var(--yellow);
   display: flex;

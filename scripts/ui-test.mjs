@@ -81,6 +81,41 @@ try {
     await rules.getByRole('dialog').waitFor({ state: 'detached' })
     console.log('Regras do projeto: adicionar, contar e remover OK')
   }
+  {
+    // Pedido de intervenção aparece na faixa do quadro e na barra lateral, sem mudar de etapa.
+    const post = async (op, data = {}) => {
+      const r = await page.request.post(url + op, { data })
+      assert.ok(r.ok(), op + ' ' + r.status())
+      return r.json()
+    }
+    const projectId = (await post('list_projects'))[0].id
+    const asked = await post('create_task', {
+      projectId,
+      title: 'Escolher o plano de preços',
+      status: 'doing',
+      assignee: 'Atlas',
+      intervention: 'Mensal ou anual como padrão?',
+    })
+    const strip = page.getByRole('region', { name: 'Precisa de você' })
+    await strip.getByText('Mensal ou anual como padrão?').waitFor()
+    await page.locator('.needs-nav .nav-num', { hasText: /^1$/ }).waitFor()
+    await shot('needs-you')
+    await page.setViewportSize({ width: 780, height: 560 })
+    await shot('needs-you-mini')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await strip.getByRole('textbox').fill('Anual, com desconto')
+    await strip.getByRole('button', { name: /^Responder e resolver/ }).click()
+    await strip.waitFor({ state: 'detached' })
+    await page.locator('.needs-nav').waitFor({ state: 'detached' })
+    const { task, notes } = await post('get_task', { taskId: asked.id })
+    assert.equal(task.intervention, null)
+    assert.equal(task.status, 'doing')
+    assert.equal(notes.at(-1).body, 'Anual, com desconto')
+    const gone = await post('trash_task', { taskId: asked.id, version: task.version })
+    await post('purge_task', { taskId: asked.id, version: gone.version, confirm: true })
+    await page.locator('[data-card]').filter({ hasText: asked.title }).waitFor({ state: 'detached' })
+    console.log('Precisa de você: faixa, contador, resposta e resolução OK')
+  }
   if (process.argv.includes('--antigravity')) {
     await button('Agentes MCP').click()
     await antigravityTest(page, shot, url)

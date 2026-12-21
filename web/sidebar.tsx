@@ -1,6 +1,7 @@
 import type { Project, Session, Task } from '../server/types'
 import {
   Activity,
+  Bell,
   Cable,
   ChartNoAxesColumn,
   Command,
@@ -18,7 +19,7 @@ import {
 } from './icons'
 import { Logo, ProjectIcon, titleKey } from './ui'
 import './agents.css'
-import { needs } from './task-card'
+import { needs, requested } from './task-card'
 
 type Page = 'Tarefas' | 'Atividade' | 'Métricas'
 
@@ -74,6 +75,7 @@ export function Sidebar({
   photo,
   login,
 }: SidebarProps) {
+  const pending = tasks.filter((t) => requested(t, desktopId)).length
   return (
     <aside
       onClick={(e) => {
@@ -136,6 +138,22 @@ export function Sidebar({
           Minhas tarefas
           <span className="nav-num">{tasks.filter((t) => needs(t, actor, desktopId)).length}</span>
         </button>
+        {pending > 0 && (
+          <button
+            className="nav-item needs-nav"
+            onClick={() => {
+              mineOnly(false)
+              setAgent('')
+              go('Tarefas')
+              // A faixa fica no topo do quadro, que pode ainda estar montando.
+              setTimeout(() => document.getElementById('needs-you')?.scrollIntoView({ block: 'nearest' }), 60)
+            }}
+          >
+            <Bell />
+            Precisa de você
+            <span className="nav-num">{pending}</span>
+          </button>
+        )}
         <h4>
           Projetos
           <button
