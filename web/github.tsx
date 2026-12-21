@@ -25,6 +25,9 @@ import type { Project, Task } from '../server/types'
 import { call, date, github, time, titleKey, type Run } from './ui'
 import { useWorkspace } from './controls'
 import './github.css'
+import { trace } from './trace'
+
+const traceKinds = { issue: 'Issue', pr: 'PR', commit: 'Commit', comment: 'Comentário' } as const
 
 const labels: Record<string, string> = {
   open: 'Aberto',
@@ -250,8 +253,12 @@ export function GitLinks({ t, p, run }: { t: Task; p: Project; run: Run }) {
   const [url, setUrl] = useState(''),
     [busy, setBusy] = useState(false),
     [filter, choose] = useState('')
-  const { git } = useWorkspace()
+  const { git, sessions } = useWorkspace()
   const links = git.filter((e) => e.taskId === t.id)
+  const steps = trace(
+    links,
+    sessions.filter((s) => s.taskId === t.id),
+  )
   if (!p.repo) return <p>Vincule o repositório pelo botão GitHub no cabeçalho do projeto.</p>
   const locked = p.locked || t.locked
   return (
@@ -319,6 +326,22 @@ export function GitLinks({ t, p, run }: { t: Task; p: Project; run: Run }) {
           </button>
         )}
       </div>
+      {steps.length > 0 && (
+        <ol className="gh-trace" aria-label="Rastro no GitHub">
+          {steps.map((s, i) => (
+            <li key={i}>
+              <time dateTime={s.at}>{time(s.at)}</time>
+              <a href={s.url} target="_blank" rel="noreferrer" title={s.title}>
+                {traceKinds[s.kind]} {s.kind === 'commit' ? s.ref.slice(0, 7) : s.ref}
+              </a>
+              {s.state ? <State state={s.state} /> : <span />}
+              <small title={s.agent ? 'Execução aberta neste momento' : 'Autor no GitHub'}>
+                {s.agent ? [s.agent, s.origin].filter(Boolean).join(' · ') : s.author ? '@' + s.author : ''}
+              </small>
+            </li>
+          ))}
+        </ol>
+      )}
       {links.length > 3 && (
         <div className="gh-tabs">
           <button aria-pressed={!filter} onClick={() => choose('')}>

@@ -35,6 +35,7 @@ import { AgentsLive } from './agents-live'
 import { NeedsYou, Stalled } from './needs-you'
 import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
+import { runAt } from './trace'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
   notify: (text: string, error?: boolean) => void
@@ -128,6 +129,10 @@ export function Board({
     const seen = pulls.get(e.taskId)
     if (!seen || e.createdAt > seen.at)
       pulls.set(e.taskId, {
+        by: runAt(
+          e.metadata?.stateAt || e.createdAt,
+          sessions.filter((s) => s.taskId === e.taskId),
+        )?.agent,
         ref: e.ref,
         state: e.metadata?.draft && e.state === 'open' ? 'draft' : e.state,
         at: e.createdAt,

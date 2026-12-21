@@ -61,7 +61,7 @@ export function Trail({ hops }: { hops: Hop[] }) {
 }
 
 /** Pull request mais recente vinculado à tarefa. */
-export type CardPull = { ref: string; state: string }
+export type CardPull = { ref: string; state: string; by?: string }
 const pulls: Record<string, [label: string, tone: string]> = {
   open: ['PR aberto', 'green'],
   draft: ['PR em rascunho', 'muted'],
@@ -227,7 +227,10 @@ export function TaskCard({
               </small>
             )}
             {pull && pr ? (
-              <small className={'pull ' + pr[1]} title={pr[0] + ' · ' + pull.ref}>
+              <small
+                className={'pull ' + pr[1]}
+                title={pr[0] + ' · ' + pull.ref + (pull.by ? ' · ' + pull.by : '')}
+              >
                 {pull.state === 'merged' ? <GitMerge size={13} /> : <GitPullRequest size={13} />}
                 {pr[0]}
               </small>
