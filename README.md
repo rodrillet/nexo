@@ -251,9 +251,9 @@ Para transferir uma execução ainda ativa com autorização explícita, use o M
 
 </details>
 
-### As 43 ferramentas MCP
+### Ferramentas MCP
 
-O [catálogo do servidor](server/actions.ts) registra **43 ferramentas** no MCP pessoal. Um agente com convite pode usar as **19** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
+O [catálogo do servidor](server/actions.ts) registra **50 ferramentas** no MCP pessoal. Um agente com convite pode usar as **26** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
 
 | Finalidade | Agente convidado e MCP pessoal | Somente MCP pessoal |
 | --- | --- | --- |
@@ -263,15 +263,15 @@ O [catálogo do servidor](server/actions.ts) registra **43 ferramentas** no MCP 
 | Regras do projeto | `add_rule`, `remove_rule` | — |
 | Transferências | `handoff_task`, `accept_handoff` | — |
 | Espaço no Mac | — | `storage_inventory`, `storage_create`, `storage_suggest` |
-| Sistema e acessos | `list_recipients` | `system_health`, `manage_access` |
-| Tarefas | `list_tasks`, `get_task`, `create_task`, `update_task` | — |
+| Sistema e acessos | `list_recipients` | `system_health`, `manage_access`, `manage_webhooks` |
+| Tarefas | `list_tasks`, `search_tasks`, `list_blockers`, `list_labels`, `get_task`, `task_page`, `create_task`, `update_task` | — |
 | Notas e métricas | `add_note`, `metrics` | — |
 | Cronômetro | `start_timer`, `stop_timer` | — |
 | Lixeira de tarefas | — | `list_trash`, `trash_task`, `restore_task`, `purge_task` |
 | Lixeira de projetos | — | `trash_project`, `restore_project`, `purge_project` |
 | Conta e repositórios | — | `github_status`, `github_repos` |
 | Monitor e revisões | — | `github_overview`, `github_reviews` |
-| Eventos e vínculos | `github_events` | `github_sync`, `github_link` |
+| Eventos e vínculos | `github_events`, `github_link` | `github_sync` |
 | Importação | — | `github_pull` |
 | Publicação externa | — | `github_publish`, `github_comment` |
 
