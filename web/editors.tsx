@@ -5,7 +5,8 @@ import { TaskTools } from './management'
 import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
 import { Select, Colors, useWorkspace } from './controls'
 import { Trail, trails } from './task-card'
-import { useState, useEffect, type FormEvent } from 'react'
+import { Fragment, useState, useEffect, type FormEvent } from 'react'
+import { matchCommands, type Command } from './commands'
 import { ArrowUpRight, MessagesSquare, Pencil, Send, History } from './icons'
 import {
   type Project,
@@ -526,23 +527,30 @@ function Highlight({ text, query }: { text: string; query: string }) {
   )
 }
 
+/** Paleta ⌘K: comandos do app e da tarefa aberta, seguidos da busca de tarefas. */
 export function Find({
   tasks,
   p,
   open,
   jump,
   close,
+  commands = [],
 }: {
   tasks: Task[]
   p: Project
   open: (t: Task) => void
   jump: (projectId: string, taskId: string) => void
   close: () => void
+  commands?: Command[]
 }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [remote, setRemote] = useState<Found[]>([])
   const needle = fold(query.trim())
+  // Sem texto, só os grupos de uso frequente; com texto, tudo o que casar.
+  const actions = needle
+    ? matchCommands(commands, query).slice(0, 8)
+    : commands.filter((c) => c.group !== 'Exibição' && c.group !== 'Projetos')
   const local = needle
     ? tasks
         .filter((t) =>
@@ -559,7 +567,7 @@ export function Find({
           ).includes(needle),
         )
         .slice(0, 50)
-    : tasks.filter((t) => t.status !== 'done').slice(0, 12)
+    : tasks.filter((t) => t.status !== 'done').slice(0, 8)
   // Notas e outros projetos vêm do servidor (search_tasks), sem repetir o que já está acima.
   useEffect(() => {
     if (needle.length < 2) {
@@ -575,21 +583,28 @@ export function Find({
   }, [needle])
   const shown = new Set(local.map((t) => t.id))
   const extra = remote.filter((r) => !shown.has(r.id))
-  const total = local.length + extra.length
+  const first = actions.length
+  const total = first + local.length + extra.length
+  // A paleta fecha antes de agir: o comando pode abrir outro painel.
   const pick = (i: number) => {
-    if (i < local.length) open(local[i])
-    else if (extra[i - local.length]) jump(extra[i - local.length].projectId, extra[i - local.length].id)
+    close()
+    if (i < first) actions[i].run()
+    else if (i < first + local.length) open(local[i - first])
+    else {
+      const found = extra[i - first - local.length]
+      if (found) jump(found.projectId, found.id)
+    }
   }
   useEffect(() => setActive(0), [needle])
   useEffect(() => {
     document.getElementById('find-' + active)?.scrollIntoView({ block: 'nearest' })
   }, [active])
   return (
-    <Overlay title={'Buscar em ' + p.name} close={close}>
+    <Overlay title="Paleta de comandos" kind="palette" close={close}>
       <div className="find">
         <input
           data-focus
-          placeholder="Título, chave, responsável, conteúdo ou nota"
+          placeholder="Comando, título, chave, responsável ou nota"
           type="search"
           role="combobox"
           aria-expanded={total > 0}
@@ -608,27 +623,48 @@ export function Find({
           }}
         />
         <div id="find-results" role="listbox" aria-label="Resultados">
-          {!needle && local.length > 0 && <small className="find-group">Em aberto</small>}
-          {local.map((t, i) => (
-            <button
-              key={t.id}
-              id={'find-' + i}
-              role="option"
-              aria-selected={i === active}
-              className={i === active ? 'active' : ''}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => open(t)}
-            >
-              <Status value={t.status} />
-              <code>{titleKey(p, t)}</code>
-              <span>
-                <Highlight text={t.title} query={query} />
-              </span>
-            </button>
+          {actions.map((c, i) => (
+            <Fragment key={c.id}>
+              {c.group !== actions[i - 1]?.group && <small className="find-group">{c.group}</small>}
+              <button
+                id={'find-' + i}
+                role="option"
+                aria-selected={i === active}
+                className={'find-command' + (i === active ? ' active' : '')}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(i)}
+              >
+                <span>
+                  <Highlight text={c.name} query={query} />
+                </span>
+                {c.keys && <kbd>{c.keys}</kbd>}
+              </button>
+            </Fragment>
           ))}
+          {local.length > 0 && <small className="find-group">{needle ? 'Tarefas' : 'Em aberto'}</small>}
+          {local.map((t, j) => {
+            const i = first + j
+            return (
+              <button
+                key={t.id}
+                id={'find-' + i}
+                role="option"
+                aria-selected={i === active}
+                className={i === active ? 'active' : ''}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(i)}
+              >
+                <Status value={t.status} />
+                <code>{titleKey(p, t)}</code>
+                <span>
+                  <Highlight text={t.title} query={query} />
+                </span>
+              </button>
+            )
+          })}
           {extra.length > 0 && <small className="find-group">Notas e outros projetos</small>}
           {extra.map((r, j) => {
-            const i = local.length + j
+            const i = first + local.length + j
             return (
               <button
                 key={r.id}
@@ -649,8 +685,8 @@ export function Find({
             )
           })}
         </div>
-        {needle && !total && <p>Nenhuma tarefa encontrada.</p>}
-        <small className="find-hint">↑ ↓ para navegar · Enter para abrir · Esc para fechar</small>
+        {needle && !total && <p>Nenhum comando ou tarefa encontrado.</p>}
+        <small className="find-hint">↑ ↓ para navegar · Enter para executar · Esc para fechar</small>
       </div>
     </Overlay>
   )

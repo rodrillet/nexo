@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import type { Project } from '../server/types'
+import { sequences } from './commands'
 
 type Page = 'Tarefas' | 'Atividade' | 'Métricas'
 
@@ -19,6 +20,9 @@ export interface Shortcuts {
   create: () => void
   toggleSidebar: () => void
   message: (text: string, error?: boolean) => void
+  /** A paleta também abre sobre o detalhe da tarefa, para agir nela. */
+  taskOpen: boolean
+  palette: boolean
 }
 
 /** Atalhos globais de teclado e comandos do menu nativo (evento nexo-command). */
@@ -36,10 +40,20 @@ export function useShortcuts({
   create,
   toggleSidebar,
   message,
+  taskOpen,
+  palette,
 }: Shortcuts) {
   useEffect(() => {
+    // Sequência G + tecla: a segunda tecla vale por pouco mais de um segundo.
+    let leader = 0
     const key = (e: KeyboardEvent) => {
-      if (!ready.current || document.querySelector('dialog[open]')) return
+      if (!ready.current) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && p && taskOpen && !palette) {
+        e.preventDefault()
+        show('search')
+        return
+      }
+      if (document.querySelector('dialog[open]')) return
       if (
         !e.metaKey &&
         !e.ctrlKey &&
@@ -85,7 +99,16 @@ export function useShortcuts({
           e.preventDefault()
           show('settings')
         }
-      } else if (e.key === 'c' && !e.altKey && p) create()
+      } else if (e.altKey) return
+      else if (p && Date.now() - leader < 1300 && e.key.toLowerCase() in sequences) {
+        const page = sequences[e.key.toLowerCase() as keyof typeof sequences]
+        leader = 0
+        e.preventDefault()
+        setAgent('')
+        mineOnly(page === 'Minhas tarefas')
+        go(page === 'Minhas tarefas' ? 'Tarefas' : page)
+      } else if (e.key.toLowerCase() === 'g') leader = Date.now()
+      else if (e.key === 'c' && p) create()
     }
     function command(e: Event) {
       if (!ready.current) return
@@ -107,5 +130,5 @@ export function useShortcuts({
       window.removeEventListener('keydown', key)
       window.removeEventListener('nexo-command', command)
     }
-  }, [p, collapsed, narrow, drawer])
+  }, [p, collapsed, narrow, drawer, taskOpen, palette])
 }
