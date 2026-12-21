@@ -193,3 +193,15 @@ export function readTranscript(path: string) {
   }
   return [path, ...agents.map((name) => join(folder, name))].flatMap(read)
 }
+
+/**
+ * Preferência "sempre perguntar" do app: com ela ligada, o agente pergunta ao dono
+ * se quer criar ou vincular um projeto quando o repositório ainda não tem um.
+ */
+export function asksProject(home: string) {
+  try {
+    return JSON.parse(readFileSync(join(home, 'preferences.json'), 'utf8')).askProject === true
+  } catch {
+    return false
+  }
+}

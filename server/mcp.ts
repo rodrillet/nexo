@@ -4,7 +4,7 @@ import { createMcpServer } from './mcp-tools.js'
 import { installAgents, removeAgents } from './agents-install.js'
 import { commands, main } from './cli.js'
 import { detectClient } from './client-env.js'
-import { bound, boundRecord } from './conversation.js'
+import { asksProject, bound, boundRecord } from './conversation.js'
 import { join } from 'node:path'
 
 /**
@@ -58,6 +58,7 @@ async function start() {
     // O que o hook da conversa gravou vale mais que o ambiente de quando o processo nasceu.
     process.env.NEXO_CLIENT_SESSION_ID?.trim() ? undefined : () => bound(home),
     () => boundRecord(home),
+    asksProject(home),
   )
   let stopped = false
   const stop = async () => {

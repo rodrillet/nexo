@@ -32,6 +32,8 @@ export type Prefs = {
   photo?: string | null
   density?: 'normal' | 'compact'
   autoSync?: boolean
+  /** Agentes perguntam se devem criar ou vincular um projeto num repositório sem projeto. */
+  askProject?: boolean
   sound?: boolean
   bookmarks?: string[]
   views?: Record<

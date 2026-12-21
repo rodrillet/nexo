@@ -606,6 +606,12 @@ export function Settings({
                 value={prefs.autoSync !== false}
                 change={(autoSync) => save({ autoSync })}
               />
+              <Toggle
+                text="Sempre perguntar sobre o projeto"
+                help="Num repositório sem projeto no Nexo, o agente pergunta no chat se você quer criar um projeto ou continuar num existente."
+                value={!!prefs.askProject}
+                change={(askProject) => save({ askProject })}
+              />
               {!!prefs.hidden?.length && (
                 <>
                   <h3>Projetos ocultos neste Mac</h3>

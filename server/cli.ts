@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { hookCommand, installHooks, removeHooks } from './agents-install.js'
 import { bindSelf, detachSelf, hook, readTranscript } from './cli-hook.js'
-import { bindLater } from './conversation.js'
+import { asksProject, bindLater } from './conversation.js'
 import { detectClient } from './client-env.js'
 import { home } from './connection.js'
 import type { Brief } from './store-support.js'
@@ -215,6 +215,7 @@ export async function cli(
         detach: detachSelf,
         transcript: readTranscript,
         bind: bindSelf,
+        asks: () => asksProject(env.NEXO_HOME || home),
       },
       !!values.detached,
       !!hookClient(values.client),
