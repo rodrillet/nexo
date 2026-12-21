@@ -376,8 +376,9 @@ export async function edit(
       t.intervention,
       t.interventionMemberId,
       !!p.pauseOnReview && old.status !== 'review' && t.status === 'review',
-      // Assumir pela fila já conta tempo: o agente não precisa de start_timer.
-      claim,
+      // Assumir já conta tempo, pela fila ou movendo o cartão para si pelo MCP:
+      // o agente não precisa de start_timer.
+      claim || (!!mcp.getStore() && old.status !== 'doing' && t.status === 'doing' && !!t.assignee),
     ],
   )
   const trace = await track(c, task, t.actor, claim ? 'claim' : 'edit', old, replaceSessionId)

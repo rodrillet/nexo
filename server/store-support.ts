@@ -335,7 +335,7 @@ export type Metrics = {
   completionRate: number
   overdue: number
   completedLast7Days: number
-  /** Média e mediana de início a conclusão, em horas, sobre cycleSample tarefas. */
+  /** Média e mediana do tempo em andamento e revisão até concluir, em horas, sobre cycleSample tarefas. */
   averageCycleHours: number | null
   medianCycleHours: number | null
   cycleSample: number
@@ -354,8 +354,19 @@ export type Metrics = {
   averageReviewHours: number | null
   /** Abertas que esperam dependências não concluídas. */
   blocked: number
-  /** Horas de sessão por agente na janela. */
-  agentHours: { agent: string; tasks: number; hours: number }[]
+  /** Concluídas sem nunca terem passado por andamento ou revisão: ficam fora do ciclo. */
+  doneWithoutStart: number
+  /** Horas de execução por agente na janela. Sessões sem duração (criar, comentar) não contam. */
+  agentHours: { agent: string; tasks: number; sessions: number; hours: number; costUsd: number | null }[]
+  /** Execuções da janela por app de origem e por modelo declarado (null quando não informado). */
+  byOrigin: { origin: string; tasks: number; sessions: number; hours: number }[]
+  byModel: { model: string | null; tasks: number; sessions: number; hours: number }[]
+  /** Execuções da janela e quantas informaram tokens e custo. */
+  usageCoverage: { sessions: number; withUsage: number }
+  /** Média de horas por tarefa em cada etapa, pelas passagens encerradas de sample tarefas. */
+  stageHours: { todo: number | null; doing: number | null; review: number | null; sample: number }
+  /** Voltas para andamento depois de revisão ou conclusão, na janela. */
+  rework: { returns: number; tasks: number }
   /** Transferências na janela e espera média até o aceite, em horas. */
   transfers: { handoffs: number; returns: number; acceptHours: number | null }
   byAssignee: { assignee: string | null; total: number; done: number }[]
