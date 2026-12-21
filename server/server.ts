@@ -71,7 +71,7 @@ const settings = z.object({
       z
         .object({
           view: z.enum(['board', 'list']),
-          collapsed: z.array(z.string().max(64)).max(64),
+          collapsed: z.array(z.string().max(130)).max(64),
           group: z.enum(['stage', 'assignee', 'priority', 'origin', 'situation']).optional(),
           sort: z.string().max(40).optional(),
           hidden: z.array(z.string().max(16)).max(16).optional(),

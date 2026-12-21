@@ -53,10 +53,12 @@ export function Rules({
         aria-haspopup="dialog"
         aria-expanded={show}
         title="Regras do projeto, entregues a todo agente no brief"
+        aria-label={'Regras' + (rules.length ? ' · ' + rules.length : '')}
         onClick={() => setShow(!show)}
       >
         <Bookmark />
-        Regras{rules.length ? ' · ' + rules.length : ''}
+        <span>Regras</span>
+        {rules.length ? <span className="rules-count">{rules.length}</span> : null}
       </button>
       {show && (
         <div className="menu left rules" role="dialog" aria-label="Regras do projeto">

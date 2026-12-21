@@ -30,6 +30,7 @@ export const shortcuts: [name: string, keys: string][] = [
   ['Filtrar o quadro', '/'],
   ['Andar entre cartões', 'J K ou setas'],
   ['Atribuir, prioridade e etapa do cartão', 'A · P · E'],
+  ['Prazo e etiqueta do cartão', 'D · L'],
   ['Selecionar o cartão', 'X ou ⇧ X'],
   ['Cartão ao topo ou ao fim da coluna', '⌥ ⇧ ↑ ↓'],
   ['Alternar entre áreas da janela', 'F6'],

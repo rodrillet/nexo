@@ -213,7 +213,6 @@ export function Board({
     [showEmpty, setShowEmpty] = useState(layout?.empty ?? true),
     [display, setDisplay] = useState(false),
     [displaySide, setDisplaySide] = useState(''),
-    [folds, setFolds] = useState<string[]>([]),
     [priority, setPriority] = useState<string[]>([]),
     [label, setLabel] = useState<string[]>([]),
     [special, setSpecial] = useState<string[]>([]),
@@ -506,7 +505,8 @@ export function Board({
       }
     })
   const groups = showEmpty ? allGroups : allGroups.filter((g) => lanes.has(g.id))
-  const lateLane = view === 'board' && group === 'stage' && overdue.length > 0
+  // Vale em qualquer agrupamento: o cartão continua também no grupo de origem.
+  const lateLane = view === 'board' && overdue.length > 0
   const clear = () => {
     setText('')
     setPriority([])
@@ -677,6 +677,20 @@ export function Board({
       const r = card.getBoundingClientRect()
       setMenuPanel(k === 'a' ? 'assign' : k === 'p' ? 'priority' : 'stage')
       setMenu({ task: t, x: r.left + 14, y: r.top + 30 })
+    } else if (k === 'd' || k === 'l') {
+      // Prazo e etiqueta ficam na faixa de fatos do detalhe: abre a tarefa já no campo.
+      if (p.locked || t.locked) return
+      e.preventDefault()
+      open(t)
+      const field = k === 'd' ? '.fact button[aria-label="Prazo"]' : '.add-label input'
+      const focus = (tries: number) => {
+        const el = document.querySelector<HTMLElement>('dialog[open] ' + field)
+        if (el) {
+          el.focus()
+          if (k === 'd') el.click()
+        } else if (tries) setTimeout(() => focus(tries - 1), 60)
+      }
+      focus(10)
     }
   }
   useEffect(() => {
@@ -757,7 +771,7 @@ export function Board({
   return (
     <>
       {selection}
-      <div className="toolbar">
+      <div className={'toolbar' + (hasFilters ? ' filtered' : '')}>
         <div className="switch">
           <button
             className={view === 'board' ? 'chosen' : ''}
@@ -789,7 +803,7 @@ export function Board({
             >
               <i className={key} />
               <b>{tasks.filter(match).length}</b>
-              {text}
+              <span>{text}</span>
             </button>
           ))}
         </div>
@@ -1134,7 +1148,7 @@ export function Board({
           {groups.map((g) => {
             const c = g.column
             const items = sorted(g.id),
-              folded = (c ? collapsed : folds).includes(g.id)
+              folded = collapsed.includes(g.id)
             return (
               <section
                 key={g.id}
@@ -1157,7 +1171,7 @@ export function Board({
                   <button
                     className="stage"
                     aria-expanded={!folded}
-                    onClick={() => (c ? collapse(toggle(collapsed, g.id)) : setFolds(toggle(folds, g.id)))}
+                    onClick={() => collapse(toggle(collapsed, g.id))}
                     title={(folded ? 'Expandir ' : 'Recolher ') + g.name}
                   >
                     {g.icon}
