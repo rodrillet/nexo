@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { fail, timerTotal } from '../management.js'
 import { type Session, type Task } from '../types.js'
 import { uuid, parse } from '../store-schemas.js'
-import { summarize, type ModelUsage, type SessionUsage } from '../usage.js'
+import { summarize, usageSources, type ModelUsage, type SessionUsage } from '../usage.js'
 import {
   sessionActive,
   sessionJson,
@@ -75,12 +75,14 @@ export async function identify(
 export async function recordUsage(
   pool: Pool,
   input: { sessionId: string; source: SessionUsage['source']; models: ModelUsage[] },
+  /** Conexão que abriu a execução: vale como dona quando a sessão ainda não tem ID de conversa. */
+  processId?: string,
 ) {
   const tokens = z.number().int().min(0).max(1e12)
   const { sessionId, source, models } = parse(
     z.object({
       sessionId: uuid,
-      source: z.enum(['claude-code-transcript']),
+      source: z.enum(usageSources),
       models: z
         .array(
           z.object({
@@ -98,15 +100,27 @@ export async function recordUsage(
     }),
     input,
   )
-  const externalId =
-    mcp.getStore()?.externalId ?? fail(400, 'Informe clientSessionId, o ID real da conversa.')
+  const externalId = mcp.getStore()?.externalId ?? null
+  if (!externalId && !processId) fail(400, 'Informe clientSessionId, o ID real da conversa.')
   const usage = summarize(models, source)
   const { rows } = await pool.query<{ taskId: string }>(
-    `UPDATE nexo_sessions SET usage=$3 WHERE id=$1 AND "externalId"=$2 RETURNING "taskId"`,
-    [sessionId, externalId, JSON.stringify(usage)],
+    `UPDATE nexo_sessions SET usage=$3 WHERE id=$1 AND ("externalId"=$2 OR "processId"=$4) RETURNING "taskId"`,
+    [sessionId, externalId, JSON.stringify(usage), processId ?? null],
   )
   if (!rows[0]) fail(409, 'A execução não pertence a esta conversa.')
   return { sessionId, taskId: rows[0].taskId, usage }
+}
+
+/** Execuções recentes da conversa ou da conexão: base para repartir o uso lido do registro. */
+export async function conversationRuns(pool: Pool, externalId: string | undefined, processId: string) {
+  parse(uuid, processId)
+  const { rows } = await pool.query<{ session: Session }>(
+    `SELECT ${sessionJson} AS session FROM nexo_sessions s
+    WHERE ("externalId"=$1 OR "processId"=$2) AND "startedAt" > now()-interval '30 days'
+    ORDER BY "startedAt" DESC LIMIT 500`,
+    [externalId ?? null, processId],
+  )
+  return rows.map((r) => r.session)
 }
 
 export async function heartbeat(pool: Pool, processId: string) {

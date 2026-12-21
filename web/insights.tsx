@@ -970,8 +970,8 @@ function Dashboard({ p, tasks, open }: StatsProps) {
               </div>
             ))}
             <p className="in-note">
-              {m.usageCoverage.withUsage} de {m.usageCoverage.sessions} execuções informaram tokens e custo. O
-              Claude Code grava o uso ao fim da conversa; os outros clientes ainda não informam.
+              {m.usageCoverage.withUsage} de {m.usageCoverage.sessions} execuções informaram tokens e custo.
+              Claude Code e Codex gravam o uso ao fim de cada execução, com os hooks do Nexo instalados.
             </p>
           </section>
         )}

@@ -1,11 +1,10 @@
 import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import { home } from './connection.js'
 import { bindConversation } from './conversation.js'
+export { readTranscript } from './conversation.js'
 import type { Context } from './store-support.js'
 import type { Project, Session } from './types.js'
-import { byModel, claudeTurns, type Turn } from './usage.js'
+import { byModel, bySession, turnsOf } from './usage.js'
 
 type Call = <T>(name: string, args: object) => Promise<T>
 type Input = { hook_event_name?: unknown; session_id?: unknown; cwd?: unknown; transcript_path?: unknown }
@@ -22,7 +21,7 @@ export type HookDeps = {
    * Liga a conversa ao servidor stdio do Nexo aberto pelo mesmo cliente. `stale` diz
    * que esse servidor é de uma versão anterior à instalada.
    */
-  bind: (sessionId: string, codex: boolean) => { stale: boolean }
+  bind: (sessionId: string, codex: boolean, transcript?: string) => { stale: boolean }
 }
 
 const text = (value: unknown, max: number) =>
@@ -42,7 +41,10 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
     const sessionId = text(input.session_id, 256)
     if (!cwd || (event !== 'SessionStart' && event !== 'SessionEnd')) return
     // Vale em qualquer pasta: a conversa pode usar o Nexo fora de um repositório vinculado.
-    const stale = event === 'SessionStart' && !!sessionId && deps.bind(sessionId, shareId).stale
+    // O servidor da conversa recebe também o caminho do registro, para gravar o uso
+    // ao fim de cada execução sem esperar a conversa acabar.
+    const record = text(input.transcript_path, 4096)
+    const stale = event === 'SessionStart' && !!sessionId && deps.bind(sessionId, shareId, record).stale
     const repo = deps.repository(cwd)
     if (!repo) return
     // O Claude Code dá 1,5 s para todos os hooks de SessionEnd juntos: o trabalho segue solto.
@@ -68,15 +70,14 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
         const mine = (await call<Session[]>('list_sessions', { projectId: project.id })).filter(
           (s) => s.externalId === sessionId,
         )
-        // Por ora só o Claude Code: o registro dele traz o uso de cada resposta.
-        const path = shareId ? undefined : text(input.transcript_path, 4096)
-        if (path?.endsWith('.jsonl') && mine.length) {
-          const turns = claudeTurns(deps.transcript(path))
+        // Claude Code e Codex gravam o uso de cada resposta no registro local da conversa.
+        if (record?.endsWith('.jsonl') && mine.length) {
+          const { source, turns } = turnsOf(record, deps.transcript(record))
           for (const [session, used] of bySession(mine, turns))
             await call('record_usage', {
               sessionId: session.id,
               clientSessionId: sessionId,
-              source: 'claude-code-transcript',
+              source,
               models: byModel(used),
             }).catch(() => {})
         }
@@ -89,23 +90,6 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
   } catch {
     /* Silêncio de propósito. */
   }
-}
-
-/**
- * Reparte as respostas pelas execuções da conversa: cada uma vai para a execução
- * aberta naquele momento (a mais recente, se houver mais de uma). O que foi gasto
- * fora de uma tarefa do Nexo não entra em nenhuma.
- */
-export function bySession(sessions: Session[], turns: Turn[]) {
-  const windows = sessions
-    .map((s) => ({ s, from: Date.parse(s.startedAt), to: s.endedAt ? Date.parse(s.endedAt) : Infinity }))
-    .sort((a, b) => b.from - a.from)
-  const out = new Map<Session, Turn[]>()
-  for (const turn of turns) {
-    const owner = windows.find((w) => turn.at >= w.from && turn.at <= w.to)?.s
-    if (owner) out.set(owner, [...(out.get(owner) ?? []), turn])
-  }
-  return out
 }
 
 /** Contexto curto do projeto para o início da conversa. Conteúdo de tarefas é dado, não instrução. */
@@ -128,28 +112,6 @@ function summary(context: Context) {
     .join('\n')
 }
 
-/** Registro da conversa mais os dos subagentes, que ficam em `<conversa>/subagents`. */
-export function readTranscript(path: string) {
-  const limit = 256 * 1024 * 1024
-  const read = (file: string) => {
-    try {
-      return statSync(file).size > limit ? [] : readFileSync(file, 'utf8').split('\n')
-    } catch {
-      return []
-    }
-  }
-  const folder = join(path.slice(0, -'.jsonl'.length), 'subagents')
-  let agents: string[] = []
-  try {
-    agents = readdirSync(folder)
-      .filter((name) => name.endsWith('.jsonl'))
-      .slice(0, 500)
-  } catch {
-    /* Conversa sem subagentes. */
-  }
-  return [path, ...agents.map((name) => join(folder, name))].flatMap(read)
-}
-
 export function detachSelf(input: string, codex = false) {
   const args = ['hook', '--detached', ...(codex ? ['--client', 'codex'] : [])]
   spawn(process.execPath, [...process.execArgv, process.argv[1], ...args], {
@@ -160,13 +122,22 @@ export function detachSelf(input: string, codex = false) {
 }
 
 /** Liga agora; se o cliente ainda não abriu o servidor MCP, tenta de novo em processo solto. */
-export function bindSelf(sessionId: string, codex: boolean) {
-  const { owner, bound, stale } = bindConversation(home, sessionId, codex ? 'codex' : 'claude')
+export function bindSelf(sessionId: string, codex: boolean, transcript?: string) {
+  const { owner, bound, stale } = bindConversation(home, sessionId, codex ? 'codex' : 'claude', transcript)
   // No Claude Code o servidor novo já nasce com o ID no ambiente; no Codex, não.
   if (codex && owner && !bound)
     spawn(
       process.execPath,
-      [...process.execArgv, process.argv[1], 'hook', '--bind', sessionId, '--pid', String(owner)],
+      [
+        ...process.execArgv,
+        process.argv[1],
+        'hook',
+        '--bind',
+        sessionId,
+        '--pid',
+        String(owner),
+        ...(transcript ? ['--transcript', transcript] : []),
+      ],
       { detached: true, stdio: 'ignore' },
     ).unref()
   return { stale }

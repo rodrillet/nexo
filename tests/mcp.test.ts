@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { bind, bound, servers, type Proc } from '../server/conversation.js'
+import { bind, bound, boundRecord, servers, type Proc } from '../server/conversation.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -315,6 +315,48 @@ test(
         assert.deepEqual(readdirSync(join(home, 'conversations')), [String(transport.pid)])
         bind(home, [transport.pid!], 'id inválido\n')
         assert.equal(bound(home, transport.pid!, 0), 'conversa-apos-clear')
+
+        // O hook informa também o registro da conversa: o uso entra na execução
+        // assim que ela termina, sem esperar a conversa acabar.
+        const record = join(home, 'conversa.jsonl')
+        bind(home, [transport.pid!], 'conversa-apos-clear', '/tmp/../etc/passwd.jsonl')
+        assert.equal(boundRecord(home, transport.pid!, 0), undefined)
+        bind(home, [transport.pid!], 'conversa-apos-clear', record)
+        assert.equal(boundRecord(home, transport.pid!, 0), record)
+        assert.equal(bound(home, transport.pid!, 0), 'conversa-apos-clear')
+        const live = await call<Task>(client, 'create_task', {
+          projectId: project.id,
+          title: 'Uso durante a conversa',
+          status: 'doing',
+          assignee: 'Ana',
+          actor: 'Ana',
+        })
+        writeFileSync(
+          record,
+          JSON.stringify({
+            type: 'assistant',
+            timestamp: new Date().toISOString(),
+            message: {
+              id: 'm1',
+              model: 'claude-fable-5-2',
+              usage: { input_tokens: 1000, output_tokens: 500 },
+            },
+          }) + '\n',
+        )
+        await call(client, 'update_task', {
+          taskId: live.id,
+          version: live.version,
+          status: 'review',
+          actor: 'Ana',
+        })
+        let used: Session | undefined
+        for (let i = 0; i < 40 && !used?.usage; i++) {
+          await new Promise((done) => setTimeout(done, 100))
+          ;[used] = await call<Session[]>(client, 'list_sessions', { projectId: project.id, taskId: live.id })
+        }
+        assert.equal(used?.usage?.source, 'claude-code-transcript')
+        assert.equal(used?.usage?.outputTokens, 500)
+        assert.equal(used?.usage?.costUsd, 0.028)
 
         // Prompts viram comandos no cliente; o cartão é um recurso pela chave.
         const { prompts } = await client.listPrompts()
