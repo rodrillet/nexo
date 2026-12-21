@@ -1,13 +1,13 @@
 import { useTaskPages } from './task-pages'
 import { TaskAudit, Transfers } from './transfers'
 import { GitLinks } from './github'
-import { TaskTools } from './management'
+import { TaskTools, TaskMenu } from './management'
 import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
-import { Select, Colors, useWorkspace } from './controls'
+import { Select, Colors, Deadline, useWorkspace } from './controls'
 import { Trail, trails } from './task-card'
 import { Fragment, useState, useEffect, type FormEvent } from 'react'
 import { matchCommands, type Command } from './commands'
-import { ArrowUpRight, MessagesSquare, Pencil, Send, History } from './icons'
+import { AppWindow, ArrowUpRight, Check, Maximize, MessagesSquare, PanelRight, Send, History } from './icons'
 import {
   type Project,
   type Task,
@@ -21,6 +21,9 @@ import {
   call,
   fold,
   Overlay,
+  Pop,
+  Option,
+  type DetailMode,
   github,
   Logo,
   Status,
@@ -28,7 +31,6 @@ import {
   PriorityIcon,
   priorities,
   titleKey,
-  date,
   time,
   type Run,
   type GH,
@@ -202,6 +204,29 @@ export function ProjectForm({
   )
 }
 
+const detailModes = {
+  drawer: { name: 'Painel lateral', icon: PanelRight },
+  dialog: { name: 'Diálogo central', icon: AppWindow },
+  page: { name: 'Página inteira', icon: Maximize },
+}
+/** Confirmação discreta de que a edição no lugar foi gravada; some sozinha. */
+function Saved() {
+  const [on, set] = useState(true)
+  useEffect(() => {
+    const id = setTimeout(() => set(false), 2000)
+    return () => clearTimeout(id)
+  }, [])
+  return (
+    <span className="row saved" role="status">
+      {on && (
+        <>
+          <Check size={14} />
+          Salvo
+        </>
+      )}
+    </span>
+  )
+}
 export function TaskView({
   p,
   t,
@@ -214,9 +239,13 @@ export function TaskView({
   eventId,
   sessionsFirst,
   columnId,
+  mode = 'drawer',
+  setMode,
 }: {
   sessionsFirst?: boolean
   columnId?: string
+  mode?: DetailMode
+  setMode?: (m: DetailMode) => void
   p: Project
   t?: Task
   stage: Stage
@@ -230,6 +259,7 @@ export function TaskView({
     [kind, setKind] = useState('comment'),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(''),
+    [saved, setSaved] = useState(0),
     [tab, setTab] = useState<DetailTab | 'github'>(sessionsFirst ? 'sessions' : 'notes')
   useEffect(() => {
     if (tab === 'sessions' || tab === 'history')
@@ -254,18 +284,22 @@ export function TaskView({
         actor={actor}
       />
     )
-  const update = async (columnId: string) => {
+  const locked = t.locked || p.locked
+  /** Grava um fato editado no lugar e confirma com "Salvo" no cabeçalho. */
+  const change = async (fields: object) => {
     setBusy(true)
-    await run('update_task', {
-      taskId: t.id,
-      version: t.version,
+    if (await run('update_task', { taskId: t.id, version: t.version, actor, ...fields }))
+      setSaved((n) => n + 1)
+    setBusy(false)
+  }
+  const update = (columnId: string) =>
+    change({
       columnId,
       status: p.columns.find((c) => c.id === columnId)?.status,
       completeSteps: p.columns.find((c) => c.id === columnId)?.status === 'done' || undefined,
-      actor,
     })
-    setBusy(false)
-  }
+  const people = [...new Set([...agents, actor, ...(t.assignee ? [t.assignee] : [])])]
+  const ModeIcon = detailModes[mode].icon
   const publish = async (id: string) => {
     setBusy(true)
     await run(
@@ -277,48 +311,79 @@ export function TaskView({
     setConfirm('')
   }
   return (
-    <Overlay kind="drawer" title={titleKey(p, t)} close={close}>
+    <Overlay
+      kind={'task-detail ' + mode}
+      title={titleKey(p, t)}
+      close={close}
+      tools={
+        <>
+          {saved > 0 && <Saved key={saved} />}
+          {setMode && (
+            <Pop button={<ModeIcon />} title="Modo de abertura" className="icon">
+              <b>Abrir tarefas em</b>
+              {(Object.keys(detailModes) as DetailMode[]).map((m) => {
+                const Icon = detailModes[m].icon
+                return (
+                  <Option key={m} active={m === mode} action={() => setMode(m)}>
+                    <Icon />
+                    {detailModes[m].name}
+                  </Option>
+                )
+              })}
+            </Pop>
+          )}
+          <TaskMenu {...{ p, t, close, run, actor }} edit={() => setEditing(t)} />
+        </>
+      }
+    >
       <div className="detail">
-        <div className="row title-row">
-          <h1>{t.title}</h1>
-          <button className="btn" disabled={t.locked || p.locked} onClick={() => setEditing(t)}>
-            <Pencil />
-            Editar
-          </button>
-        </div>
-        <TaskTools {...{ p, t, close, run, actor }} />
-        <div className="attributes">
-          <span>Etapa</span>
-          <span className="inline-select">
-            <StageSelect
-              disabled={busy || t.locked || p.locked}
-              value={t.columnId || t.status}
-              onChange={update}
+        <h1>{t.title}</h1>
+        <div className="facts" inert={busy || locked}>
+          <span className="fact">
+            <small>Etapa</small>
+            <StageSelect value={t.columnId || t.status} onChange={update} />
+          </span>
+          <span className="fact">
+            <small>Responsável</small>
+            <Select
+              label="Responsável"
+              value={t.assignee || ''}
+              items={[
+                { value: '', label: 'Sem responsável' },
+                ...people.map((a) => ({ value: a, label: a, icon: <Logo name={a} size={16} /> })),
+              ]}
+              onChange={(v) => change({ assignee: v || null })}
             />
           </span>
-          <span>Responsável</span>
-          <span>
-            <Logo name={t.assignee} />
-            {t.assignee || 'Sem responsável'}
+          <span className="fact">
+            <small>Prioridade</small>
+            <Select
+              label="Prioridade"
+              value={t.priority}
+              items={(Object.keys(priorities) as Task['priority'][]).map((v) => ({
+                value: v,
+                label: priorities[v],
+                icon: <PriorityIcon value={v} />,
+              }))}
+              onChange={(v) => change({ priority: v })}
+            />
           </span>
-          <span>Prioridade</span>
-          <span>
-            <PriorityIcon value={t.priority} />
-            {priorities[t.priority]}
+          <span className="fact">
+            <small>Prazo</small>
+            <Deadline value={t.dueDate || ''} change={(v) => change({ dueDate: v || null })} />
           </span>
-          <span>Prazo</span>
-          <span>{t.dueDate ? date(t.dueDate, true) : 'Sem prazo'}</span>
           {!!t.labels.length && (
-            <>
-              <span>Etiquetas</span>
-              <span className="tags">
+            <span className="fact tags">
+              <small>Etiquetas</small>
+              <span className="row">
                 {t.labels.map((x) => (
                   <Label text={x} key={x} />
                 ))}
               </span>
-            </>
+            </span>
           )}
         </div>
+        <TaskTools {...{ p, t, close, run, actor }} />
         <div className="row task-origin">
           <small>
             Criada em {time(t.createdAt)} · {t.createdBy}

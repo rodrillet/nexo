@@ -47,6 +47,9 @@ const paths = {
   Search: 'M10.2 3a7.2 7.2 0 1 0 .01 0ZM15.4 15.6l5.2 5.2',
   SquareKanban: panel + 'M7.6 8v5.3M12 8v8M16.4 8v3.6',
   Columns3: panel + 'M9.1 4v16M15 4v16',
+  PanelRight: panel + 'M14.5 4v16',
+  AppWindow: panel + 'M3 9h18',
+  Maximize: 'M9 4H6q-2 0-2 2v3m11-5h3q2 0 2 2v3M9 20H6q-2 0-2-2v-3m11 5h3q2 0 2-2v-3',
   PanelLeft: panel + 'M9 4v16M5.8 8h.6',
   Monitor: panel.replace('v10', 'v7') + 'M12 17v4m-4 0h8',
   CalendarClock: cal + 'M14.5 12.6a3.5 3.5 0 1 1-.01 0ZM14.5 14.5v1.7l1.3.8',
@@ -158,6 +161,9 @@ export const Activity = icon('Activity')
 export const Search = icon('Search')
 export const SquareKanban = icon('SquareKanban')
 export const Columns3 = icon('Columns3')
+export const PanelRight = icon('PanelRight')
+export const AppWindow = icon('AppWindow')
+export const Maximize = icon('Maximize')
 export const PanelLeft = icon('PanelLeft')
 export const Monitor = icon('Monitor')
 export const CalendarClock = icon('CalendarClock')

@@ -747,13 +747,6 @@ input:not([type='file']),
 .detail .tabs button {
   font-size: 12.5px;
 }
-.detail .inline-select .picker {
-  width: auto;
-  height: 33px;
-  min-height: 33px;
-  background: var(--item);
-  padding-inline: 8px;
-}
 .detail .task-origin {
   margin-bottom: 5px;
 }
@@ -2473,4 +2466,97 @@ input:not([type='file']),
 }
 .board .slot > .task.opened {
   border-color: var(--accent);
+}
+/* Detalhe da tarefa: três modos de abertura, barra fixa e faixa de fatos. */
+.task-detail header h2 {
+  flex: 1;
+}
+.header-tools {
+  gap: 4px;
+  flex: none;
+}
+.header-tools .menu {
+  min-width: 204px;
+  padding: 6px;
+}
+.header-tools .option {
+  gap: 9px;
+}
+.header-tools .option.danger {
+  color: var(--red);
+}
+.saved {
+  min-width: 58px;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--green);
+}
+.task-detail.dialog {
+  width: min(760px, calc(100vw - 48px));
+}
+.task-detail.dialog header {
+  height: 56px;
+}
+.task-detail.dialog header h2,
+.task-detail.page header h2 {
+  font-size: 14px;
+}
+.task-detail.page {
+  width: 100vw;
+  max-width: none;
+  margin: 0;
+}
+.task-detail.page .dialog-body {
+  height: 100dvh;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+}
+.task-detail.page header {
+  height: 56px;
+}
+.task-detail.page .detail {
+  width: min(860px, 100%);
+  margin-inline: auto;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 8px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--edge);
+}
+.fact {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.fact small {
+  color: var(--muted);
+  font-size: 11.5px;
+  padding-left: 2px;
+}
+.fact .picker {
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  background: var(--item);
+  padding-inline: 9px;
+  font-size: 13px;
+}
+.fact.tags > .row {
+  min-height: 32px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.locked-note {
+  gap: 5px;
+  color: var(--yellow);
+}
+.dep-open .dep {
+  width: 100%;
+  padding: 5px 0;
+}
+.task-detail.page[open] .dialog-body {
+  animation: fade-in var(--t-base) var(--ease-out);
 }

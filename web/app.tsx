@@ -1392,6 +1392,8 @@ function App() {
             sessionsFirst={sessionsFirst}
             columnId={columnId}
             {...{ p, t: active, stage, agents, run, actor, close }}
+            mode={prefs.detail}
+            setMode={(detail) => void save({ detail })}
             noteCount={data.noteCounts?.[id] || 0}
             eventId={data.activity.find((a) => a.taskId === id)?.id}
           />

@@ -483,6 +483,34 @@ try {
     await button('Etapa').click()
     await shot('dropdown')
     await page.getByRole('option', { name: 'Em andamento' }).click()
+    // Fatos editados no lugar confirmam com "Salvo"; o modo de abertura fica lembrado.
+    await page.locator('.saved').getByText('Salvo').waitFor()
+    await button('Prioridade').click()
+    await page.getByRole('option', { name: 'Alta' }).click()
+    await page.locator('.fact').filter({ hasText: 'Prioridade' }).getByText('Alta').waitFor()
+    for (const [name, kind] of [
+      ['Diálogo central', 'dialog'],
+      ['Página inteira', 'page'],
+    ]) {
+      await button('Modo de abertura').click()
+      await button(name).click()
+      await page.locator('dialog.task-detail.' + kind + '[open]').waitFor()
+      await shot('detail-' + kind)
+    }
+    {
+      const box = await page.locator('dialog.task-detail .detail').boundingBox()
+      assert.ok(box && box.width <= 860 && box.x > 200, 'página inteira centraliza a coluna de leitura')
+    }
+    await page.keyboard.press('Escape')
+    await page.locator('.task').first().click()
+    await page.locator('dialog.task-detail.page[open]').waitFor()
+    await button('Modo de abertura').click()
+    await button('Painel lateral').click()
+    await page.locator('dialog.task-detail.drawer[open]').waitFor()
+    await button('Mais ações').click()
+    await button('Mover para a lixeira').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('dialog.task-detail[open]').waitFor()
     await page.getByPlaceholder('Escrever um comentário…').fill('Um comentário')
     await button('Adicionar').click()
     await page.getByText('Um comentário', { exact: true }).waitFor()

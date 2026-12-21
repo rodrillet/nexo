@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { type Project, type Task, type Trash } from '../server/types'
-import { call, Logo, Overlay, ProjectIcon, time, type Run, type Prefs } from './ui'
+import { call, Logo, Overlay, Pop, ProjectIcon, time, titleKey, type Run, type Prefs } from './ui'
 import { useWorkspace } from './controls'
 import {
   Archive,
+  ArrowRight,
   Check,
+  Ellipsis,
+  Pencil,
   Copy as CopyGlyph,
   LockKeyhole,
   Pause,
@@ -353,14 +356,15 @@ export function TaskActions({
     </>
   )
 }
-export function TaskTools({ t, p, run, actor, close }: { t: Task; p: Project } & Base) {
-  const [trash, T] = useState(false)
+export function TaskTools({ t, p, run, actor }: { t: Task; p: Project } & Base) {
   const { tasks, sessions, desktopId, recipients } = useWorkspace()
   const other = t.interventionMemberId && desktopId !== t.interventionMemberId
   const recipient = recipients.find((r) => r.id === t.interventionMemberId)
   const last = sessions.find((s) => s.taskId === t.id && s.active)?.agent || t.lastAgent
   const ref = { taskId: t.id, actor, version: t.version }
   const locked = t.locked || p.locked
+  const deps = t.dependsOn.map((id) => ({ id, dep: tasks.find((v) => v.id === id) }))
+  const open = deps.filter((d) => d.dep?.status !== 'done')
   return (
     <div className="task-tools">
       <div className="row">
@@ -379,23 +383,12 @@ export function TaskTools({ t, p, run, actor, close }: { t: Task; p: Project } &
             Último agente · {last}
           </span>
         )}
-        <div className="spacer" />
-        <button
-          disabled={p.locked}
-          className={'icon ' + (t.locked ? 'attention' : '')}
-          title={t.locked ? 'Desbloquear tarefa' : 'Bloquear edições e impedir que agentes assumam a tarefa'}
-          onClick={() => run('update_task', { ...ref, locked: !t.locked })}
-        >
-          <LockKeyhole />
-        </button>
-        <button
-          disabled={locked}
-          className="icon danger"
-          title="Mover tarefa para a lixeira"
-          onClick={() => T(true)}
-        >
-          <Trash2 />
-        </button>
+        {t.locked && (
+          <span className="row locked-note">
+            <LockKeyhole size={14} />
+            Bloqueada
+          </span>
+        )}
       </div>
       {t.intervention && (
         <div className="request">
@@ -426,15 +419,73 @@ export function TaskTools({ t, p, run, actor, close }: { t: Task; p: Project } &
           </button>
         </div>
       )}
-      {t.dependsOn.map((id) => {
-        const dep = tasks.find((v) => v.id === id)
-        return (
-          <small key={id}>
-            {dep?.status === 'done' ? 'Dependência concluída' : 'Aguardando'} · {dep?.title || 'Indisponível'}
-          </small>
-        )
-      })}
-      {trash && <Confirm target={t} close={() => T(false)} after={close} run={run} actor={actor} />}
+      {open.length > 0 && (
+        <div className="request dep-open" role="status">
+          <strong>
+            {open.length === 1 ? 'Aguardando 1 dependência' : 'Aguardando ' + open.length + ' dependências'}
+          </strong>
+          <p>Agentes só assumem esta tarefa depois que as dependências forem concluídas.</p>
+          {open.map(({ id, dep }) =>
+            dep ? (
+              <button
+                key={id}
+                className="dep"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent('nexo-open', { detail: 'task/' + titleKey(p, dep) }))
+                }
+              >
+                {titleKey(p, dep)} · {dep.title}
+                <ArrowRight size={14} />
+              </button>
+            ) : (
+              <small key={id}>Dependência indisponível</small>
+            ),
+          )}
+        </div>
+      )}
+      {deps.length > open.length && (
+        <small>
+          {deps.length - open.length === 1
+            ? '1 dependência concluída'
+            : deps.length - open.length + ' dependências concluídas'}
+        </small>
+      )}
     </div>
+  )
+}
+/** Ações menos usadas da tarefa, atrás de um menu no cabeçalho do detalhe. */
+export function TaskMenu({
+  t,
+  p,
+  run,
+  actor,
+  close,
+  edit,
+}: { t: Task; p: Project; edit: () => void } & Base) {
+  const [trash, T] = useState(false)
+  const locked = t.locked || p.locked
+  return (
+    <>
+      <Pop button={<Ellipsis />} title="Mais ações" className="icon">
+        <button className="option" role="menuitem" disabled={locked} onClick={edit}>
+          <Pencil />
+          Editar tudo
+        </button>
+        <button
+          className="option"
+          role="menuitem"
+          disabled={p.locked}
+          onClick={() => run('update_task', { taskId: t.id, actor, version: t.version, locked: !t.locked })}
+        >
+          <LockKeyhole />
+          {t.locked ? 'Desbloquear tarefa' : 'Bloquear tarefa'}
+        </button>
+        <button className="option danger" role="menuitem" disabled={locked} onClick={() => T(true)}>
+          <Trash2 />
+          Mover para a lixeira
+        </button>
+      </Pop>
+      {trash && <Confirm target={t} close={() => T(false)} after={close} run={run} actor={actor} />}
+    </>
   )
 }

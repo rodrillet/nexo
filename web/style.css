@@ -211,7 +211,6 @@ kbd {
 .metadata,
 .task-top,
 .tags,
-.attributes span,
 .tabs,
 .stat,
 .live,
@@ -1163,41 +1162,11 @@ pre {
   font-size: 22px;
   letter-spacing: -0.03em;
 }
-.title-row {
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-}
 .detail h3 {
   margin-top: 6px;
 }
 .detail h3 + p {
   margin-top: -7px;
-}
-.attributes {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  align-items: center;
-  row-gap: 11px;
-  font-size: 13px;
-  padding: 8px 0 21px;
-  border-bottom: 1px solid var(--edge);
-  overflow-wrap: anywhere;
-}
-.attributes span:nth-child(odd):not(.avatar, .label, .priority) {
-  color: var(--muted);
-}
-.attributes .tags {
-  grid-area: auto;
-  flex-wrap: wrap;
-}
-.inline-select select {
-  width: auto;
-  border: none;
-  background: var(--card);
-  min-height: 0;
-  padding: 5px;
-  color: var(--ink);
 }
 .github-link {
   justify-content: space-between;
