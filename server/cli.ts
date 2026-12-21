@@ -20,6 +20,11 @@ import { version } from './version.js'
 export const commands = ['brief', 'note', 'release', 'open', 'hook', 'hooks', 'help'] as const
 type Env = Record<string, string | undefined>
 type Call = <T>(name: string, args: object) => Promise<T>
+function hookClient(value: string | undefined) {
+  if (value !== undefined && value !== 'codex')
+    throw new Refused('Cliente de hooks desconhecido. Use --client codex.')
+  return value
+}
 
 const help = `nexo ${version}: o Nexo para hooks, statusline e automações
 
@@ -27,7 +32,7 @@ const help = `nexo ${version}: o Nexo para hooks, statusline e automações
   nexo note    <texto | ->          nota na tarefa em andamento (- lê a entrada padrão)
   nexo release                      libera a sessão da tarefa em andamento
   nexo open    <NEX-12 | NEX>       abre a tarefa ou o quadro no app
-  nexo hooks   <install | remove>   grava ou tira os hooks do Claude Code
+  nexo hooks   <install | remove>   grava ou tira os hooks do Claude Code (--client codex: do Codex)
   nexo hook                         uso interno dos hooks: lê o evento na entrada padrão
 
 Opções
@@ -149,6 +154,7 @@ export async function cli(
       short: { type: 'boolean' },
       analysis: { type: 'boolean' },
       detached: { type: 'boolean' },
+      client: { type: 'string' },
     },
   })
   const command = argv[0] as (typeof commands)[number]
@@ -173,10 +179,19 @@ export async function cli(
   }
   if (command === 'hooks') {
     const action = positionals[0]
-    if (action !== 'install' && action !== 'remove') throw new Refused('Use: nexo hooks install | remove')
-    const file = join(env.HOME || homedir(), '.claude', 'settings.json')
-    const result = action === 'install' ? installHooks(file, hookCommand()) : removeHooks(file)
-    print(values.json ? JSON.stringify({ file, result }) : `Hooks do Claude Code: ${result} · ${file}`)
+    if (action !== 'install' && action !== 'remove')
+      throw new Refused('Use: nexo hooks install | remove [--client codex]')
+    const codex = hookClient(values.client)
+    const home = env.HOME || homedir()
+    const file = codex
+      ? join(env.CODEX_HOME || join(home, '.codex'), 'hooks.json')
+      : join(home, '.claude', 'settings.json')
+    const result =
+      action === 'install' ? installHooks(file, hookCommand(undefined, codex)) : removeHooks(file)
+    const name = codex ? 'Codex' : 'Claude Code'
+    const review =
+      codex && action === 'install' && result === 'updated' ? ' · aprove no Codex com /hooks' : ''
+    print(values.json ? JSON.stringify({ file, result }) : `Hooks do ${name}: ${result} · ${file}${review}`)
     return 0
   }
   if (command === 'hook') {
@@ -185,6 +200,7 @@ export async function cli(
       input,
       { connect: () => connect(env), repository, print, detach: detachSelf },
       !!values.detached,
+      !!hookClient(values.client),
     )
     return 0
   }

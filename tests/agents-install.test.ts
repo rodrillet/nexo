@@ -144,6 +144,55 @@ test('instalar no Codex libera as variáveis de sessão e não repete na segunda
   assert.equal(readFileSync(config, 'utf8'), written)
 })
 
+test('instalar no Codex põe os hooks no fim de hooks.json, sem mexer nos aprovados', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'nexo-codex-hooks-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  mkdirSync(join(home, '.codex'))
+  writeFileSync(join(bin, 'codex'), '#!/bin/bash\nexit 0\n')
+  chmodSync(join(bin, 'codex'), 0o755)
+  const file = join(home, '.codex', 'hooks.json')
+  // Como o Codex grava: timeout em texto e a aprovação ligada à posição de cada hook.
+  const mine = {
+    hooks: {
+      SessionStart: [
+        { hooks: [{ type: 'command', command: '/bin/proxy' }] },
+        { hooks: [{ type: 'command', command: '/bin/orca', timeout: '10', statusMessage: 'Orca' }] },
+      ],
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '/bin/guarda', timeout: '5' }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command: '/bin/proxy' }] }],
+    },
+  }
+  const original = JSON.stringify(mine, null, 2) + '\n'
+  writeFileSync(file, original)
+  const server = { command: '/app/node', args: ['/app/mcp.cjs'] }
+  const env = { home, path: bin + ':/usr/bin:/bin' }
+  const codex = async () => (await installAgents(server, env)).find((r) => r.client === 'Codex')!
+
+  const first = await codex()
+  assert.equal(first.hooks, file + ' · updated')
+  assert.match(first.detail!, /aprove os hooks do Nexo no Codex com \/hooks/)
+  const command = "'/app/node' '/app/mcp.cjs' 'hook' '--client' 'codex' # nexo-hooks"
+  assert.equal(hookCommand(server, 'codex'), command)
+  const after = JSON.parse(readFileSync(file, 'utf8')).hooks
+  assert.deepEqual(after.SessionStart, [
+    ...mine.hooks.SessionStart,
+    { hooks: [{ type: 'command', command, timeout: 10 }] },
+  ])
+  assert.deepEqual(after.SessionEnd, [
+    ...mine.hooks.SessionEnd,
+    { hooks: [{ type: 'command', command, timeout: 3 }] },
+  ])
+  assert.deepEqual(after.PreToolUse, mine.hooks.PreToolUse)
+
+  const second = await codex()
+  assert.equal(second.hooks, file + ' · current')
+  assert.equal(second.detail, undefined)
+  assert.equal(removeHooks(file), 'updated')
+  assert.equal(readFileSync(file, 'utf8'), original)
+})
+
 test('hooks do Nexo entram uma vez em settings.json e saem sem levar os do usuário', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'nexo-hooks-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
@@ -157,7 +206,7 @@ test('hooks do Nexo entram uma vez em settings.json e saem sem levar os do usuá
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
     hooks: {
       SessionStart: [{ hooks: [{ type: 'command', command, timeout: 10 }] }],
-      SessionEnd: [{ hooks: [{ type: 'command', command, timeout: 5 }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command, timeout: 3 }] }],
     },
   })
   assert.equal(removeHooks(file), 'updated')

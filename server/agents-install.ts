@@ -89,10 +89,13 @@ type Client = {
   rules?: string
   /** config.toml em que a entrada nexo precisa liberar variáveis de ambiente. */
   toml?: string
-  /** settings.json que recebe os hooks de início e fim de sessão. */
+  /** Arquivo JSON que recebe os hooks de início e fim de sessão. */
   hooks?: string
+  hookClient?: HookClient
 }
 const home = () => override.home ?? homedir()
+const codexHome = () =>
+  override.home ? join(override.home, '.codex') : process.env.CODEX_HOME || join(home(), '.codex')
 const clients = (): Client[] => [
   {
     name: 'Claude Code',
@@ -110,10 +113,9 @@ const clients = (): Client[] => [
     remove: ['mcp', 'remove', 'nexo'],
     add: (s) => ['mcp', 'add', 'nexo', '--', s.command, ...s.args],
     rules: join(home(), '.codex', 'AGENTS.md'),
-    toml: join(
-      override.home ? join(override.home, '.codex') : process.env.CODEX_HOME || join(home(), '.codex'),
-      'config.toml',
-    ),
+    toml: join(codexHome(), 'config.toml'),
+    hooks: join(codexHome(), 'hooks.json'),
+    hookClient: 'codex',
   },
   {
     name: 'Antigravity CLI',
@@ -190,12 +192,20 @@ function replaceFile(link: string, text: string) {
   renameSync(temp, file)
 }
 
-// Hooks do Claude Code. O marcador no fim do comando identifica os que são do Nexo.
+// Hooks do Claude Code (settings.json) e do Codex (hooks.json): mesmo formato nos dois.
+// O marcador no fim do comando identifica os que são do Nexo.
 const hookMark = '# nexo-hooks'
-const hookEvents = { SessionStart: 10, SessionEnd: 5 } as const
+// Segundos. No Codex o SessionEnd aceita no máximo 3; o hook se solta antes disso.
+const hookEvents = { SessionStart: 10, SessionEnd: 3 } as const
+export type HookClient = 'codex'
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
-export const hookCommand = (server: Server = { command: process.execPath, args: [process.argv[1]] }) =>
-  [server.command, ...server.args, 'hook'].map(quote).join(' ') + ' ' + hookMark
+export const hookCommand = (
+  server: Server = { command: process.execPath, args: [process.argv[1]] },
+  client?: HookClient,
+) =>
+  [server.command, ...server.args, 'hook', ...(client ? ['--client', client] : [])].map(quote).join(' ') +
+  ' ' +
+  hookMark
 
 type HookGroup = { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }
 type Settings = { hooks?: Record<string, HookGroup[]> } & Record<string, unknown>
@@ -244,7 +254,11 @@ function writeHooks(file: string, command?: string) {
   else writeFileSync(file, next, { mode: 0o600 })
   return 'updated'
 }
-/** Grava os hooks SessionStart e SessionEnd do Nexo em settings.json do Claude Code. */
+/**
+ * Grava os hooks SessionStart e SessionEnd do Nexo em settings.json (Claude Code) ou
+ * hooks.json (Codex). As entradas vão sempre para o fim de cada evento: o Codex guarda
+ * a aprovação de cada hook pela posição, e assim as dos outros hooks não mudam.
+ */
 export const installHooks = (file: string, command: string) => writeHooks(file, command)
 export const removeHooks = (file: string) => writeHooks(file)
 
@@ -306,9 +320,12 @@ export async function installAgents(
     }
     let hooks: string | undefined
     if (c.hooks) {
-      // Um settings.json ilegível fica intocado; o resto da instalação segue.
+      // Um arquivo de hooks ilegível fica intocado; o resto da instalação segue.
       try {
-        hooks = installHooks(c.hooks, hookCommand(server))
+        hooks = installHooks(c.hooks, hookCommand(server, c.hookClient))
+        // O Codex só roda hook novo ou alterado depois que a pessoa o aprova.
+        if (hooks === 'updated' && c.hookClient === 'codex')
+          detail ??= 'hooks: aprove os hooks do Nexo no Codex com /hooks'
       } catch (error) {
         hooks = 'failed'
         detail ??= 'hooks: ' + (error as Error).message.split('\n')[0].slice(0, 160)

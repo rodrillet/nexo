@@ -17,11 +17,12 @@ const text = (value: unknown, max: number) =>
   typeof value === 'string' && value.length > 0 && value.length <= max ? value : undefined
 
 /**
- * Hook do Claude Code (`mcp.cjs hook`). Lê o JSON do evento na entrada padrão.
+ * Hook do Claude Code e do Codex (`mcp.cjs hook`). Lê o JSON do evento na entrada padrão.
+ * Os dois clientes mandam os mesmos campos em SessionStart e SessionEnd.
  * Um hook nunca atrapalha a conversa: fora de um projeto do Nexo, com o app
  * fechado ou em qualquer erro, sai em silêncio com código 0.
  */
-export async function hook(raw: string, deps: HookDeps, detached = false) {
+export async function hook(raw: string, deps: HookDeps, detached = false, shareId = false) {
   try {
     const input = JSON.parse(raw) as Input
     const event = input.hook_event_name
@@ -37,7 +38,13 @@ export async function hook(raw: string, deps: HookDeps, detached = false) {
       const project = (await call<Project[]>('list_projects', {})).find((p) => p.repo?.toLowerCase() === repo)
       if (!project) return
       if (event === 'SessionStart')
-        deps.print(summary(await call<Context>('get_context', { projectId: project.id })))
+        deps.print(
+          summary(await call<Context>('get_context', { projectId: project.id })) +
+            // O Codex não entrega o ID da conversa ao servidor MCP; o agente o informa.
+            (shareId && sessionId && /^[\w.:-]+$/.test(sessionId)
+              ? `\nID desta conversa: ${sessionId}. Informe-o em clientSessionId ao usar claim_next, create_task, update_task ou add_note.`
+              : ''),
+        )
       else if (sessionId) {
         // Só as execuções desta conversa: o servidor confere o mesmo ID ao liberar.
         const mine = (await call<Session[]>('list_sessions', { projectId: project.id })).filter(
