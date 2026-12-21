@@ -15,7 +15,7 @@
     Geist,
     -apple-system,
     sans-serif;
-  background: #0e0f11;
+  background: #0a0a0a;
   color-scheme: dark;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
@@ -40,51 +40,6 @@ body {
 }
 .app,
 .startup {
-  /* Camadas: base < side < surface (coluna) < card < raised (menus). */
-  --base: #0e0f11;
-  --side: #131416;
-  --surface: #16171a;
-  --card: #1c1d21;
-  --raised: #24252a;
-  --hover: #2a2b31;
-  --item: #26272d;
-  --edge: #25262b;
-  --border: #303137;
-  --strong: #4f5059;
-  --ink: #f4f4f6;
-  --text: #cdcfd6;
-  --muted: #a3a5b0;
-  --dim: #8d8f9b;
-  --primary: #7760eb;
-  --primary-hover: #6d50de;
-  --selected: #2b2740;
-  --accent: #b09dff;
-  --green: #53d89e;
-  --yellow: #f3b751;
-  --red: #fe8386;
-  --blue: #80aefd;
-  --pink: #ee93c3;
-  --teal: #61d6cc;
-  --high: #ff9464;
-  --danger: #b9323f;
-  --ring: color-mix(in srgb, var(--accent) 80%, transparent);
-  /* Movimento: curto e com saída suave; reduzido pela preferência do sistema. */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --t-fast: 120ms;
-  --t-base: 160ms;
-  --t-slow: 220ms;
-  /* Raios da escala do DESIGN.md. */
-  --r-tag: 5px;
-  --r-count: 6px;
-  --r-icon: 7px;
-  --r-control: 8px;
-  --r-card: 11px;
-  --r-menu: 12px;
-  --r-lane: 14px;
-  --r-dialog: 16px;
-  --pad: 30px;
-  --gap: 16px;
-  --sidebar: 224px;
   height: 100dvh;
   display: flex;
   background: var(--base);
@@ -92,39 +47,9 @@ body {
   font-size: 13px;
   line-height: 1.45;
 }
-.app[data-theme='light'],
-.startup[data-theme='light'] {
-  color-scheme: light;
-  --base: #f7f8fa;
-  --side: #f0f1f5;
-  --surface: #eef0f4;
-  --card: #fff;
-  --item: #e6e7ed;
-  --raised: #fff;
-  --hover: #e8e9f0;
-  --edge: #e2e3e9;
-  --border: #d9dae2;
-  --strong: #b0b1bf;
-  --ink: #18181f;
-  --text: #3f4050;
-  --muted: #5f6170;
-  --dim: #686a78;
-  --primary: #674dda;
-  --primary-hover: #5b41cc;
-  --selected: #e6e1fa;
-  --accent: #6244ce;
-  --green: #128056;
-  --yellow: #9d6304;
-  --red: #c34743;
-  --blue: #2b65b5;
-  --pink: #b33779;
-  --teal: #007c78;
-  --high: #c05524;
-  --danger: #b9323f;
-}
 ::selection {
-  background: #7459ea;
-  color: white;
+  background: #4d4d4d;
+  color: #fff;
 }
 button,
 select,
@@ -341,17 +266,17 @@ footer {
 .btn.active,
 .icon.active {
   background: var(--selected);
-  color: var(--accent);
+  color: var(--ink);
 }
 .btn.primary {
   background: var(--primary);
-  border-color: #ffffff25;
-  color: #fff;
+  border-color: transparent;
+  color: var(--on-primary);
   font-weight: 540;
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--primary-hover);
-  color: white;
+  color: var(--on-primary);
 }
 .btn.new {
   font-size: 13px;
@@ -360,9 +285,9 @@ footer {
   gap: 7px;
 }
 .btn.new kbd {
-  color: #fff;
-  border-color: #ffffff44;
-  background: #0000000c;
+  color: var(--on-primary);
+  border-color: color-mix(in srgb, var(--on-primary) 28%, transparent);
+  background: transparent;
   margin-left: 6px;
 }
 .icon {
@@ -461,7 +386,7 @@ nav {
 .nav-item.selected,
 .nav-item.selected:hover:not(:disabled) {
   background: var(--selected);
-  color: var(--accent);
+  color: var(--ink);
   font-weight: 560;
 }
 .nav-num {
@@ -472,7 +397,7 @@ nav {
   flex: none;
 }
 .selected .nav-num {
-  color: var(--accent);
+  color: var(--text);
 }
 .nav-item.current {
   color: var(--ink);
@@ -483,7 +408,7 @@ nav {
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--muted);
   margin-left: auto;
 }
 .nav-item.muted {
@@ -967,13 +892,13 @@ hr {
   color: var(--red);
 }
 [data-theme='light'] .label.green {
-  color: #0d6d46;
+  color: color-mix(in srgb, var(--green) 84%, #000);
 }
 [data-theme='light'] .label.orange {
-  color: #865303;
+  color: color-mix(in srgb, var(--yellow) 84%, #000);
 }
 [data-theme='light'] .label.teal {
-  color: #056b66;
+  color: color-mix(in srgb, var(--teal) 84%, #000);
 }
 .metadata {
   grid-area: meta;

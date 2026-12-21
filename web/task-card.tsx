@@ -6,6 +6,9 @@ import {
   CircleAlert,
   Ellipsis,
   GitBranch,
+  GitMerge,
+  GitPullRequest,
+  ListChecks,
   LockKeyhole,
   MessageSquare,
   Timer,
@@ -23,17 +26,27 @@ export function completion(t: Task) {
   return Math.round((100 * t.steps.filter((x) => x.done).length) / t.steps.length)
 }
 
+/** Pull request mais recente vinculado à tarefa. */
+export type CardPull = { ref: string; state: string }
+const pulls: Record<string, [label: string, tone: string]> = {
+  open: ['PR aberto', 'green'],
+  draft: ['PR em rascunho', 'muted'],
+  merged: ['PR integrado', 'review'],
+  closed: ['PR fechado', 'red'],
+}
+
 export interface TaskCardProps {
   t: Task
   p: Project
-  /** Cor da etapa, usada quando a tarefa não tem cor própria. */
-  tone: string
   isList: boolean
   /** Agente em execução por tarefa. */
   running: Map<string, string>
   notes: number
+  /** Ambiente da sessão mais recente da tarefa (Orca, Terminal, Claude Desktop). */
+  origin?: string
   /** Eventos do GitHub vinculados; undefined quando não há nenhum. */
   gitEvents: number | undefined
+  pull?: CardPull
   bookmarked: boolean
   picked: boolean
   moving: boolean
@@ -55,11 +68,12 @@ export interface TaskCardProps {
 export function TaskCard({
   t,
   p,
-  tone,
   isList,
   running,
   notes: note,
+  origin,
   gitEvents,
+  pull,
   bookmarked,
   picked,
   moving,
@@ -76,7 +90,9 @@ export function TaskCard({
 }: TaskCardProps) {
   const key = titleKey(p, t),
     last = running.get(t.id) || t.lastAgent,
-    percent = completion(t)
+    done = t.steps.filter((x) => x.done).length,
+    live = running.has(t.id),
+    pr = pull && (pulls[pull.state] || [pull.state, 'muted'])
   return (
     <div className="slot">
       <button
@@ -101,7 +117,8 @@ export function TaskCard({
           } else onOpen()
         }}
         aria-pressed={picked || undefined}
-        style={{ '--tone': t.color || tone } as CSSProperties}
+        data-tone={t.color ? '' : undefined}
+        style={t.color ? ({ '--tone': t.color } as CSSProperties) : undefined}
         className={[
           'task',
           picked ? 'picked' : '',
@@ -159,36 +176,37 @@ export function TaskCard({
                 )}
               </span>
             )}
-            {percent !== null && (
+            {t.steps.length > 0 && (
               <small
-                className="step-ratio"
-                title={
-                  t.steps.length
-                    ? t.steps.filter((x) => x.done).length + ' de ' + t.steps.length + ' etapas concluídas'
-                    : 'Tarefa concluída'
-                }
+                className={'step-ratio' + (done === t.steps.length ? ' complete' : '')}
+                title={done + ' de ' + t.steps.length + ' etapas concluídas'}
               >
+                <ListChecks size={13} />
+                {done}/{t.steps.length}
                 <i>
-                  <i style={{ width: percent + '%' }} />
+                  <i style={{ width: (100 * done) / t.steps.length + '%' }} />
                 </i>
-                {percent}%
               </small>
             )}
-            {gitEvents !== undefined && (
-              <small title="Eventos do GitHub">
-                <GitBranch size={12} />
-                {gitEvents}
+            {pull && pr ? (
+              <small className={'pull ' + pr[1]} title={pr[0] + ' · ' + pull.ref}>
+                {pull.state === 'merged' ? <GitMerge size={13} /> : <GitPullRequest size={13} />}
+                {pr[0]}
               </small>
+            ) : (
+              gitEvents !== undefined && (
+                <small title="Eventos do GitHub">
+                  <GitBranch size={13} />
+                  {gitEvents}
+                </small>
+              )
             )}
             {note > 0 && (
               <small title="Comentários e análises">
-                <MessageSquare size={12} />
+                <MessageSquare size={13} />
                 {note}
               </small>
             )}
-            <small className="birth" title={'Criada em ' + date(t.createdAt, true)}>
-              {date(t.createdAt)}
-            </small>
           </div>
         )}
         {isList && <small className="list-date">{date(t.createdAt, true)}</small>}
@@ -196,23 +214,25 @@ export function TaskCard({
           <Logo name={t.assignee} size={19} />
           <span>{t.assignee || 'Sem responsável'}</span>
           {last && last !== t.assignee && (
-            <span
-              className="last-agent"
-              title={(running.has(t.id) ? 'Em execução · ' : 'Último agente · ') + last}
-            >
+            <span className="last-agent" title={(live ? 'Em execução · ' : 'Último agente · ') + last}>
               <Logo name={last} size={18} />
             </span>
           )}
-          {running.has(t.id) && <i className="running" title={'Em execução · ' + last} />}
+          {!isList && origin && (
+            <small className="origin" title={(live ? 'Sessão ativa em ' : 'Última sessão em ') + origin}>
+              {origin}
+            </small>
+          )}
+          {live && <i className="running" title={'Em execução · ' + last} />}
         </div>
         {isList ? (
           <Metadata t={t} notes={note} />
         ) : (
           <div className="metadata">
-            {t.elapsedSeconds > 0 && <Timer size={12} />}{' '}
+            {t.elapsedSeconds > 0 && <Timer size={13} />}{' '}
             {t.dueDate && (
               <span className={overdue ? 'overdue' : ''} title={'Prazo · ' + date(t.dueDate, true)}>
-                <CalendarDays size={12} />
+                <CalendarDays size={13} />
                 {date(t.dueDate)}
               </span>
             )}
