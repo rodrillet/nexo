@@ -2,7 +2,7 @@
 # Instalador para macOS. Guarde o script localmente e confira o SHA-256 antes de executar.
 set -euo pipefail
 umask 077
-version=0.7.0
+version=0.8.0
 base="https://github.com/rodrillet/nexo/releases/download/v$version"
 archive="Nexo-$version-arm64"
 

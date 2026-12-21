@@ -42,7 +42,16 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.7.0
+## Novidades da versão 0.8.0
+
+- **Regras do projeto**: lista curta de regras que todo agente recebe no brief; o botão **Regras** no quadro mostra, adiciona e remove.
+- **Precisa de você**: faixa no topo do quadro com os pedidos de intervenção, para responder e resolver sem abrir a tarefa, e contador na barra lateral.
+- **Links `nexo://`**: `nexo://task/NEX-12` abre o cartão e `nexo://project/NEX` abre o quadro; clicar numa notificação abre o cartão.
+- **Linha de comando**: `brief`, `note` e `release` para hooks, statusline e automações.
+- **Sessões**: o Nexo reconhece a conversa do Claude Code e mostra o ambiente do agente (Orca, T3 Code, Claude Desktop ou Terminal).
+- **Agentes despachados**: a instrução instalada diz que, sob um orquestrador, vale a regra do coordenador.
+
+### Versão 0.7.0
 
 - **Instalar em todos os agentes**: um comando registra o MCP nos clientes do Mac e grava a instrução de uso do Nexo.
 - **Agentes**: a barra lateral mostra o que cada agente está fazendo, e o assistente explica o fluxo de trabalho.
