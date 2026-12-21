@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { hookCommand, installHooks, removeHooks } from './agents-install.js'
-import { detachSelf, hook } from './cli-hook.js'
+import { detachSelf, hook, readTranscript } from './cli-hook.js'
 import { detectClient } from './client-env.js'
 import { home } from './connection.js'
 import type { Brief } from './store-support.js'
@@ -198,7 +198,7 @@ export async function cli(
     const input = values.detached ? (env.NEXO_HOOK_INPUT ?? '') : readFileSync(0, 'utf8').slice(0, 65536)
     await hook(
       input,
-      { connect: () => connect(env), repository, print, detach: detachSelf },
+      { connect: () => connect(env), repository, print, detach: detachSelf, transcript: readTranscript },
       !!values.detached,
       !!hookClient(values.client),
     )

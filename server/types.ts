@@ -1,3 +1,4 @@
+import type { SessionUsage } from './usage.js'
 export const stages = ['todo', 'doing', 'review', 'done'] as const
 export type Stage = (typeof stages)[number]
 export type Priority = 'urgent' | 'high' | 'medium' | 'low'
@@ -24,6 +25,8 @@ export type Session = {
   model?: string | null
   externalId: string | null
   environment?: string | null
+  /** Tokens e custo estimado, quando o cliente informou. */
+  usage?: SessionUsage | null
   startedAt: string
   lastSeenAt: string
   endedAt: string | null

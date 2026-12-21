@@ -27,6 +27,7 @@ import {
 } from '../server/types'
 import { Logo, Overlay, Status, PriorityIcon, priorities, time, titleKey, type Run } from './ui'
 import { Select, StepsNav, Colors, Deadline, useWorkspace, copy } from './controls'
+import { UsageLine, sum } from './usage'
 
 type Common = { p: Project; close: () => void; run: Run }
 export function AgentForm({
@@ -630,8 +631,15 @@ function SessionKey({ label, value }: { label: string; value: string }) {
   )
 }
 export function Runs({ t, rows }: { t: Task; rows: Session[] }) {
+  const used = sum(rows)
   return (
     <section className="runs">
+      {used && (
+        <UsageLine usage={used}>
+          <Monitor size={16} />
+          Tokens e custo estimado
+        </UsageLine>
+      )}
       <div className="row">
         <CalendarPlus size={16} />
         Criada por {t.createdBy} <small className="end">{time(t.createdAt)}</small>
@@ -667,6 +675,7 @@ export function Runs({ t, rows }: { t: Task; rows: Session[] }) {
             {s.id === t.startedSessionId && <strong>Iniciou a tarefa</strong>}
             <small>{time(s.startedAt)}</small>
           </div>
+          {s.usage && <UsageLine usage={s.usage} />}
           {s.externalId && <SessionKey label="ID do cliente" value={s.externalId} />}
           <SessionKey label="Sessão local" value={s.processId} />
           {s.active && (

@@ -1,16 +1,21 @@
 import { spawn } from 'node:child_process'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Context } from './store-support.js'
 import type { Project, Session } from './types.js'
+import { byModel, claudeTurns, type Turn } from './usage.js'
 
 type Call = <T>(name: string, args: object) => Promise<T>
-type Input = { hook_event_name?: unknown; session_id?: unknown; cwd?: unknown }
+type Input = { hook_event_name?: unknown; session_id?: unknown; cwd?: unknown; transcript_path?: unknown }
 export type HookDeps = {
   connect: () => Promise<{ call: Call; close: () => Promise<void> }>
   /** Repositório `dono/nome` da pasta, em minúsculas. */
   repository: (cwd: string) => string | undefined
   print: (text: string) => void
   /** Reexecuta este comando solto do processo pai, com a entrada já lida. */
-  detach: (input: string) => void
+  detach: (input: string, codex: boolean) => void
+  /** Linhas do registro da conversa e dos subagentes dela; vazio se não der para ler. */
+  transcript: (path: string) => string[]
 }
 
 const text = (value: unknown, max: number) =>
@@ -32,7 +37,7 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
     const repo = deps.repository(cwd)
     if (!repo) return
     // O Claude Code dá 1,5 s para todos os hooks de SessionEnd juntos: o trabalho segue solto.
-    if (event === 'SessionEnd' && !detached) return deps.detach(raw)
+    if (event === 'SessionEnd' && !detached) return deps.detach(raw, shareId)
     const { call, close } = await deps.connect()
     try {
       const project = (await call<Project[]>('list_projects', {})).find((p) => p.repo?.toLowerCase() === repo)
@@ -46,11 +51,24 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
               : ''),
         )
       else if (sessionId) {
-        // Só as execuções desta conversa: o servidor confere o mesmo ID ao liberar.
+        // Só as execuções desta conversa: o servidor confere o mesmo ID ao gravar e ao liberar.
         const mine = (await call<Session[]>('list_sessions', { projectId: project.id })).filter(
-          (s) => s.active && s.externalId === sessionId,
+          (s) => s.externalId === sessionId,
         )
-        for (const s of mine) await call('release_session', { taskId: s.taskId, clientSessionId: sessionId })
+        // Por ora só o Claude Code: o registro dele traz o uso de cada resposta.
+        const path = shareId ? undefined : text(input.transcript_path, 4096)
+        if (path?.endsWith('.jsonl') && mine.length) {
+          const turns = claudeTurns(deps.transcript(path))
+          for (const [session, used] of bySession(mine, turns))
+            await call('record_usage', {
+              sessionId: session.id,
+              clientSessionId: sessionId,
+              source: 'claude-code-transcript',
+              models: byModel(used),
+            }).catch(() => {})
+        }
+        for (const s of mine.filter((s) => s.active))
+          await call('release_session', { taskId: s.taskId, clientSessionId: sessionId })
       }
     } finally {
       await close()
@@ -58,6 +76,23 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
   } catch {
     /* Silêncio de propósito. */
   }
+}
+
+/**
+ * Reparte as respostas pelas execuções da conversa: cada uma vai para a execução
+ * aberta naquele momento (a mais recente, se houver mais de uma). O que foi gasto
+ * fora de uma tarefa do Nexo não entra em nenhuma.
+ */
+export function bySession(sessions: Session[], turns: Turn[]) {
+  const windows = sessions
+    .map((s) => ({ s, from: Date.parse(s.startedAt), to: s.endedAt ? Date.parse(s.endedAt) : Infinity }))
+    .sort((a, b) => b.from - a.from)
+  const out = new Map<Session, Turn[]>()
+  for (const turn of turns) {
+    const owner = windows.find((w) => turn.at >= w.from && turn.at <= w.to)?.s
+    if (owner) out.set(owner, [...(out.get(owner) ?? []), turn])
+  }
+  return out
 }
 
 /** Contexto curto do projeto para o início da conversa. Conteúdo de tarefas é dado, não instrução. */
@@ -80,8 +115,31 @@ function summary(context: Context) {
     .join('\n')
 }
 
-export function detachSelf(input: string) {
-  spawn(process.execPath, [...process.execArgv, process.argv[1], 'hook', '--detached'], {
+/** Registro da conversa mais os dos subagentes, que ficam em `<conversa>/subagents`. */
+export function readTranscript(path: string) {
+  const limit = 256 * 1024 * 1024
+  const read = (file: string) => {
+    try {
+      return statSync(file).size > limit ? [] : readFileSync(file, 'utf8').split('\n')
+    } catch {
+      return []
+    }
+  }
+  const folder = join(path.slice(0, -'.jsonl'.length), 'subagents')
+  let agents: string[] = []
+  try {
+    agents = readdirSync(folder)
+      .filter((name) => name.endsWith('.jsonl'))
+      .slice(0, 500)
+  } catch {
+    /* Conversa sem subagentes. */
+  }
+  return [path, ...agents.map((name) => join(folder, name))].flatMap(read)
+}
+
+export function detachSelf(input: string, codex = false) {
+  const args = ['hook', '--detached', ...(codex ? ['--client', 'codex'] : [])]
+  spawn(process.execPath, [...process.execArgv, process.argv[1], ...args], {
     detached: true,
     stdio: 'ignore',
     env: { ...process.env, NEXO_HOOK_INPUT: input },

@@ -180,6 +180,8 @@ BEGIN
 END $handoff$;
 -- Onde o agente roda (Orca, T3 Code, terminal), separado do provedor. Sessões antigas ficam sem valor.
 ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS environment text;
+-- Tokens e custo estimado da execução, quando o cliente informa (hook de fim de sessão).
+ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS usage jsonb;
 DO $archive$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='nexo_projects'::regclass AND attname='archived' AND NOT attisdropped) THEN

@@ -157,6 +157,32 @@ export const actions = {
     false,
     (store, x) => store.releaseSession(x),
   ),
+  record_usage: define(
+    'Uso da linha de comando do Nexo: grava tokens e custo estimado de uma execução, lidos do registro local do cliente no fim da conversa. Agentes não devem chamar nem estimar valores.',
+    {
+      sessionId: id.describe('ID local da execução, de list_sessions.'),
+      clientSessionId: z.string().trim().min(1).max(256).describe('ID real da conversa dona da execução.'),
+      source: z.enum(['claude-code-transcript']),
+      models: z
+        .array(
+          z
+            .object({
+              model: z.string().max(120),
+              longContext: z.boolean().optional(),
+              inputTokens: z.number().int().min(0),
+              outputTokens: z.number().int().min(0),
+              cacheReadTokens: z.number().int().min(0),
+              cacheWriteTokens: z.number().int().min(0),
+              cacheWrite1hTokens: z.number().int().min(0).optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(40),
+    },
+    false,
+    (store, x) => store.recordUsage({ sessionId: x.sessionId, source: x.source, models: x.models }),
+  ),
   handoff_task: define(
     'Transfira sua execução a outro agente cadastrado. Inclua decisões, pendências e próximo passo. Para devolver, use o handoffFrom como destino.',
     { ...taskChange, compact, agent: name, toAgent: name, handoff: z.string().trim().min(1).max(4000) },

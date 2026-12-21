@@ -6,7 +6,7 @@ O quadro abre no último projeto escolhido no Mac. Para começar um projeto, esc
 
 ## Novidades das versões 0.6.0 a 0.9.0
 
-O [README](../README.md) lista o que entrou em cada versão: regras do projeto, faixa **Precisa de você**, links `nexo://`, linha de comando, faixa **Agentes agora**, hooks do Claude Code e instalação em todos os agentes. O servidor MCP registra 50 ferramentas no perfil pessoal e 26 para agentes convidados; a [tabela do README](../README.md#ferramentas-mcp) mostra quais.
+O [README](../README.md) lista o que entrou em cada versão: regras do projeto, faixa **Precisa de você**, links `nexo://`, linha de comando, faixa **Agentes agora**, hooks do Claude Code e instalação em todos os agentes. O servidor MCP registra 51 ferramentas no perfil pessoal e 26 para agentes convidados; a [tabela do README](../README.md#ferramentas-mcp) mostra quais.
 
 ## Novidades da versão 0.5.1
 
