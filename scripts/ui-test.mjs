@@ -627,6 +627,23 @@ try {
       .filter({ hasText: /^Tarefas/ })
       .click()
     await shot('light')
+    {
+      // Menus translúcidos no tema claro, e opacos com "reduzir transparência".
+      await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+      const menu = page.locator('.display-menu')
+      await menu.waitFor()
+      await shot('menu-light')
+      assert.notEqual(await menu.evaluate((el) => getComputedStyle(el).backdropFilter), 'none')
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+      })
+      assert.equal(await menu.evaluate((el) => getComputedStyle(el).backdropFilter), 'none')
+      await shot('menu-light-opaque')
+      await cdp.send('Emulation.setEmulatedMedia', { features: [] })
+      await page.keyboard.press('Escape')
+      await menu.waitFor({ state: 'detached' })
+    }
     await button('Novo projeto').click()
     await page.getByLabel('Nome do projeto').fill('Teste de interface')
     await page.locator('dialog button.primary').click()
@@ -666,6 +683,8 @@ try {
     await button('Prioridade').click()
     await page.getByRole('option', { name: 'Alta' }).click()
     await page.locator('.fact').filter({ hasText: 'Prioridade' }).getByText('Alta').waitFor()
+    // O desfazer aparece dentro do diálogo aberto, não atrás dele.
+    await page.locator('dialog.task-detail[open] .toast-undo').waitFor()
     for (const [name, kind] of [
       ['Diálogo central', 'dialog'],
       ['Página inteira', 'page'],

@@ -1,4 +1,4 @@
-import { useInbox, RequestMenu } from './inbox'
+import { useInbox, RequestNotice } from './inbox'
 import { AttentionBox, urgent } from './attention'
 import { SavedLists } from './saved'
 import { BoardSkeleton, useSlow } from './skeleton'
@@ -709,12 +709,13 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [undo])
-  // O aviso de erro precisa ficar dentro do diálogo aberto. Lê o DOM depois do commit,
-  // quando o diálogo desta renderização já existe.
+  // Erro e desfazer precisam ficar dentro do diálogo aberto, que está na camada de cima.
+  // Lê o DOM depois do commit, quando o diálogo desta renderização já existe.
   const [modal, setModal] = useState<Element | null>(null)
+  const inDialog = toast.error || (!!undo && !!toast.text)
   useLayoutEffect(() => {
-    setModal(toast.error ? (Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null) : null)
-  }, [toast, dialog])
+    setModal(inDialog ? (Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null) : null)
+  }, [toast, dialog, inDialog])
   if (init && !init.configured)
     return (
       <div className="app onboarding" data-theme={theme}>
@@ -1206,12 +1207,7 @@ function App() {
                 </button>
               </>
             )}
-            <RequestMenu
-              box={box}
-              open={openRequest}
-              projects={projects}
-              showNotice={!dialog && !toast.text}
-            />
+            <RequestNotice box={box} open={openRequest} showNotice={!dialog && !toast.text} />
             <button
               className="icon keys-open"
               onClick={() => show('keys')}
@@ -1490,10 +1486,10 @@ function App() {
             projects={data.projects}
           />
         )}
-        {toast.error && (modal && dialog ? createPortal(alert, modal) : alert)}
+        {inDialog && modal && dialog ? createPortal(alert, modal) : toast.error && alert}
         {/* Sempre montada: leitores de tela só anunciam mudanças em regiões que já existiam. */}
         <div role="status" aria-live="polite">
-          {!toast.error && alert}
+          {!toast.error && !(inDialog && modal && dialog) && alert}
         </div>
       </div>
     </Workspace.Provider>

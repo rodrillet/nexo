@@ -55,10 +55,9 @@ export async function attentionTest(page, shot, url) {
     const second = await create('Validar dados')
     await pending(second.title)
     assert.equal(await alerts(), 1)
-    await page.getByLabel('Pedidos de intervenção', { exact: true }).click()
-    await page.locator('.inbox-option').filter({ hasText: second.title }).waitFor()
+    // A lista completa fica na caixa de entrada; a barra lateral mostra o contador.
+    await page.locator('nav .nav-alert').waitFor()
     await shot('attention')
-    await page.keyboard.press('Escape')
     const lost = await db.query(
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='nexo' AND datname=current_database() AND query='LISTEN nexo_change'",
     )
