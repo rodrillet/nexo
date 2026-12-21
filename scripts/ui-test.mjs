@@ -144,6 +144,76 @@ try {
     await post('purge_task', { taskId: asked.id, version: gone.version, confirm: true })
     await page.locator('[data-card]').filter({ hasText: asked.title }).waitFor({ state: 'detached' })
     console.log('Precisa de você: faixa, contador, resposta e resolução OK')
+    {
+      // Caixa de entrada: itens de atenção de todos os projetos, teclado, adiar e responder.
+      const need = await post('create_task', {
+        projectId,
+        title: 'Definir o limite de envio',
+        status: 'doing',
+        assignee: 'Atlas',
+        intervention: 'Qual o limite diário?',
+      })
+      const late = await post('create_task', {
+        projectId,
+        title: 'Revisar o contrato antigo',
+        dueDate: '2020-01-01',
+      })
+      const later = await post('create_task', {
+        projectId,
+        title: 'Trocar a chave antiga',
+        dueDate: '2020-01-02',
+      })
+      await page.locator('nav .nav-alert', { hasText: /^1$/ }).waitFor()
+      await page.locator('nav button').filter({ hasText: 'Caixa de entrada' }).click()
+      const inbox = page.getByRole('region', { name: 'Caixa de entrada' })
+      const row = (text) => inbox.locator('.att-row').filter({ hasText: text })
+      await row('Definir o limite de envio').waitFor()
+      await inbox.getByText('Qual o limite diário?').waitFor()
+      await shot('inbox')
+      await inbox.getByRole('tab', { name: /^Outras/ }).click()
+      await row('Revisar o contrato antigo').click()
+      await page.keyboard.press('j')
+      await inbox.locator('.att-row.selected').filter({ hasText: 'Trocar a chave antiga' }).waitFor()
+      await page.keyboard.press('k')
+      await inbox.locator('.att-row.selected').filter({ hasText: 'Revisar o contrato antigo' }).waitFor()
+      await page.keyboard.press('u')
+      await inbox.locator('.att-row.read').filter({ hasText: 'Revisar o contrato antigo' }).waitFor()
+      await page.keyboard.press('h')
+      await page.getByRole('menuitem', { name: 'Por 1 hora' }).click()
+      await row('Revisar o contrato antigo').waitFor({ state: 'detached' })
+      await row('Trocar a chave antiga').click()
+      await page.keyboard.press('Backspace')
+      await row('Trocar a chave antiga').waitFor({ state: 'detached' })
+      await shot('inbox-other')
+      await inbox.getByRole('tab', { name: /^Prioridade/ }).click()
+      await inbox.getByRole('textbox').fill('Mil por dia')
+      await inbox.getByRole('button', { name: 'Responder e resolver' }).click()
+      await row('Definir o limite de envio').waitFor({ state: 'detached' })
+      await page.locator('nav .nav-alert').waitFor({ state: 'detached' })
+      const solved = await post('get_task', { taskId: need.id })
+      assert.equal(solved.task.intervention, null)
+      assert.equal(solved.notes.at(-1).body, 'Mil por dia')
+      // Adiar e dispensar não mexem na tarefa.
+      for (const t of [late, later]) {
+        const { task: kept } = await post('get_task', { taskId: t.id })
+        assert.equal(kept.version, t.version)
+        const gone = await post('trash_task', { taskId: t.id, version: kept.version })
+        await post('purge_task', { taskId: t.id, version: gone.version, confirm: true })
+      }
+      const gone = await post('trash_task', { taskId: need.id, version: solved.task.version })
+      await post('purge_task', { taskId: need.id, version: gone.version, confirm: true })
+      await page
+        .locator('nav button')
+        .filter({ hasText: /^Tarefas/ })
+        .click()
+      await page.locator('.board-scroll').waitFor()
+      await page
+        .locator('[data-card]')
+        .filter({ hasText: /contrato antigo|chave antiga|limite de envio/ })
+        .first()
+        .waitFor({ state: 'detached' })
+      console.log('Caixa de entrada: contador, teclado, lida, adiar, dispensar e responder OK')
+    }
     // Coluna derivada "Atrasadas": prazo vencido aparece nela sem sair da etapa real.
     const overdue = await post('create_task', {
       projectId,
@@ -438,7 +508,10 @@ try {
     await shot('mcp')
     await page.keyboard.press('Escape')
     if (process.argv.includes('--manage')) {
-      await page.locator('nav button').first().click()
+      await page
+        .locator('nav button')
+        .filter({ hasText: /^Tarefas/ })
+        .click()
       await manageTest(page, shot, url, browser)
     }
     await button('Configurações').click()
@@ -447,7 +520,10 @@ try {
     await button('Perfil').click()
     await button('Clara').click()
     await button('Salvar').click()
-    await page.locator('nav button').first().click()
+    await page
+      .locator('nav button')
+      .filter({ hasText: /^Tarefas/ })
+      .click()
     await shot('light')
     await button('Novo projeto').click()
     await page.getByLabel('Nome do projeto').fill('Teste de interface')

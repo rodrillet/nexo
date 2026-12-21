@@ -39,7 +39,10 @@ export async function manageTest(page, shot, url, browser) {
   await by('Marcar como resolvida').click()
   await page.getByText('Solicitação resolvida', { exact: true }).waitFor()
   await esc()
-  await page.locator('nav button').first().click()
+  await page
+    .locator('nav button')
+    .filter({ hasText: /^Tarefas/ })
+    .click()
   await page.locator('.filter-box:not(.display-box)>button').click()
   await by('Alta', page.locator('.checks').first()).click()
   await by('Salvar filtro neste Mac').click()

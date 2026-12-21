@@ -8,6 +8,7 @@ import {
   Ellipsis,
   HardDrive,
   Inbox,
+  UserRound,
   LockKeyhole,
   PanelLeft,
   Plus,
@@ -21,7 +22,7 @@ import { Logo, ProjectIcon, titleKey } from './ui'
 import './agents.css'
 import { needs, requested } from './task-card'
 
-type Page = 'Tarefas' | 'Atividade' | 'Métricas'
+type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Caixa de entrada'
 
 export interface SidebarProps {
   /** Gaveta em telas estreitas: um clique num botão fecha a navegação. */
@@ -40,6 +41,8 @@ export interface SidebarProps {
   agent: string
   setAgent: (agent: string) => void
   tasks: Task[]
+  /** Itens da caixa de entrada que bloqueiam um agente. */
+  inbox: number
   actor: string
   desktopId: string | undefined
   projects: Project[]
@@ -65,6 +68,7 @@ export function Sidebar({
   agent,
   setAgent,
   tasks,
+  inbox,
   actor,
   desktopId,
   projects,
@@ -103,6 +107,19 @@ export function Sidebar({
         </kbd>
       </button>
       <nav>
+        <button
+          className={'nav-item ' + (page === 'Caixa de entrada' ? 'selected' : '')}
+          disabled={!p}
+          onClick={() => {
+            setAgent('')
+            mineOnly(false)
+            go('Caixa de entrada')
+          }}
+        >
+          <Inbox />
+          Caixa de entrada
+          {inbox > 0 && <span className="nav-num nav-alert">{inbox > 99 ? '99+' : inbox}</span>}
+        </button>
         {(
           [
             ['Tarefas', SquareKanban],
@@ -134,7 +151,7 @@ export function Sidebar({
             go('Tarefas')
           }}
         >
-          <Inbox />
+          <UserRound />
           Minhas tarefas
           <span className="nav-num">{tasks.filter((t) => needs(t, actor, desktopId)).length}</span>
         </button>

@@ -3,12 +3,13 @@ import { Bell, ChevronRight, X } from './icons'
 import { Pop, call } from './ui'
 import { native } from './controls'
 import { nativeNotice, taskLink } from './links'
-import type { PendingRequest } from '../server/attention'
+import type { AttentionItem, PendingRequest } from '../server/attention'
 import type { Project } from '../server/types'
 
 const key = (item: PendingRequest) => item.key + '-' + String(item.number).padStart(2, '0')
 export function useInbox(sound: boolean) {
   const [requests, setRequests] = useState<PendingRequest[]>([])
+  const [items, setItems] = useState<AttentionItem[]>([])
   const [notice, announce] = useState<string>()
   const enabled = useRef(sound),
     seq = useRef(0)
@@ -21,8 +22,14 @@ export function useInbox(sound: boolean) {
   }, [notice])
   async function check() {
     const token = ++seq.current
-    const rows = await call<PendingRequest[]>('inbox')
+    const [rows, all] = await Promise.all([
+      call<PendingRequest[]>('inbox'),
+      call<AttentionItem[]>('attention'),
+    ])
     if (token !== seq.current) return
+    setItems(all)
+    // O contador do ícone do app conta só o que bloqueia um agente e não foi adiado.
+    const blocking = all.filter((i) => i.kind === 'request' || i.kind === 'handoff').length
     const previous = seen.current
     const added = previous ? rows.filter((r) => !previous.has(r.id)) : []
     seen.current = new Set(rows.map((r) => r.id))
@@ -30,7 +37,7 @@ export function useInbox(sound: boolean) {
     native(
       'nexoInbox',
       JSON.stringify({
-        total: rows.length,
+        total: blocking,
         items: rows.slice(0, 12).map((r) => ({ id: r.id, title: key(r) + ' · ' + r.title.slice(0, 72) })),
       }),
     )
@@ -43,7 +50,12 @@ export function useInbox(sound: boolean) {
         )
     }
   }
-  return { requests, notice, check, dismiss: () => announce(undefined) }
+  /** Adia, dispensa ou marca como lido um item da caixa de entrada. */
+  async function mark(input: { id: string; action: string; until?: string }) {
+    seq.current++
+    setItems(await call<AttentionItem[]>('attention_mark', input))
+  }
+  return { requests, items, notice, check, mark, dismiss: () => announce(undefined) }
 }
 
 export function RequestMenu({
