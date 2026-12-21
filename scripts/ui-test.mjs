@@ -347,6 +347,12 @@ try {
       await spend.getByText('claude-fable-5-2').waitFor()
       await spend.getByText('US$ 2,67').first().waitFor()
       await spend.getByText(created.title).waitFor()
+      // Execuções por agente, origem e modelo, com a cobertura de uso.
+      const runsPanel = page.locator('.in-runs').filter({ hasText: 'Execuções' })
+      await runsPanel.getByText('Origem').waitFor()
+      await runsPanel.getByText('1 de 1 execuções informaram tokens e custo').waitFor()
+      await page.locator('.in-stage-time').getByText('Tempo por etapa').waitFor()
+      await runsPanel.scrollIntoViewIfNeeded()
       await shot('usage')
       await page
         .getByRole('button', { name: /^Tarefas/ })

@@ -748,13 +748,16 @@ function Dashboard({ p, tasks, open }: StatsProps) {
       value: m ? hoursText(m.medianCycleHours) : cycle(tasks),
       icon: Timer,
       help: m
-        ? 'Mediana do início à conclusão em ' +
+        ? 'Mediana do tempo em andamento e em revisão até concluir, em ' +
           m.cycleSample +
-          ' tarefas. Média ' +
+          ' tarefas. Retomadas e reaberturas somam só o tempo trabalhado. Média ' +
           hoursText(m.averageCycleHours) +
           '; da criação à conclusão ' +
           hoursText(m.averageLeadHours) +
-          '.'
+          '.' +
+          (m.doneWithoutStart
+            ? ' Fora da conta: ' + m.doneWithoutStart + ' concluídas sem passar por andamento.'
+            : '')
         : 'Tempo entre o início da execução e a conclusão.',
     },
     {
@@ -770,10 +773,19 @@ function Dashboard({ p, tasks, open }: StatsProps) {
       help: 'Tarefas abertas que esperam dependências não concluídas.',
     },
     {
-      label: 'Reabertas',
-      value: m?.reopened ?? '—',
+      label: 'Retrabalho',
+      value: m?.rework.returns ?? '—',
       icon: History,
-      help: 'Vezes em que uma tarefa concluída voltou para o quadro.',
+      help: m
+        ? 'Voltas para o quadro depois de revisão ou conclusão em ' +
+          period +
+          ' dias, em ' +
+          m.rework.tasks +
+          (m.rework.tasks === 1 ? ' tarefa' : ' tarefas') +
+          '. Reaberturas de concluídas desde o início: ' +
+          m.reopened +
+          '.'
+        : undefined,
     },
     {
       label: 'Transferências',
@@ -897,6 +909,72 @@ function Dashboard({ p, tasks, open }: StatsProps) {
             </details>
           ))}
         </section>
+        {!!m?.stageHours.sample && (
+          <section className="in-runs in-stage-time">
+            <div className="in-head">
+              <h2>Tempo por etapa</h2>
+              <small title="Média de horas por tarefa em cada etapa, pelas passagens já encerradas.">
+                Média em {m.stageHours.sample} tarefas
+              </small>
+            </div>
+            {(['todo', 'doing', 'review'] as const).map((stage) => {
+              const peak = Math.max(m.stageHours.todo ?? 0, m.stageHours.doing ?? 0, m.stageHours.review ?? 0)
+              return (
+                <div className="in-stage-row" key={stage}>
+                  <span>
+                    <Status value={stage} />
+                    {stageNames[stage]}
+                  </span>
+                  <i>
+                    <i style={{ width: (peak ? (100 * (m.stageHours[stage] ?? 0)) / peak : 0) + '%' }} />
+                  </i>
+                  <span>{hoursText(m.stageHours[stage])}</span>
+                </div>
+              )
+            })}
+          </section>
+        )}
+        {!!m?.usageCoverage.sessions && (
+          <section className="in-runs">
+            <div className="in-head">
+              <h2>Execuções</h2>
+              <small title="Sessões com duração. Criar ou comentar uma tarefa não conta como execução.">
+                {m.usageCoverage.sessions} em {period} dias
+              </small>
+            </div>
+            {(
+              [
+                ['Agente', m.agentHours.map((r) => ({ ...r, name: r.agent }))],
+                ['Origem', m.byOrigin.map((r) => ({ ...r, name: r.origin }))],
+                ['Modelo', m.byModel.map((r) => ({ ...r, name: r.model || 'Não informado' }))],
+              ] as const
+            ).map(([title, rows]) => (
+              <div className="in-run-group" key={title}>
+                <div className="in-usage-row in-usage-head">
+                  <span>{title}</span>
+                  <span>Tarefas</span>
+                  <span>Execuções</span>
+                  <span>Horas</span>
+                </div>
+                {rows.map((r) => (
+                  <div className="in-usage-row" key={r.name}>
+                    <span>
+                      {title === 'Agente' && <Logo name={r.name} size={18} />}
+                      <span className="in-line">{r.name}</span>
+                    </span>
+                    <span>{r.tasks}</span>
+                    <span>{r.sessions}</span>
+                    <span>{hoursText(r.hours)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <p className="in-note">
+              {m.usageCoverage.withUsage} de {m.usageCoverage.sessions} execuções informaram tokens e custo. O
+              Claude Code grava o uso ao fim da conversa; os outros clientes ainda não informam.
+            </p>
+          </section>
+        )}
         {!!m?.usage.length && (
           <section className="in-usage">
             <div className="in-head">

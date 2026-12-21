@@ -2,6 +2,7 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import { fail } from '../management.js'
 import { uuid, parse } from '../store-schemas.js'
+import { originOf } from '../client-env.js'
 import { providerFor, sessionActive, Metrics } from '../store-support.js'
 
 export async function metrics(
@@ -28,14 +29,36 @@ export async function metrics(
     }),
     input,
   )
-  const query = pool.query<Metrics & { usage: (Metrics['usage'][number] & { client: string })[] }>(
+  type Row = Metrics & {
+    usage: (Metrics['usage'][number] & { client: string })[]
+    byOrigin: (Metrics['byOrigin'][number] & { client: string; environment: string | null })[]
+  }
+  const query = pool.query<Row>(
     `
-    WITH tasks AS (
-      SELECT id,number,title,status,priority,assignee,"dueDate","completedAt","startedAt","createdAt",steps,"columnId",
+    WITH moves AS (
+      -- Cada mudança de etapa vale até a próxima da mesma tarefa.
+      SELECT a."taskId",a."toStatus" AS stage,a."fromStatus" AS source,a."createdAt" AS at,
+        lead(a."createdAt") OVER (PARTITION BY a."taskId" ORDER BY a."createdAt",a.id) AS until
+      FROM nexo_activity a JOIN nexo_tasks t ON t.id=a."taskId"
+      WHERE a."projectId"=$1 AND a."toStatus" IS NOT NULL AND t."deletedAt" IS NULL
+    ), spent AS (
+      -- Horas de cada tarefa por etapa, só de passagens já encerradas.
+      SELECT "taskId",
+        sum(extract(epoch FROM until-at)) FILTER (WHERE stage='todo')/3600 AS todo,
+        sum(extract(epoch FROM until-at)) FILTER (WHERE stage='doing')/3600 AS doing,
+        sum(extract(epoch FROM until-at)) FILTER (WHERE stage='review')/3600 AS review
+      FROM moves WHERE until IS NOT NULL GROUP BY "taskId"
+    ), tasks AS (
+      SELECT t.id,number,title,status,priority,assignee,"dueDate","completedAt","startedAt","createdAt",steps,"columnId",
         "completedBy","reopenCount",
         ("completedAt" AT TIME ZONE $2)::date AS completed,
-        extract(epoch FROM "completedAt"-"startedAt")/3600 AS cycle
-      FROM nexo_tasks WHERE "projectId"=$1 AND "deletedAt" IS NULL
+        -- Ciclo: tempo em andamento e em revisão somado pelas passagens, para que
+        -- retomadas e reaberturas contem todo o trabalho e nada do intervalo parado.
+        -- Tarefas anteriores ao registro de etapas usam início e conclusão.
+        CASE WHEN "completedAt" IS NOT NULL THEN COALESCE(
+          nullif(COALESCE(s.doing,0)+COALESCE(s.review,0),0),
+          extract(epoch FROM "completedAt"-"startedAt")/3600) END AS cycle
+      FROM nexo_tasks t LEFT JOIN spent s ON s."taskId"=t.id WHERE "projectId"=$1 AND "deletedAt" IS NULL
     ), calendar AS (
       SELECT (now() AT TIME ZONE $2)::date - n AS day
       FROM generate_series($3::int-1,0,-1) AS n
@@ -64,21 +87,46 @@ export async function metrics(
         COALESCE(sum("reopenCount"),0)::int AS reopened,
         (count(*) FILTER (WHERE status='done' AND steps @> '[{"done":false}]'))::int AS "doneWithOpenSteps"
       FROM tasks
-    ), phases AS (
-      -- Cada transição dura até a próxima da mesma tarefa: base do tempo em revisão.
-      SELECT "toStatus",extract(epoch FROM lead("createdAt") OVER (PARTITION BY "taskId" ORDER BY "createdAt")-"createdAt")/3600 AS hours
-      FROM nexo_activity WHERE "projectId"=$1 AND "toStatus" IS NOT NULL AND "taskId" IN (SELECT id FROM tasks)
+    ), win AS (
+      SELECT (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2 AS since
+    ), runs AS (
+      -- Execuções: sessões com duração. Criar ou comentar abre uma sessão já
+      -- encerrada, que não é trabalho. Só entra a parte que cai dentro da janela.
+      SELECT s.id,s."taskId",s.agent,s.client,s.environment,s.model,s.usage,
+        extract(epoch FROM COALESCE(s."endedAt",s."lastSeenAt")-greatest(s."startedAt",win.since))/3600 AS hours
+      FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId" CROSS JOIN win
+      WHERE COALESCE(s."endedAt",s."lastSeenAt") > s."startedAt" AND COALESCE(s."endedAt",s."lastSeenAt") > win.since
     )
     SELECT stats.*,
       $3::int AS days,
+      (SELECT count(*)::int FROM tasks WHERE status='done' AND cycle IS NULL) AS "doneWithoutStart",
       COALESCE((SELECT json_agg(h ORDER BY h.hours DESC) FROM (
-        -- Sessões são o registro de tempo por agente: início, último sinal e fim.
-        SELECT s.agent,count(DISTINCT s."taskId")::int AS tasks,
-          round((sum(extract(epoch FROM COALESCE(s."endedAt",s."lastSeenAt")-s."startedAt"))/3600)::numeric,2)::float8 AS hours
-        FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId"
-        WHERE s."startedAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
-        GROUP BY s.agent
+        SELECT agent,count(DISTINCT "taskId")::int AS tasks,count(*)::int AS sessions,
+          round(sum(hours)::numeric,2)::float8 AS hours,
+          round(sum((usage->>'costUsd')::numeric),6)::float8 AS "costUsd"
+        FROM runs GROUP BY agent
       ) h),'[]') AS "agentHours",
+      COALESCE((SELECT json_agg(h) FROM (
+        SELECT client,environment,count(DISTINCT "taskId")::int AS tasks,count(*)::int AS sessions,
+          round(sum(hours)::numeric,2)::float8 AS hours
+        FROM runs GROUP BY client,environment
+      ) h),'[]') AS "byOrigin",
+      COALESCE((SELECT json_agg(h ORDER BY h.hours DESC) FROM (
+        SELECT model,count(DISTINCT "taskId")::int AS tasks,count(*)::int AS sessions,
+          round(sum(hours)::numeric,2)::float8 AS hours
+        FROM runs GROUP BY model
+      ) h),'[]') AS "byModel",
+      (SELECT json_build_object('sessions',count(*),'withUsage',count(usage)) FROM runs) AS "usageCoverage",
+      (SELECT json_build_object(
+          'todo',round(avg(todo)::numeric,2)::float8,
+          'doing',round(avg(doing)::numeric,2)::float8,
+          'review',round(avg(review)::numeric,2)::float8,
+          'sample',count(*)) FROM spent) AS "stageHours",
+      (SELECT json_build_object(
+          -- Retrabalho: a tarefa voltou para andamento depois de revisão ou conclusão.
+          'returns',count(*) FILTER (WHERE source IN ('review','done')),
+          'tasks',count(DISTINCT "taskId") FILTER (WHERE source IN ('review','done')))
+        FROM moves CROSS JOIN win WHERE stage IN ('doing','todo') AND at >= win.since) AS rework,
       (SELECT json_build_object(
           'handoffs',count(*) FILTER (WHERE "eventKind"='handoff'),
           'returns',count(*) FILTER (WHERE "eventKind"='return'),
@@ -90,7 +138,7 @@ export async function metrics(
             AND "createdAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
           WINDOW w AS (PARTITION BY "taskId" ORDER BY "createdAt")) x
       ) AS transfers,
-      (SELECT round(avg(hours)::numeric,2)::float8 FROM phases WHERE "toStatus"='review') AS "averageReviewHours",
+      (SELECT round((avg(extract(epoch FROM until-at))/3600)::numeric,2)::float8 FROM moves WHERE stage='review') AS "averageReviewHours",
       (SELECT count(*)::int FROM tasks t WHERE status<>'done' AND EXISTS (
         SELECT 1 FROM nexo_tasks dep JOIN nexo_tasks me ON me.id=t.id
         WHERE dep.id=ANY(me."dependsOn") AND (dep.status<>'done' OR dep."deletedAt" IS NOT NULL))) AS blocked,
@@ -168,8 +216,21 @@ export async function metrics(
       if (row.costUsd !== null) total.costUsd = Math.round(((total.costUsd ?? 0) + row.costUsd) * 1e6) / 1e6
     }
   }
+  // A origem segue a mesma regra da sessão: ambiente específico, depois o app do cliente.
+  const origins = new Map<string, Metrics['byOrigin'][number]>()
+  for (const { client, environment, ...row } of found.byOrigin) {
+    const origin = originOf(client, environment ?? undefined) ?? client
+    const total = origins.get(origin)
+    if (!total) origins.set(origin, { ...row, origin })
+    else {
+      total.sessions += row.sessions
+      total.tasks = Math.max(total.tasks, row.tasks)
+      total.hours = Math.round((total.hours + row.hours) * 100) / 100
+    }
+  }
   return {
     ...found,
+    byOrigin: [...origins.values()].sort((a, b) => b.hours - a.hours),
     usage: [...usage.values()].sort(
       (a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.outputTokens - a.outputTokens,
     ),

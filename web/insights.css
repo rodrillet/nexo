@@ -980,3 +980,58 @@
   color: var(--muted);
   font-size: 12.5px;
 }
+
+/* Execuções por agente, origem e modelo, e tempo médio por etapa. */
+.insights .in-runs .in-usage-row {
+  grid-template-columns: minmax(0, 1fr) 64px 84px 84px;
+}
+.insights .in-runs .in-usage-row:not(.in-usage-head) {
+  min-height: 36px;
+}
+.insights .in-runs .in-usage-row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.insights .in-run-group + .in-run-group {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+}
+.insights .in-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  text-wrap: pretty;
+}
+.insights .in-stage-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.insights .in-stage-row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.insights .in-stage-row > span:last-child {
+  text-align: right;
+}
+.insights .in-stage-row > i {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--item);
+  overflow: hidden;
+}
+.insights .in-stage-row > i > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text);
+}
