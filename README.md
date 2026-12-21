@@ -42,7 +42,14 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.9.0
+## Novidades da versão 0.10.0
+
+- **Tokens e custo**: no fim da conversa do Claude Code, o Nexo soma os tokens por modelo e mostra o total e o custo estimado no cartão e em Métricas, por tarefa, provedor e modelo.
+- **Hooks do Codex**: contexto do projeto no início da sessão e liberação no fim, como no Claude Code. Aprove os hooks no Codex com `/hooks`.
+- **Claude Desktop e Antigravity IDE**: o instalador de agentes registra o Nexo nos dois sem copiar JSON, e `mcp.cjs uninstall` desfaz a instalação em todos os clientes.
+- **Convites**: agente convidado volta a ler o brief em projeto com provedores restritos.
+
+### Versão 0.9.0
 
 - **Agentes agora**: faixa abaixo do quadro com os agentes do projeto, a tarefa de cada um e se a sessão está ativa, ausente ou parada.
 - **Hooks do Claude Code**: o instalador grava hooks que dão o contexto do projeto no início da conversa e liberam a sessão no fim, preservando os hooks que já existem.
