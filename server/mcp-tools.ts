@@ -58,7 +58,7 @@ export function createMcpServer(
     if (tool.readOnly) {
       if (name === 'get_brief' || name === 'get_context') {
         const client = server.server.getClientVersion()?.name.trim().slice(0, 120) || 'MCP'
-        await connection.store.checkRead(input as { agent?: string }, client)
+        await connection.store.checkRead(input as { agent?: string }, gate ? undefined : client)
       }
       return tool.run(connection.store, input)
     }
