@@ -600,6 +600,18 @@ export function Settings({
                   onChange={(v) => save({ density: v as Prefs['density'] })}
                 />
               </div>
+              <div className="field">
+                Contraste
+                <Select
+                  label="Contraste"
+                  value={prefs.contrast || 'normal'}
+                  items={[
+                    { value: 'normal', label: 'Normal' },
+                    { value: 'high', label: 'Alto' },
+                  ]}
+                  onChange={(v) => save({ contrast: v as Prefs['contrast'] })}
+                />
+              </div>
               <Toggle
                 text="Atualizar eventos do GitHub"
                 help="Consulta os repositórios vinculados a cada cinco minutos."

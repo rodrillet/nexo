@@ -1187,7 +1187,9 @@ input:not([type='file']),
 .board .slot:focus-within > .task {
   background: var(--raised);
   border-color: var(--strong);
-  box-shadow: 0 8px 18px -10px var(--shade);
+  box-shadow:
+    0 8px 18px -10px var(--shade),
+    inset 0 1px var(--edge-light);
 }
 .board .slot .task-top {
   gap: 6px;

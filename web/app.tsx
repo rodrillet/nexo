@@ -647,6 +647,7 @@ function App() {
           )
         }}
         data-density={prefs.density || 'normal'}
+        data-contrast={prefs.contrast || 'normal'}
         className={'app ' + (init.desktop ? 'desktop ' : '') + (sidebar ? '' : 'collapsed')}
         data-theme={theme}
       >
