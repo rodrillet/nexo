@@ -169,7 +169,7 @@ Em **Agentes MCP** (**⌘⇧M**), clique em **Instalar**, ou rode no Terminal:
 ~/Applications/Nexo.app/Contents/MacOS/node ~/Applications/Nexo.app/Contents/Resources/mcp.cjs install
 ```
 
-O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`.
+O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`. No Codex, a entrada `nexo` do `config.toml` recebe `env_vars` com as variáveis de sessão e ambiente (`ORCA_AGENT_SESSION_ID`, `T3CODE_THREAD_ID` e outras), porque o Codex só repassa ao servidor MCP as variáveis listadas ali.
 
 ### Conectar um cliente específico
 
