@@ -31,6 +31,7 @@ import {
 import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
+import { NeedsYou } from './needs-you'
 import { TaskCard, needs, requested, completion } from './task-card'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
@@ -594,6 +595,7 @@ export function Board({
           <Columns3 size={18} />
         </button>
       </div>
+      <NeedsYou p={p} tasks={tasks} run={run} open={open} actor={actor} />
       {filtered.length === 0 && tasks.length > 0 ? (
         <Empty title="Nenhuma tarefa com esses filtros">
           <button className="btn" onClick={clear}>
