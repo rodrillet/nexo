@@ -15,6 +15,8 @@ export function createMcpServer(
   gate?: ReturnType<typeof gateFor>,
   defaultModel?: string,
   environment?: string,
+  /** ID atual da conversa, quando ele pode mudar com o processo vivo (`/clear`, `/resume`). */
+  current?: () => string | undefined,
 ) {
   const processId = randomUUID()
   const server = new McpServer(
@@ -62,6 +64,7 @@ export function createMcpServer(
       }
       return tool.run(connection.store, input)
     }
+    externalId = current?.() ?? externalId
     const supplied = sessionId.optional().parse((input as { clientSessionId?: unknown })?.clientSessionId)
     if (supplied && externalId && externalId !== supplied) {
       throw Object.assign(new Error('Esta conexão já pertence a outra sessão. Abra uma nova conexão MCP.'), {

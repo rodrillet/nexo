@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { on } from 'node:events'
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { bind, bound, servers, type Proc } from '../server/conversation.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -261,6 +265,60 @@ test(
         await call(client, 'purge_project', { ...scope, version: archivedAgain.version, confirm: true })
         assert.deepEqual(await call(client, 'list_trash', scope), { projects: [], tasks: [] })
       })
+
+      // O hook da conversa grava o ID atual para o PID do servidor: vale mais que o
+      // ambiente de quando o processo nasceu e acompanha a troca de conversa (/clear).
+      const home = mkdtempSync(join(tmpdir(), 'nexo-conversa-'))
+      const client = new Client({ name: 'claude-code', version: '1.0.0' })
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ['--import', 'tsx', 'server/mcp.ts'],
+        env: {
+          NEXO_DATABASE_URL: url.href,
+          NEXO_SSH_HOST: '',
+          NEXO_HOME: home,
+          CLAUDE_CODE_SESSION_ID: 'conversa-do-ambiente',
+        },
+      })
+      try {
+        await client.connect(transport)
+        const project = await call<Project>(client, 'create_project', { key: 'CNV', name: 'Conversa' })
+        const started = async (title: string) => {
+          const task = await call<Task>(client, 'create_task', {
+            projectId: project.id,
+            title,
+            status: 'doing',
+            assignee: 'Ana',
+            actor: 'Ana',
+          })
+          const [run] = await call<Session[]>(client, 'list_sessions', {
+            projectId: project.id,
+            taskId: task.id,
+          })
+          return run.externalId
+        }
+        assert.equal(await started('Antes do hook'), 'conversa-do-ambiente')
+        // Arquivo de outro processo que teve o mesmo PID: anterior ao início deste, não vale.
+        bind(home, [transport.pid!], 'conversa-velha')
+        const old = new Date(Date.now() - 3600_000)
+        utimesSync(join(home, 'conversations', String(transport.pid)), old, old)
+        assert.equal(await started('Arquivo antigo'), 'conversa-do-ambiente')
+        bind(home, [transport.pid!], 'conversa-do-hook')
+        assert.equal(await started('Depois do hook'), 'conversa-do-hook')
+        bind(home, [transport.pid!], 'conversa-apos-clear')
+        assert.equal(await started('Depois do clear'), 'conversa-apos-clear')
+        assert.equal(bound(home, transport.pid!, 0), 'conversa-apos-clear')
+        assert.equal(bound(home, 1, 0), undefined)
+        // Processo que já saiu perde o arquivo na próxima gravação.
+        writeFileSync(join(home, 'conversations', '999999999'), 'x')
+        bind(home, [transport.pid!], 'conversa-apos-clear')
+        assert.deepEqual(readdirSync(join(home, 'conversations')), [String(transport.pid)])
+        bind(home, [transport.pid!], 'id inválido\n')
+        assert.equal(bound(home, transport.pid!, 0), 'conversa-apos-clear')
+      } finally {
+        await client.close()
+        rmSync(home, { recursive: true, force: true })
+      }
     } finally {
       try {
         await db.query('DROP SCHEMA IF EXISTS ' + namespace + ' CASCADE')
@@ -270,3 +328,34 @@ test(
     }
   },
 )
+
+test('o hook liga a conversa só ao servidor do Nexo aberto pelo mesmo cliente', () => {
+  const script = '/Apps/Nexo.app/Contents/Resources/mcp.cjs'
+  const p = (pid: number, ppid: number, command: string): Proc => ({ pid, ppid, started: 0, command })
+  const list = [
+    p(1, 0, '/sbin/launchd'),
+    p(10, 1, '/Applications/Orca.app/Contents/MacOS/orca-provider-exec'),
+    p(20, 10, '/Users/x/.local/bin/claude --resume'),
+    p(21, 20, '/Apps/Nexo.app/Contents/MacOS/node ' + script),
+    p(22, 20, 'node /outro/servidor/mcp.cjs'),
+    p(23, 20, '/Apps/Nexo.app/Contents/MacOS/node ' + script + ' hook'),
+    p(30, 20, '/bin/zsh -c codex exec'),
+    p(40, 30, '/opt/homebrew/bin/codex exec --cd /repo/claude'),
+    p(41, 40, '/Apps/Nexo.app/Contents/MacOS/node ' + script),
+    p(42, 40, '/bin/sh -c hook'),
+    p(43, 42, '/Apps/Nexo.app/Contents/MacOS/node ' + script + ' hook --client codex'),
+    // Outra conversa do Claude Code, com o próprio servidor.
+    p(50, 10, 'claude'),
+    p(51, 50, '/Apps/Nexo.app/Contents/MacOS/node ' + script),
+  ]
+  const pids = (from: number, client: 'claude' | 'codex') => {
+    const { owner, found } = servers(list, from, client, script)
+    return [owner, found.map((x) => x.pid)]
+  }
+  assert.deepEqual(pids(23, 'claude'), [20, [21]])
+  // Codex aberto de dentro do Claude Code: só o servidor do próprio Codex.
+  assert.deepEqual(pids(43, 'codex'), [40, [41]])
+  // Sem o cliente esperado entre os ancestrais, nada é ligado.
+  assert.deepEqual(pids(23, 'codex'), [undefined, []])
+  assert.deepEqual(pids(999, 'claude'), [undefined, []])
+})

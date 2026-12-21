@@ -255,6 +255,10 @@ Para economizar tokens quando o agente já conhece a tarefa, envie `compact: tru
 
 Na aba **Sessões** do cartão, `processId` identifica a conexão MCP, `id` identifica a execução daquela tarefa e `externalId` guarda o identificador real da conversa quando disponível. Informe esse dado em `clientSessionId` ao usar `claim_next`, `create_task`, `update_task` ou `add_note`. No stdio, o Nexo também consulta `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` e `CLAUDE_CODE_SESSION_ID`; quando uma delas chega ao processo, omita `clientSessionId`. Se o cliente não fornecer o identificador, omita o campo. O ambiente da sessão (Orca, T3 Code, Claude Desktop ou Terminal) aparece ao lado do cliente.
 
+Com os hooks instalados, o `SessionStart` também grava o ID atual da conversa para o servidor stdio aberto pelo mesmo cliente, em `conversations/<PID do servidor>` na pasta de dados do Nexo. O servidor lê esse arquivo a cada escrita, então o ID certo chega mesmo quando o cliente não repassa a variável (Codex) ou quando a conversa muda no mesmo processo (`/clear`, `/resume`). `NEXO_CLIENT_SESSION_ID`, quando definida, continua valendo acima disso.
+
+Depois de atualizar o app, conversas que já estavam abertas seguem com o servidor MCP da versão anterior até reconectar em `/mcp` ou abrir nova conversa. Se esse servidor for anterior à 0.8.0, as sessões ficam sem ID e os hooks de fim de conversa não liberam nem gravam uso. O hook de início avisa quando encontra um servidor mais antigo que o app instalado.
+
 O sinal de presença é renovado a cada 20 segundos. A reserva expira após 75 segundos sem sinal. Em HTTP, dois minutos sem requisições interrompem a renovação. A presença indica uma conexão recente. A tarefa e o histórico permanecem no banco depois que a conexão termina.
 
 Use o identificador real em `model` quando disponível. Em stdio, `NEXO_MODEL` define o padrão do processo. Se mudar de modelo, informe o novo valor na próxima ação. Consulte o [guia de sessões e handoff](docs/HANDOFF.md).
