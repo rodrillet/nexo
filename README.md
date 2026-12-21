@@ -169,7 +169,7 @@ Em **Agentes MCP** (**⌘⇧M**), clique em **Instalar**, ou rode no Terminal:
 ~/Applications/Nexo.app/Contents/MacOS/node ~/Applications/Nexo.app/Contents/Resources/mcp.cjs install
 ```
 
-O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`. No Codex, a entrada `nexo` do `config.toml` recebe `env_vars` com as variáveis de sessão e ambiente (`ORCA_AGENT_SESSION_ID`, `T3CODE_THREAD_ID` e outras), porque o Codex só repassa ao servidor MCP as variáveis listadas ali.
+O comando encontra Claude Code, Codex, Antigravity CLI, Gemini CLI e Cursor neste Mac, registra o servidor `nexo` em cada um, grava os [hooks do Claude Code](#hooks-do-claude-code) e grava um bloco gerenciado `<!-- nexo:agents -->` em `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` e `~/.gemini/GEMINI.md` para que os agentes usem sempre o Nexo para gerir tarefas. Rodar de novo não duplica nada; o restante desses arquivos é preservado. Ajuste o caminho se o app estiver em `/Applications`. No Codex, a entrada `nexo` do `config.toml` recebe `env_vars` com as variáveis de sessão e ambiente (`ORCA_AGENT_SESSION_ID`, `T3CODE_THREAD_ID` e outras), porque o Codex só repassa ao servidor MCP as variáveis listadas ali.
 
 ### Conectar um cliente específico
 
@@ -282,6 +282,8 @@ nexo brief --agent Lua --short    # uma linha, para statusline
 nexo note --agent Lua "Migração validada"
 git diff --stat | nexo note --agent Lua --analysis -
 nexo release --agent Lua          # libera a sessão ao fim da conversa
+nexo open NEX-12                  # abre o cartão no app (nexo open NEX abre o projeto)
+nexo hooks install                # hooks do Claude Code; nexo hooks remove desfaz
 ```
 
 - O projeto vem do repositório git da pasta atual. Informe `--project CHAVE` ou `NEXO_PROJECT` fora de um repositório. O agente vem de `--agent` ou `NEXO_AGENT`.
@@ -289,6 +291,16 @@ nexo release --agent Lua          # libera a sessão ao fim da conversa
 - `brief` só consulta: não reserva tarefa nem cria sessão. A CLI não assume tarefas; isso continua com `claim_next` no MCP.
 - `release` só encerra a sessão da mesma conversa. A CLI lê o ID da conversa em `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` ou `CLAUDE_CODE_SESSION_ID`, e ele precisa ser o `externalId` da sessão ativa. Uma nota da mesma conversa entra nessa sessão, sem abrir outra.
 - Código de saída: `0` feito, `1` recusado, `2` Nexo fechado ou chave ausente. Em hooks, trate `2` como aviso para não interromper a conversa.
+- `open` monta o link `nexo://task/CHAVE-N` ou `nexo://project/CHAVE` e o entrega ao macOS. Só aceita chave nesse formato.
+
+### Hooks do Claude Code
+
+`mcp.cjs install` (ou só `nexo hooks install`) grava dois hooks em `~/.claude/settings.json`:
+
+- **SessionStart**: em um repositório vinculado a um projeto, o Claude Code recebe como contexto um resumo curto, com a chave do projeto, as regras, as tarefas em andamento e a próxima da fila. Nada é reservado.
+- **SessionEnd**: libera a sessão que a própria conversa deixou ativa, pelo `session_id` do evento. Responsável e etapas ficam como estão. O trabalho segue em processo solto, porque o Claude Code dá 1,5 s para os hooks de fim de sessão.
+
+O hook `Stop` fica de fora de propósito: ele dispara ao fim de cada resposta e encerraria a sessão no meio do trabalho. Os hooks do Nexo terminam com o marcador `# nexo-hooks`; instalar de novo troca só essas entradas, e `nexo hooks remove` tira só elas. Os demais hooks e ajustes do arquivo são preservados, com a mesma indentação. Se `settings.json` não for um JSON válido, o instalador avisa e não mexe nele. Fora de um projeto do Nexo, com o app fechado ou em qualquer erro, o hook sai em silêncio e não atrasa a conversa.
 
 ## GitHub
 

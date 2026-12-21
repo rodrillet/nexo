@@ -17,7 +17,13 @@ async function install() {
   const results = await installAgents({ command: process.execPath, args: [join(__dirname, 'mcp.cjs')] })
   for (const r of results)
     console.log(
-      [r.client.padEnd(16), labels[r.mcp], r.instructions && '· instrução ' + r.instructions, r.detail]
+      [
+        r.client.padEnd(16),
+        labels[r.mcp],
+        r.instructions && '· instrução ' + r.instructions,
+        r.hooks && '· hooks ' + r.hooks,
+        r.detail,
+      ]
         .filter(Boolean)
         .join(' '),
     )

@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
   codexEnvVars,
+  hookCommand,
   installAgents,
+  installHooks,
   instructions,
+  removeHooks,
   withBlock,
   withEnvVars,
+  withHooks,
 } from '../server/agents-install.js'
 
 test('o bloco de instrução entra uma vez e preserva o texto do usuário', () => {
@@ -138,4 +142,125 @@ test('instalar no Codex libera as variáveis de sessão e não repete na segunda
   writeFileSync(config, written.replace(/^env_vars.*\n/m, ''))
   assert.equal((await codex()).mcp, 'installed')
   assert.equal(readFileSync(config, 'utf8'), written)
+})
+
+test('hooks do Nexo entram uma vez em settings.json e saem sem levar os do usuário', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'nexo-hooks-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const file = join(home, '.claude', 'settings.json')
+  const command = hookCommand({ command: '/Apps do João/node', args: ['/app/mcp.cjs'] })
+  assert.equal(command, "'/Apps do João/node' '/app/mcp.cjs' 'hook' # nexo-hooks")
+
+  // Sem arquivo: remover não cria nada; instalar cria só o necessário.
+  assert.equal(removeHooks(file), 'current')
+  assert.equal(installHooks(file, command), 'updated')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command, timeout: 10 }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command, timeout: 5 }] }],
+    },
+  })
+  assert.equal(removeHooks(file), 'updated')
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {})
+
+  const mine = {
+    env: { EDITOR: 'vim' },
+    hooks: {
+      SessionStart: [
+        { matcher: 'startup', hooks: [{ type: 'command', command: '/bin/meu-inicio' }] },
+        { hooks: [{ type: 'command', command: '/bin/outro', timeout: 3 }] },
+      ],
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '/bin/guarda' }] }],
+      Stop: [{ hooks: [{ type: 'command', command: '/bin/fim' }] }],
+    },
+    statusLine: { type: 'command', command: '/bin/linha' },
+  }
+  const original = JSON.stringify(mine, null, 4) + '\n'
+  writeFileSync(file, original)
+  chmodSync(file, 0o640)
+  assert.equal(installHooks(file, command), 'updated')
+  const text = readFileSync(file, 'utf8')
+  const after = JSON.parse(text)
+  assert.match(text, /^\{\n {4}"env"/)
+  assert.equal(statSync(file).mode & 0o777, 0o640)
+  assert.deepEqual(Object.keys(after), ['env', 'hooks', 'statusLine'])
+  assert.deepEqual(Object.keys(after.hooks), ['SessionStart', 'PreToolUse', 'Stop', 'SessionEnd'])
+  assert.deepEqual(after.hooks.SessionStart.slice(0, 2), mine.hooks.SessionStart)
+  assert.deepEqual(after.hooks.SessionStart[2], { hooks: [{ type: 'command', command, timeout: 10 }] })
+  assert.deepEqual(after.hooks.PreToolUse, mine.hooks.PreToolUse)
+  assert.deepEqual(after.hooks.Stop, mine.hooks.Stop)
+
+  // De novo não repete; app em outro caminho troca o comando em vez de somar.
+  assert.equal(installHooks(file, command), 'current')
+  assert.equal(readFileSync(file, 'utf8'), text)
+  const moved = hookCommand({ command: '/novo/node', args: ['/novo/mcp.cjs'] })
+  assert.equal(installHooks(file, moved), 'updated')
+  const again = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(again.hooks.SessionStart.length, 3)
+  assert.equal(again.hooks.SessionStart[2].hooks[0].command, moved)
+  assert.equal(again.hooks.SessionEnd.length, 1)
+
+  // Remover devolve o arquivo do usuário, byte a byte.
+  assert.equal(removeHooks(file), 'updated')
+  assert.equal(readFileSync(file, 'utf8'), original)
+  assert.equal(removeHooks(file), 'current')
+
+  // Hook do Nexo dentro de um grupo do usuário: só ele sai.
+  const shared = withHooks(
+    JSON.stringify({
+      hooks: {
+        SessionEnd: [
+          {
+            hooks: [
+              { type: 'command', command: '/bin/meu' },
+              { type: 'command', command },
+            ],
+          },
+        ],
+      },
+    }),
+  )
+  assert.deepEqual(JSON.parse(shared).hooks.SessionEnd, [
+    { hooks: [{ type: 'command', command: '/bin/meu' }] },
+  ])
+
+  // Arquivo que não dá para ler com segurança fica como está.
+  for (const broken of ['{ "hooks": ', '[]', '{"hooks": []}', '{"hooks": {"Stop": {}}}']) {
+    writeFileSync(file, broken)
+    assert.throws(() => installHooks(file, command))
+    assert.throws(() => removeHooks(file))
+    assert.equal(readFileSync(file, 'utf8'), broken)
+  }
+})
+
+test('instalar no Claude Code grava os hooks e segue mesmo com settings.json quebrado', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'nexo-agents-hooks-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  mkdirSync(join(home, '.claude'))
+  writeFileSync(join(bin, 'claude'), '#!/bin/bash\nexit 0\n')
+  chmodSync(join(bin, 'claude'), 0o755)
+  const file = join(home, '.claude', 'settings.json')
+  const kept = { hooks: { Stop: [{ hooks: [{ type: 'command', command: '/bin/fim' }] }] } }
+  writeFileSync(file, JSON.stringify(kept, null, 2) + '\n')
+  const server = { command: '/app/node', args: ['/app/mcp.cjs'] }
+  const env = { home, path: bin + ':/usr/bin:/bin' }
+  const claude = async () => (await installAgents(server, env)).find((r) => r.client === 'Claude Code')!
+
+  assert.equal((await claude()).hooks, file + ' · updated')
+  const settings = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(settings.hooks.Stop, kept.hooks.Stop)
+  assert.equal(
+    settings.hooks.SessionStart[0].hooks[0].command,
+    "'/app/node' '/app/mcp.cjs' 'hook' # nexo-hooks",
+  )
+  assert.equal((await claude()).hooks, file + ' · current')
+
+  writeFileSync(file, '{ quebrado')
+  const failed = await claude()
+  assert.equal(failed.hooks, file + ' · failed')
+  assert.match(failed.detail!, /^hooks: /)
+  assert.match(failed.instructions!, /CLAUDE\.md/)
+  assert.equal(readFileSync(file, 'utf8'), '{ quebrado')
 })
