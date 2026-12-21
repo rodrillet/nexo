@@ -42,7 +42,14 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.8.0
+## Novidades da versão 0.9.0
+
+- **Agentes agora**: faixa abaixo do quadro com os agentes do projeto, a tarefa de cada um e se a sessão está ativa, ausente ou parada.
+- **Hooks do Claude Code**: o instalador grava hooks que dão o contexto do projeto no início da conversa e liberam a sessão no fim, preservando os hooks que já existem.
+- **`nexo open`**: `nexo open NEX-12` abre o cartão no app pela linha de comando.
+- **Codex**: o instalador libera no `config.toml` as variáveis de sessão e ambiente, e o Nexo passa a reconhecer o ambiente do agente também no Codex.
+
+### Versão 0.8.0
 
 - **Regras do projeto**: lista curta de regras que todo agente recebe no brief; o botão **Regras** no quadro mostra, adiciona e remove.
 - **Precisa de você**: faixa no topo do quadro com os pedidos de intervenção, para responder e resolver sem abrir a tarefa, e contador na barra lateral.
