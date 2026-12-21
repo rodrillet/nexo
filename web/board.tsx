@@ -40,7 +40,7 @@ import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
 import { AgentsLive } from './agents-live'
 import { NeedsYou, Stalled, stalledRows } from './needs-you'
-import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
+import { TaskCard, needs, requested, completion, trails, type AgentState, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
 import { runAt } from './trace'
 import { sequences } from './commands'
@@ -62,6 +62,8 @@ export type BoardProps = {
   manage: () => void
   mine: boolean
   resetMine: () => void
+  /** Tarefa com o detalhe aberto, para destacar o cartão. */
+  openId?: string
 }
 const sorts = [
   'Fila manual',
@@ -138,6 +140,7 @@ export function Board({
   manage,
   mine,
   resetMine,
+  openId,
 }: BoardProps) {
   const { sessions, git, desktopId, recipients } = useWorkspace()
   // Movimento otimista: o cartão fica no destino enquanto a gravação não volta.
@@ -159,6 +162,18 @@ export function Board({
       origins.set(s.taskId, s)
   }
   const paths = trails(sessions)
+  // Estado do agente no cartão: pedido aberto, sessão calada há mais de 30 minutos ou andando.
+  const seenAt = new Map<string, number>()
+  for (const s of sessions)
+    if (s.active) seenAt.set(s.taskId, Math.max(seenAt.get(s.taskId) ?? 0, Date.parse(s.lastSeenAt)))
+  const stateOf = (t: Task): AgentState | undefined =>
+    !seenAt.has(t.id)
+      ? undefined
+      : t.intervention
+        ? 'needs'
+        : Date.now() - seenAt.get(t.id)! > 30 * 60_000
+          ? 'silent'
+          : 'running'
   const counts = new Map<string, number>()
   const pulls = new Map<string, CardPull & { at: string }>()
   for (const e of git) {
@@ -1073,6 +1088,8 @@ export function Board({
                         gitEvents={counts.get(t.id)}
                         trail={paths.get(t.id)}
                         pull={pulls.get(t.id)}
+                        agentState={stateOf(t)}
+                        opened={openId === t.id}
                         bookmarked={bookmarks.includes(t.id)}
                         picked={picked.includes(t.id)}
                         moving={moving?.id === t.id}

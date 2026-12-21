@@ -79,6 +79,21 @@ const pulls: Record<string, [label: string, tone: string]> = {
   closed: ['PR fechado', 'red'],
 }
 
+export type AgentState = 'running' | 'needs' | 'silent'
+// Cada estado tem forma própria, além da cor, e um texto para a dica e o leitor de tela.
+const agentStates = {
+  running: ['Em execução', 'green', undefined],
+  needs: ['Aguardando você', 'amber', CircleAlert],
+  silent: ['Sem sinal há mais de 30 min', 'muted', Clock3],
+} as const
+/** Etapas visíveis na trilha: acima de 7, as do meio viram um nó "+N". */
+export function trackNodes<T>(steps: T[], max = 7): (T | number)[] {
+  if (steps.length <= max) return steps
+  const head = Math.ceil((max - 1) / 2),
+    tail = max - 1 - head
+  return [...steps.slice(0, head), steps.length - head - tail, ...steps.slice(steps.length - tail)]
+}
+
 export interface TaskCardProps {
   t: Task
   p: Project
@@ -93,6 +108,10 @@ export interface TaskCardProps {
   /** Eventos do GitHub vinculados; undefined quando não há nenhum. */
   gitEvents: number | undefined
   pull?: CardPull
+  /** Estado da sessão viva: andando, esperando resposta ou sem sinal há mais de 30 minutos. */
+  agentState?: AgentState
+  /** O detalhe desta tarefa está aberto. */
+  opened?: boolean
   bookmarked: boolean
   picked: boolean
   moving: boolean
@@ -121,6 +140,8 @@ export function TaskCard({
   trail = [],
   gitEvents,
   pull,
+  agentState,
+  opened,
   bookmarked,
   picked,
   moving,
@@ -142,7 +163,19 @@ export function TaskCard({
     pr = pull && (pulls[pull.state] || [pull.state, 'muted']),
     check = pull?.checks && verified[pull.checks],
     Check = check && check[2],
-    others = [...new Set(trail.map((h) => h.agent))].filter((a) => a !== t.assignee && a !== last)
+    others = [...new Set(trail.map((h) => h.agent))].filter((a) => a !== t.assignee && a !== last),
+    current = t.steps.findIndex((x) => !x.done),
+    state = agentStates[agentState ?? 'running'],
+    StateIcon = state[2],
+    // Linha de prova: o que comprova o trabalho de uma tarefa em revisão ou concluída.
+    proof =
+      t.status === 'review' || t.status === 'done'
+        ? pull
+          ? pull.ref + (check ? ' · ' + check[0].toLowerCase() : '')
+          : gitEvents
+            ? gitEvents + (gitEvents === 1 ? ' evento no GitHub' : ' eventos no GitHub')
+            : ''
+        : ''
   return (
     <div className="slot">
       <button
@@ -173,6 +206,7 @@ export function TaskCard({
           'task',
           picked ? 'picked' : '',
           moving ? 'moving' : '',
+          opened ? 'opened' : '',
           landed ? 'landed' : '',
           before ? 'before' : '',
           t.status === 'done' ? 'finished' : '',
@@ -236,6 +270,23 @@ export function TaskCard({
                 <i>
                   <i style={{ width: (100 * done) / t.steps.length + '%' }} />
                 </i>
+                {/* Trilha de etapas: aparece com o ponteiro sobre o contador ou com o cartão em foco. */}
+                <span className="step-track" aria-hidden>
+                  <span className="step-nodes">
+                    {trackNodes(t.steps.map((s, i) => ({ ...s, i }))).map((n) =>
+                      typeof n === 'number' ? (
+                        <b key="more">+{n}</b>
+                      ) : (
+                        <i key={n.i} className={n.done ? 'done' : n.i === current ? 'current' : ''} />
+                      ),
+                    )}
+                  </span>
+                  <span className="step-name">
+                    {current < 0
+                      ? 'Todas as etapas concluídas'
+                      : 'Etapa ' + (current + 1) + ' · ' + t.steps[current].title}
+                  </span>
+                </span>
               </small>
             )}
             {pull && pr ? (
@@ -294,12 +345,29 @@ export function TaskCard({
               {origin}
             </small>
           )}
-          {live && <i className="running" title={'Em execução · ' + last} />}
+          {live &&
+            (StateIcon ? (
+              <span
+                className={'agent-state ' + state[1]}
+                role="img"
+                aria-label={state[0]}
+                title={state[0] + ' · ' + last}
+              >
+                <StateIcon size={13} />
+              </span>
+            ) : (
+              <i className="running" role="img" aria-label={state[0]} title={state[0] + ' · ' + last} />
+            ))}
         </div>
         {isList ? (
           <Metadata t={t} notes={note} />
         ) : (
           <div className="metadata">
+            {proof && (
+              <span className="proof" title={'Prova do trabalho · ' + proof}>
+                {proof}
+              </span>
+            )}
             {t.elapsedSeconds > 0 && <Timer size={13} />}{' '}
             {t.dueDate && (
               <span className={overdue ? 'overdue' : ''} title={'Prazo · ' + date(t.dueDate, true)}>

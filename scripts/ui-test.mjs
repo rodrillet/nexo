@@ -314,6 +314,16 @@ try {
       )
       await refresh()
       await card.getByRole('img', { name: 'Verificações falharam' }).waitFor()
+      // Com etiqueta, etapas, PR e comentários, nada é cortado: a linha quebra inteira.
+      assert.ok(
+        await card.locator('.tags .label').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        'etiqueta cortada',
+      )
+      // A trilha de etapas abre com o ponteiro sobre o contador e nomeia a etapa atual.
+      await card.locator('.step-ratio').hover()
+      await card.locator('.step-track').getByText('Etapa 3 · Simular reentregas').waitFor()
+      assert.equal(await card.locator('.step-nodes > i.done').count(), 2)
+      await shot('card-track')
       await shot('checks')
       await db.query(
         `UPDATE nexo_github_events SET checks=NULL,metadata='{"draft":false,"tests":true}' WHERE "taskId"=$1`,
@@ -559,6 +569,9 @@ try {
       await running.getByText('Agente', { exact: true }).waitFor()
       await running.getByText(/· Orca$/).waitFor()
       await running.getByText(created.title).waitFor()
+      // O cartão mostra o estado do agente com sessão viva.
+      const liveCard = page.locator('[data-card]').filter({ hasText: created.title })
+      await liveCard.getByRole('img', { name: 'Em execução' }).waitFor()
       await shot('agents-live')
       await button('Sessões ativas').click()
       await page.locator('.session-task').first().click()
