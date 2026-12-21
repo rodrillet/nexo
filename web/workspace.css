@@ -2949,3 +2949,71 @@ kbd,
   align-items: center;
   gap: 5px;
 }
+/* Texto do detalhe editado no lugar. */
+.inline-text {
+  border-radius: 7px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  cursor: text;
+}
+.inline-text:hover:not([aria-disabled='true']) {
+  background: var(--hover);
+}
+.inline-text:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.inline-text > p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.inline-edit {
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+.title-edit {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  height: 40px;
+}
+.label-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.add-label input {
+  width: 128px;
+  height: 32px;
+  font-size: 13px;
+}
+.att-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.att-list li > input[type='checkbox'] {
+  width: auto;
+  margin: 12px 0 0 6px;
+  opacity: 0.45;
+}
+.att-list li:hover > input,
+.att-list li.picked > input,
+.att-list li > input:focus-visible {
+  opacity: 1;
+}
+.att-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: auto 8px 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+}
+.att-bulk strong {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
