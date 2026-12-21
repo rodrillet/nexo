@@ -364,6 +364,98 @@ try {
     assert.equal(await scroll.getAttribute('data-hide'), null)
     await page.keyboard.press('Escape')
     console.log('Exibição: agrupar, esconder propriedade, arrastar entre grupos, lembrar e voltar OK')
+    {
+      // Visões salvas: guardar filtros e exibição com nome, alterar, voltar, reordenar e excluir.
+      const filterButton = page.locator('.filter-box:not(.display-box)>button')
+      const saveView = async (name) => {
+        await filterButton.click()
+        await page.getByRole('button', { name: 'Salvar como visão na barra lateral' }).click()
+        await page.getByLabel('Nome da visão').fill(name)
+        await page.getByRole('button', { name: 'Salvar visão', exact: true }).click()
+        await page.locator('aside [data-view]').filter({ hasText: name }).waitFor()
+      }
+      await filterButton.click()
+      await page.locator('.filter-box .checks').first().getByRole('button', { name: 'Alta' }).click()
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+      await displayMenu.getByRole('button', { name: 'Prioridade', exact: true }).first().click()
+      await page.keyboard.press('Escape')
+      await saveView('Só alta')
+      const bar = page.locator('.view-bar')
+      await bar.getByText('Só alta').waitFor()
+      assert.equal(await bar.getByText('alterada').count(), 0)
+      await shot('views')
+      // Mudar o quadro marca a visão como alterada; Voltar restaura o que foi salvo.
+      await page.locator('.filter-chips button').first().click()
+      await bar.getByText('alterada').waitFor()
+      await bar.getByRole('button', { name: 'Voltar' }).click()
+      await page.locator('.filter-chips button').filter({ hasText: 'Alta' }).waitFor()
+      await bar.getByText('alterada').waitFor({ state: 'detached' })
+      // Salvar alterações grava o estado novo na mesma visão.
+      await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+      await displayMenu.getByRole('button', { name: 'Responsável', exact: true }).click()
+      await page.keyboard.press('Escape')
+      await bar.getByRole('button', { name: 'Salvar alterações' }).click()
+      await bar.getByText('alterada').waitFor({ state: 'detached' })
+      await bar.getByRole('button', { name: 'Sair da visão' }).click()
+      await page.locator('.toolbar>.clear').click()
+      await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+      await displayMenu.getByRole('button', { name: 'Voltar ao padrão' }).click()
+      await page.keyboard.press('Escape')
+      await saveView('Tudo aberto')
+      await bar.getByRole('button', { name: 'Sair da visão' }).click()
+      // A visão reabre com os mesmos filtros e agrupamento, inclusive depois de recarregar.
+      await page.reload()
+      await page
+        .locator('aside [data-view]')
+        .filter({ hasText: 'Só alta' })
+        .getByRole('button')
+        .first()
+        .click()
+      await page.locator('.board-scroll[data-group="assignee"]').waitFor()
+      await page.locator('.filter-chips button').filter({ hasText: 'Alta' }).waitFor()
+      // Arrastar troca a ordem na barra lateral.
+      await page
+        .locator('aside [data-view]')
+        .filter({ hasText: 'Tudo aberto' })
+        .dragTo(page.locator('aside [data-view]').filter({ hasText: 'Só alta' }))
+      await page.waitForFunction(
+        () => document.querySelector('aside [data-view]')?.textContent?.includes('Tudo aberto') ?? false,
+      )
+      // Link nexo://view abre a visão; renomear e excluir pela barra lateral.
+      const viewId = await page
+        .locator('aside [data-view]')
+        .filter({ hasText: 'Tudo aberto' })
+        .getAttribute('data-view')
+      await page.evaluate(
+        (d) => window.dispatchEvent(new CustomEvent('nexo-open', { detail: d })),
+        'view/' + viewId,
+      )
+      await page.locator('.board-scroll[data-group="stage"]').waitFor()
+      await bar.getByText('Tudo aberto').waitFor()
+      for (const [name, action] of [
+        ['Tudo aberto', 'Renomear'],
+        ['Abertas agora', 'Excluir visão'],
+        ['Só alta', 'Excluir visão'],
+      ]) {
+        await page.getByRole('button', { name: 'Opções da visão ' + name, exact: true }).click()
+        await page.getByRole('menuitem', { name: action }).click()
+        if (action === 'Renomear') {
+          await page.getByLabel('Nome da visão').fill('Abertas agora')
+          await page.keyboard.press('Enter')
+          await page.locator('aside [data-view]').filter({ hasText: 'Abertas agora' }).waitFor()
+        }
+      }
+      await page.locator('aside [data-view]').waitFor({ state: 'detached' })
+      await bar.waitFor({ state: 'detached' })
+      await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+      if (await displayMenu.getByRole('button', { name: 'Voltar ao padrão' }).count())
+        await displayMenu.getByRole('button', { name: 'Voltar ao padrão' }).click()
+      await page.keyboard.press('Escape')
+      if (await page.locator('.toolbar>.clear').count()) await page.locator('.toolbar>.clear').click()
+      await page.locator('.board-scroll[data-group="stage"]').waitFor()
+      console.log('Visões: salvar, alterar, voltar, reabrir, reordenar, link, renomear e excluir OK')
+    }
     // Sinal de verificação do PR no cartão: resultado dos checks ou testes registrados no PR.
     const db = new pg.Client({ connectionString: process.env.NEXO_TEST_DATABASE_URL })
     await db.connect()

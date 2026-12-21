@@ -33,6 +33,37 @@ const settings = z.object({
       }),
     )
     .optional(),
+  saved: z
+    .array(
+      z
+        .object({
+          id: z.string().regex(/^[a-z0-9]{6,16}$/),
+          name: z.string().trim().min(1).max(60),
+          projectId: z.uuid().optional(),
+          filter: z
+            .object({
+              priority: z.array(z.string().max(16)).max(8),
+              label: z.array(z.string().max(64)).max(50),
+              special: z.array(z.string().max(64)).max(20),
+              scope: z.string().max(16),
+              agent: z.string().max(120),
+            })
+            .strict(),
+          layout: z
+            .object({
+              view: z.enum(['board', 'list']),
+              group: z.enum(['stage', 'assignee', 'priority', 'origin', 'situation']),
+              sort: z.string().max(40),
+              hidden: z.array(z.string().max(16)).max(16),
+              done: z.enum(['all', 'week', 'none']),
+              empty: z.boolean(),
+            })
+            .strict(),
+        })
+        .strict(),
+    )
+    .max(40)
+    .optional(),
   theme: z.enum(['dark', 'light', 'system']).optional(),
   layouts: z
     .record(
