@@ -2,21 +2,22 @@
 name: 'Nexo'
 description: 'Aplicativo de projetos e tarefas para macOS, com agentes conectados por MCP.'
 colors:
-  base: '#0a0a0a'
-  side: '#0d0d0d'
-  card: '#171717'
-  raised: '#1e1e1e'
-  hover: '#242424'
-  item: '#202020'
-  edge: '#1c1c1c'
-  border: '#2c2c2c'
-  strong: '#4d4d4d'
+  canvas: '#090909'
+  base: '#131313'
+  side: '#171717'
+  card: '#212121'
+  raised: '#282828'
+  hover: '#2e2e2e'
+  item: '#2a2a2a'
+  edge: 'rgba(255, 255, 255, 0.07)'
+  border: 'rgba(255, 255, 255, 0.13)'
+  strong: 'rgba(255, 255, 255, 0.3)'
   ink: '#ededed'
-  text: '#c6c6c6'
-  muted: '#a0a0a0'
-  dim: '#8f8f8f'
+  text: '#c8c8c8'
+  muted: '#a6a6a6'
+  dim: '#999999'
   primary: '#ededed'
-  selected: '#242424'
+  selected: '#2c2c2c'
   accent: '#b09dff'
   green: '#53d89e'
   yellow: '#f3b751'
@@ -24,21 +25,22 @@ colors:
   blue: '#80aefd'
   pink: '#ee93c3'
   teal: '#61d6cc'
-  light-base: '#fafafa'
-  light-side: '#f4f4f4'
+  light-canvas: '#ededed'
+  light-base: '#fcfcfc'
+  light-side: '#f5f5f5'
   light-card: '#fff'
   light-item: '#e9e9e9'
   light-raised: '#fff'
   light-hover: '#ececec'
-  light-edge: '#e6e6e6'
-  light-border: '#dadada'
-  light-strong: '#b0b0b0'
+  light-edge: 'rgba(0, 0, 0, 0.08)'
+  light-border: 'rgba(0, 0, 0, 0.14)'
+  light-strong: 'rgba(0, 0, 0, 0.32)'
   light-ink: '#171717'
   light-text: '#404040'
   light-muted: '#5e5e5e'
   light-dim: '#626262'
   light-primary: '#171717'
-  light-selected: '#e7e7e7'
+  light-selected: '#e2e2e2'
   light-accent: '#6244ce'
   light-green: '#0c6b47'
   light-yellow: '#855403'
@@ -48,10 +50,10 @@ colors:
   light-teal: '#006965'
   primary-hover: '#d6d6d6'
   light-primary-hover: '#303030'
-  surface: '#101010'
-  light-surface: '#f1f1f1'
-  card-edge: '#262626'
-  light-card-edge: '#e0e0e0'
+  surface: '#1a1a1a'
+  light-surface: '#f2f2f2'
+  card-edge: 'rgba(255, 255, 255, 0.09)'
+  light-card-edge: 'rgba(0, 0, 0, 0.1)'
   on-primary: '#0a0a0a'
   light-on-primary: '#fafafa'
   high: '#ff9464'
@@ -248,8 +250,10 @@ A direção é "Grafite neutro": pretos e cinzas sem matiz, separados por borda 
 
 ### Neutral
 
-- **Camadas** (`base`, `side`, `surface`, `card`, `raised`) sobem em passos curtos: área de trabalho, barra lateral, coluna, cartão e menus.
-- **Divisórias** (`edge`, `card-edge`, `border`, `strong`) separam áreas, delimitam cartões e controles e realçam o cartão sob o ponteiro.
+- **Camadas** (`canvas`, `base`, `surface`, `card`, `raised`) sobem em degraus visíveis: janela e barra lateral, painel de conteúdo, coluna, cartão e menus. A hierarquia aparece pelo tom; a borda só confirma. `side` fica meio degrau acima de `base` e serve a diálogos, cabeçalhos de lista e realce sob o ponteiro.
+- **Painel de conteúdo**: a área de trabalho é uma superfície única sobre a janela, com respiro de 8 px, borda fina e raio de 12 px. A barra lateral fica no tom da janela, sem divisória.
+- **Divisórias** (`edge`, `card-edge`, `border`, `strong`) são branco translúcido no escuro e preto translúcido no claro, para valerem sobre qualquer camada. Separam áreas, delimitam cartões e controles e realçam o cartão sob o ponteiro.
+- **Contraste alto**: a preferência Contraste, em Configurações, reforça divisórias e texto secundário por variável (`data-contrast='high'`), sem segundo tema.
 - **Texto** (`ink`, `text`, `muted`, `dim`) diferencia títulos, conteúdo, metadados e ações discretas. Todas as combinações de texto e superfície têm contraste mínimo de 4,5:1 nos dois temas.
 
 ### Estados
@@ -288,7 +292,7 @@ A janela nativa tem mínimo de 780 × 560 px. Abaixo de 980 px de largura, o men
 
 As superfícies permanentes usam diferenças de tom e bordas de 1 px. Menus, diálogos e avisos flutuantes usam sombra. A abertura de um diálogo aplica um fundo escuro com 48% de opacidade sobre o quadro.
 
-O painel de detalhes entra pela direita em 220 ms. Os diálogos centrais aparecem em 180 ms, menus em 160 ms e avisos em 220 ms, sempre com saída suave (`--ease-out`). Botões encolhem para 96% ao pressionar e o cartão solto pulsa o contorno uma vez. Cartões em repouso não têm sombra; ela aparece só sob o ponteiro. A preferência do sistema por movimento reduzido desativa animações e transições.
+O painel de detalhes entra pela direita em 220 ms. Os diálogos centrais aparecem em 180 ms, menus em 160 ms e avisos em 220 ms, sempre com saída suave (`--ease-out`). Botões encolhem para 96% ao pressionar e o cartão solto pulsa o contorno uma vez. Cartões em repouso não têm sombra; ela aparece só sob o ponteiro, com um fio de luz de 1 px no topo, o mesmo de menus e diálogos. A preferência do sistema por movimento reduzido desativa animações e transições.
 
 ## Shapes
 

@@ -49,6 +49,7 @@ export type Prefs = {
   hidden?: string[]
   photo?: string | null
   density?: 'normal' | 'compact'
+  contrast?: 'normal' | 'high'
   autoSync?: boolean
   /** Agentes perguntam se devem criar ou vincular um projeto num repositório sem projeto. */
   askProject?: boolean

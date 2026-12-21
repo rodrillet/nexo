@@ -51,6 +51,7 @@ const settings = z.object({
   autoSync: z.boolean().optional(),
   askProject: z.boolean().optional(),
   density: z.enum(['normal', 'compact']).optional(),
+  contrast: z.enum(['normal', 'high']).optional(),
   hidden: z.array(z.uuid()).max(100).optional(),
 })
 const prefsFile = join(home, 'preferences.json')
