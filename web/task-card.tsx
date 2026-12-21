@@ -17,7 +17,7 @@ import {
   Timer,
 } from './icons'
 import type { Project, Session, Task } from '../server/types'
-import { Label, Logo, Metadata, PriorityIcon, date, priorities, titleKey } from './ui'
+import { Label, Logo, Metadata, PriorityIcon, ProjectIcon, date, priorities, titleKey } from './ui'
 
 export const requested = (t: Task, id?: string) =>
   !!t.intervention && (!t.interventionMemberId || t.interventionMemberId === id) && t.status !== 'done'
@@ -213,7 +213,10 @@ export function TaskCard({
         ].join(' ')}
       >
         <div className="task-top">
-          <code>{key}</code>
+          <code>
+            <ProjectIcon p={p} size={12} />
+            {key}
+          </code>
           {t.handoffPending && (
             <span
               className="pending-transfer"

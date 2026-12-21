@@ -349,6 +349,7 @@ nexo brief --agent Lua --short    # uma linha, para statusline
 nexo note --agent Lua "Migração validada"
 git diff --stat | nexo note --agent Lua --analysis -
 nexo release --agent Lua          # libera a sessão ao fim da conversa
+nexo link --agent Lua             # depois do push: põe o commit atual no rastro da tarefa citada
 nexo open NEX-12                  # abre o cartão no app (nexo open NEX abre o projeto)
 nexo hooks install                # hooks do Claude Code; nexo hooks remove desfaz
 nexo hooks install --client codex # hooks do Codex, em ~/.codex/hooks.json
