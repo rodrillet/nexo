@@ -31,6 +31,7 @@ import {
 import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
+import { AgentsLive } from './agents-live'
 import { NeedsYou } from './needs-you'
 import { TaskCard, needs, requested, completion } from './task-card'
 export type BoardProps = {
@@ -701,6 +702,7 @@ export function Board({
           })}
         </div>
       )}
+      <AgentsLive p={p} tasks={cards} open={open} />
       {menu && (
         <ContextMenu anchor={menu} close={() => openMenu(undefined)}>
           <b>

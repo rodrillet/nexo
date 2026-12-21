@@ -65,6 +65,24 @@ try {
   await page.keyboard.press('Escape')
   console.log('Interface carregada', errors)
   {
+    // Faixa de agentes: sem sessão viva, quem tem tarefa em andamento aparece como desconectado.
+    const agentsNow = page.getByRole('region', { name: 'Agentes agora' })
+    await agentsNow.getByText('nenhum em execução').waitFor()
+    const away = agentsNow.locator('li[data-state="away"]').filter({ hasText: 'Atlas' })
+    await away.getByText(/Desconectado/).waitFor()
+    assert.ok((await agentsNow.locator('li[data-state="idle"]').count()) > 0)
+    await shot('agents-away')
+    await away.getByRole('button').click()
+    await page.locator('dialog[open]').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({ state: 'detached' })
+    await agentsNow.getByRole('button', { name: /Agentes agora/ }).click()
+    assert.equal(await agentsNow.locator('li').count(), 0)
+    await agentsNow.getByRole('button', { name: /Agentes agora/ }).click()
+    await agentsNow.locator('li').first().waitFor()
+    console.log('Agentes agora: desconectado, ocioso, abrir tarefa e recolher OK')
+  }
+  {
     const rules = page.locator('.rules-box')
     await rules.getByRole('button', { name: 'Regras', exact: true }).click()
     await rules.getByLabel('Nova regra').fill('Release espera o ok do dono')
@@ -235,7 +253,11 @@ try {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: ['dist/mcp.cjs'],
-      env: { NEXO_DATABASE_URL: process.env.NEXO_DATABASE_URL, NEXO_SSH_HOST: '' },
+      env: {
+        NEXO_DATABASE_URL: process.env.NEXO_DATABASE_URL,
+        NEXO_SSH_HOST: '',
+        ORCA_AGENT_SESSION_ID: 'orca-ui-test',
+      },
     })
     try {
       await client.connect(transport)
@@ -260,6 +282,14 @@ try {
       await page.getByText('test-session-1', { exact: true }).first().waitFor()
       await shot('session')
       await page.keyboard.press('Escape')
+      // A sessão viva aparece na faixa de agentes, com o ambiente lido do processo MCP.
+      const agentsNow = page.getByRole('region', { name: 'Agentes agora' })
+      await agentsNow.getByText('1 em execução').waitFor()
+      const running = agentsNow.locator('li[data-state="live"]')
+      await running.getByText('Agente', { exact: true }).waitFor()
+      await running.getByText(/· Orca$/).waitFor()
+      await running.getByText(created.title).waitFor()
+      await shot('agents-live')
       await button('Sessões ativas').click()
       await page.locator('.session-task').first().click()
       await page.getByText('test-session-1', { exact: true }).first().waitFor()

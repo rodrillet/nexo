@@ -80,3 +80,102 @@
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Faixa "Agentes agora", abaixo do quadro. */
+.agents-live {
+  flex: none;
+  border-top: 1px solid var(--edge);
+  padding: 6px var(--pad) 10px;
+}
+.agents-live-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 540;
+}
+.agents-live-head:hover {
+  color: var(--ink);
+}
+.agents-live-head span {
+  font-weight: 450;
+  color: var(--dim);
+}
+.agents-live ul {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0 0 2px;
+  list-style: none;
+  overflow-x: auto;
+}
+.agents-live li {
+  flex: none;
+  width: 250px;
+}
+.agents-live li[data-state='idle'] {
+  width: 170px;
+  opacity: 0.75;
+}
+.agents-live li > * {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  align-content: start;
+  justify-items: start;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  background: var(--item);
+  text-align: left;
+  min-width: 0;
+}
+.agents-live li > button:hover {
+  border-color: var(--strong);
+}
+.agents-live-who {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+}
+.agents-live-who strong {
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-live small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.agents-live-who small {
+  white-space: nowrap;
+}
+.agents-live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.agents-live-dot.live {
+  background: var(--green);
+}
+.agents-live-dot.away {
+  background: var(--yellow);
+}
+.agents-live-meta,
+.agents-live-task,
+.agents-live-step {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agents-live-task {
+  font-size: 13px;
+}
