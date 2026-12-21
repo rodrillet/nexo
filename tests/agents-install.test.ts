@@ -12,6 +12,10 @@ test('o bloco de instrução entra uma vez e preserva o texto do usuário', () =
   assert.equal(withBlock(once), once)
   const old = once.replace('Use sempre o MCP', 'Versão antiga')
   assert.equal(withBlock(old), once)
+  // Sob um orquestrador, a regra do coordenador vence o "use sempre" do bloco.
+  const worker = instructions.split('\n').find((line) => line.includes('Worker despachado'))!
+  assert.match(worker, /coordenador prevalece.*`claim_next`/)
+  assert.equal(withBlock(once.replace(worker + '\n', '')), once)
 })
 
 test('instala em cada cliente presente, uma vez, sem tocar nos ausentes', async (t) => {

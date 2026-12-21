@@ -22,6 +22,7 @@ export const instructions = `${start}
 ## Nexo: gestão de tarefas
 - Use sempre o MCP \`nexo\` para organizar o trabalho, em qualquer repositório com projeto no Nexo.
 - Início: \`list_projects\` para achar o projeto do repositório, \`list_agents\` para o seu nome, \`get_brief\` para a próxima tarefa.
+- Worker despachado por um orquestrador (ex.: Orca): a regra do coordenador prevalece, mesmo se proibir escrita no Nexo. Trabalhe só na tarefa cuja chave veio no enunciado e não use \`claim_next\` para assumir outra.
 - Assuma com \`accept_handoff\` (transferência para você) ou \`claim_next\`. Sem tarefa elegível, leia \`reason\`, \`waiting\` e \`stale\`; trabalho novo vira tarefa com \`create_task\` antes de começar.
 - Marque etapas com \`update_task\` + \`stepOps\` e registre evidência e próximo passo em \`handoff\`. Conclua só trabalho verificado: todas as etapas marcadas.
 - Inclua a chave da tarefa (ex.: NEX-12) em commits e PRs; "Closes NEX-12" no PR conclui ao mesclar.
