@@ -1,6 +1,7 @@
 import { useInbox, RequestMenu } from './inbox'
 import { AttentionBox, urgent } from './attention'
 import { SavedLists } from './saved'
+import { BoardSkeleton, useSlow } from './skeleton'
 import type { SavedView } from './views'
 import { parseLink, taskLink, projectLink, nativeNotice } from './links'
 import type { PendingRequest } from '../server/attention'
@@ -144,6 +145,8 @@ function App() {
     Anchor & { project?: Project; lane?: string; person?: string; aside: boolean }
   >()
   const [target, setTarget] = useState<Project>()
+  // Projeto pedido que ainda não chegou: depois de 300 ms o quadro mostra a forma do conteúdo.
+  const [arriving, setArriving] = useState('')
   const [archiving, setArchiving] = useState(false)
   const projects = data?.projects.filter((p) => !p.archived && !prefs.hidden?.includes(p.id)) || []
   const p = projects.find((p) => p.id === current),
@@ -160,6 +163,7 @@ function App() {
   }, [data, p, prefs.hidden])
   const actor = prefs.name || 'Você'
   const theme = useTheme(prefs.theme)
+  const slow = useSlow(!!arriving && arriving !== current)
   // Valor estável: toasts e menus do App não re-renderizam todos os consumidores do quadro.
   const workspace = useMemo(
     () => ({
@@ -277,6 +281,7 @@ function App() {
       chosen.current = project
       setCurrent(project)
       setData(info)
+      setArriving('')
       if (openAfter.current) {
         const target = info.tasks.find((t) => t.id === openAfter.current)
         openAfter.current = undefined
@@ -309,6 +314,7 @@ function App() {
       if (token !== revision.current) return
       jump.current = undefined
       linked.current = undefined
+      setArriving('')
       setOnline(false)
       fail((e as Error).message)
       if (chosen.current && /encontrado|lixeira/.test((e as Error).message)) {
@@ -520,8 +526,14 @@ function App() {
   follow.current = openLink
   useEffect(() => {
     const receive = (e: Event) => void follow.current((e as CustomEvent).detail)
+    // O detalhe da tarefa pede o painel do GitHub sem conhecer o estado da janela.
+    const linkRepo = () => setDialog('github')
     window.addEventListener('nexo-open', receive)
-    return () => window.removeEventListener('nexo-open', receive)
+    window.addEventListener('nexo-github', linkRepo)
+    return () => {
+      window.removeEventListener('nexo-open', receive)
+      window.removeEventListener('nexo-github', linkRepo)
+    }
   }, [])
   function applyView(v: SavedView, home = p) {
     if (!home) return
@@ -534,6 +546,7 @@ function App() {
   }
   function switchTo(next: Project, request?: PendingRequest) {
     jump.current = request
+    if (next.id !== p?.id) setArriving(next.id)
     setMenu(undefined)
     setTarget(undefined)
     chosen.current = next.id
@@ -1268,7 +1281,8 @@ function App() {
             </div>
           )}
           {p ? (
-            <div className="work">
+            <div className={'work' + (slow ? ' arriving' : '')} aria-busy={slow}>
+              {slow && <BoardSkeleton />}
               {page === 'Tarefas' && tasks.length === 0 && (
                 <div className="first-steps">
                   <div>
@@ -1339,6 +1353,7 @@ function App() {
                   run={run}
                   actor={actor}
                   refresh={() => void box.check().catch(() => {})}
+                  board={() => go('Tarefas')}
                   open={(item) =>
                     void openRequest({ ...item, id: item.kind === 'request' ? item.signal : '' })
                   }
@@ -1451,7 +1466,17 @@ function App() {
           />
         )}
         {p && palette && (
-          <Find {...{ p, tasks, open, jump: jumpTo, commands }} close={() => setPalette(false)} />
+          <Find
+            {...{ p, tasks, open, jump: jumpTo, commands }}
+            close={() => setPalette(false)}
+            quickCreate={(title) =>
+              void run(
+                'create_task',
+                { projectId: p.id, title: title.slice(0, 512), status: 'todo', actor },
+                'Tarefa criada',
+              )
+            }
+          />
         )}
         {p && dialog === 'github' && (
           <GitHubPanel {...{ p, gh, close, run }} edit={() => show('edit')} recheck={githubCheck} />

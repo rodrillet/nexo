@@ -419,8 +419,8 @@ export function Pop({
     }
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        // Dentro de um diálogo, Esc fecha só o menu.
-        e.preventDefault()
+        // Dentro de um diálogo, Esc fecha só o menu. Fora dele não segura o Esc de quem está por cima.
+        if (root.current?.closest('dialog')) e.preventDefault()
         set(false)
         root.current?.querySelector('button')?.focus()
       }

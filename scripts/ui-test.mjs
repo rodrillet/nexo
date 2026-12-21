@@ -190,6 +190,8 @@ try {
       await inbox.getByRole('button', { name: 'Responder e resolver' }).click()
       await row('Definir o limite de envio').waitFor({ state: 'detached' })
       await page.locator('nav .nav-alert').waitFor({ state: 'detached' })
+      await inbox.locator('.att-empty').getByRole('button', { name: 'Ir para o quadro' }).waitFor()
+      await shot('empty-inbox')
       const solved = await post('get_task', { taskId: need.id })
       assert.equal(solved.task.intervention, null)
       assert.equal(solved.notes.at(-1).body, 'Mil por dia')
@@ -590,6 +592,14 @@ try {
       .waitFor()
     await page.keyboard.press('Escape')
     await page.locator('dialog[open]').waitFor({ state: 'detached' })
+    // Busca sem resultado ensina o próximo passo em vez de só dizer que não achou.
+    await page.keyboard.press('Meta+K')
+    await page.keyboard.type('zzz tarefa que não existe')
+    await page.locator('.find-empty').getByRole('button', { name: 'Criar tarefa com este título' }).waitFor()
+    await shot('empty-search')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({ state: 'detached' })
     console.log('Paleta: navegação, sequência G T e comando na tarefa aberta OK')
     await page.locator('.find').waitFor({ state: 'detached' })
     await button('Atividade').click()
@@ -807,6 +817,35 @@ try {
       await client.close()
     }
     console.log('Projeto, tarefa, edição, comentário, drag-and-drop e persistência OK')
+    {
+      // Troca de projeto com rede lenta: aparece a forma do quadro, sem tela vazia.
+      await page.route('**/board', async (route) => {
+        await new Promise((done) => setTimeout(done, 1500))
+        await route.continue().catch(() => {})
+      })
+      await page.locator('aside [data-project]').filter({ hasText: 'Orbit Platform' }).click()
+      await page.locator('.sk-board').waitFor()
+      await shot('skeleton')
+      await page.unroute('**/board', { behavior: 'ignoreErrors' })
+      await page.locator('.sk-board').waitFor({ state: 'detached' })
+      await page.locator('.board-scroll').waitFor()
+      // Barra de lote no pé do quadro, com "Selecionar todas".
+      await page
+        .locator('[data-card]')
+        .first()
+        .click({ modifiers: ['Meta'] })
+      const bulk = page.locator('.batch-bar')
+      await bulk.getByRole('button', { name: /^Selecionar todas/ }).click()
+      await bulk.getByRole('button', { name: /^Selecionar todas/ }).waitFor({ state: 'detached' })
+      const [bar, board] = [await bulk.boundingBox(), await page.locator('.board-scroll').boundingBox()]
+      assert.ok(bar && board && bar.y >= board.y + board.height - 1, 'a barra de lote não cobre o quadro')
+      await shot('bulk')
+      await bulk.getByRole('button', { name: 'Limpar seleção' }).click()
+      await bulk.waitFor({ state: 'detached' })
+      await page.locator('aside [data-project]').filter({ hasText: 'Teste de interface' }).click()
+      await page.getByText('2 de 2 concluídas').waitFor()
+      console.log('Acabamento: esqueleto na troca de projeto, barra de lote e estados vazios OK')
+    }
     if (process.argv.includes('--manage')) {
       await button('Opções do projeto').click()
       await button('Ocultar projeto').click()

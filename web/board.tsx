@@ -414,6 +414,7 @@ export function Board({
   // O lote age só sobre o que está à vista: filtros não escondem efeitos.
   const pickedTasks = filtered.filter((t) => picked.includes(t.id) && !t.locked)
   const pickedHidden = picked.length - pickedTasks.length
+  const pickable = filtered.filter((t) => !t.locked)
   const pr = Object.keys(priorities)
   const at = Date.now()
   const elapsed = (t: Task) =>
@@ -742,6 +743,11 @@ export function Board({
           ...Object.entries(priorities).map(([value, label]) => ({ value, label })),
         ]}
       />
+      {pickable.length > pickedTasks.length && (
+        <button className="btn" onClick={() => setPicked(pickable.map((t) => t.id))}>
+          Selecionar todas ({pickable.length})
+        </button>
+      )}
       <button className="btn" onClick={() => setPicked([])}>
         Limpar seleção
       </button>
@@ -1173,6 +1179,11 @@ export function Board({
                 </div>
                 {!folded && (
                   <div className="card-stack">
+                    {moving && !items.length && (c || g.change) && (
+                      <p className="drop-hint">
+                        Solte aqui para {c ? 'mover para ' + c.name : 'trocar para ' + g.name}
+                      </p>
+                    )}
                     {items.map((t) => (
                       <TaskCard
                         key={t.id}

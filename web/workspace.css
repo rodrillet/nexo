@@ -2804,3 +2804,164 @@ input:not([type='file']),
   height: 32px;
   margin: 1px 0;
 }
+/* Esqueletos de carregamento: a forma do conteúdo no tom rebaixado. */
+.sk {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--card) 25%, var(--hover) 50%, var(--card) 75%);
+  background-size: 200% 100%;
+  animation: sk-shine 1.4s linear infinite;
+}
+@keyframes sk-shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+  }
+}
+.work.arriving > :not(.sk-board) {
+  display: none;
+}
+.sk-board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px var(--pad) 0;
+  gap: 14px;
+  overflow: hidden;
+}
+.sk-bar {
+  height: 32px;
+  width: min(520px, 60%);
+}
+.sk-lanes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  flex: 1;
+}
+.sk-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-menu);
+}
+.sk-head {
+  height: 18px;
+  width: 45%;
+}
+.sk-card {
+  display: grid;
+  gap: 9px;
+  padding: 13px;
+  border-radius: 9px;
+  background: var(--surface);
+}
+.sk-line {
+  height: 10px;
+}
+.sk-line.short {
+  width: 30%;
+}
+.sk-line.mid {
+  width: 62%;
+}
+.sk-lines {
+  display: grid;
+  gap: 14px;
+  padding: 6px 0;
+}
+.sk-row {
+  display: flex;
+  gap: 11px;
+}
+.sk-row > div:last-child {
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+.sk-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex: none;
+}
+/* Estados vazios com a ação seguinte. */
+.find-empty,
+.tab-empty {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  color: var(--muted);
+}
+.find-empty {
+  padding: 14px 12px;
+}
+.find-empty p,
+.tab-empty p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.att-empty .btn {
+  margin-top: 6px;
+}
+.drop-hint {
+  margin: 0;
+  padding: 18px 10px;
+  border: 1px dashed var(--strong);
+  border-radius: 9px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  pointer-events: none;
+}
+/* Material translúcido só na camada de controles: menus e painéis flutuantes. */
+.app .menu,
+.choices {
+  background: color-mix(in srgb, var(--raised) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app .menu,
+  .app .menu.ctx,
+  .choices {
+    background: var(--raised);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+/* Seleção em lote: barra flutuante no pé do quadro, com espaço próprio. */
+.batch-bar {
+  position: static;
+  order: 99;
+  align-self: center;
+  max-width: calc(100% - 2 * var(--pad));
+  margin: 10px var(--pad) 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  box-shadow:
+    0 14px 34px -10px var(--shade),
+    0 2px 8px var(--shade);
+}
+.batch-bar strong {
+  margin-right: 8px;
+}
+/* Tecla: um estilo só em dicas, menus, botões e paleta. */
+kbd,
+.keys kbd,
+.app .ctx .option kbd {
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--muted);
+  font:
+    500 11px/15px Geist Mono,
+    monospace;
+  padding: 1px 5px;
+  border-radius: 4px;
+  box-shadow: none;
+}

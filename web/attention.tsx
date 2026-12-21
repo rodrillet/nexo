@@ -57,7 +57,10 @@ export function AttentionBox({
   open,
   actor,
   refresh,
+  board,
 }: {
+  /** Volta ao quadro quando a caixa está limpa. */
+  board: () => void
   items: AttentionItem[]
   mark: Mark
   run: Run
@@ -180,6 +183,9 @@ export function AttentionBox({
                 ? 'Pedidos de intervenção e transferências pendentes de todos os projetos aparecem aqui.'
                 : 'Tarefas paradas, em revisão, com prazo vencido ou com verificação falhando aparecem aqui.'}
             </p>
+            <button className="btn" onClick={board}>
+              Ir para o quadro
+            </button>
           </div>
         )}
       </div>
