@@ -273,7 +273,7 @@ As fontes variáveis Geist e Geist Mono da Vercel são carregadas localmente em 
 
 | Uso     | Tamanho e peso | Aplicação                                   |
 | ------- | -------------- | ------------------------------------------- |
-| Página  | 26 px, 620     | Tarefas, Atividade e Métricas               |
+| Página  | 13 px, 560     | Área atual na trilha da barra superior      |
 | Detalhe | 22 px, 620     | Título completo da tarefa                   |
 | Cartão  | 14 px, 550     | Até duas linhas com entrelinha de 1,35      |
 | Corpo   | 13 px, 400     | Controles e dados gerais                    |
@@ -284,7 +284,7 @@ Geist Mono também diferencia atalhos e configuração MCP. Use números tabular
 
 ## Layout
 
-A barra superior mede 54 px. Abaixo dela ficam o título da área, o progresso e a ação principal. A barra de ferramentas agrupa Kanban e Lista à esquerda, responsáveis, filtros e ordenação à direita. O quadro rola sob cabeçalhos de 42 a 47 px. As contagens permitem filtrar por situação.
+A barra superior mede 48 px e reúne a trilha (Projetos, projeto e área atual), o progresso e a ação principal Nova tarefa. Logo abaixo, uma única linha de ferramentas com controles de 32 px agrupa Kanban e Lista à esquerda, responsáveis, filtros e ordenação à direita. Não há faixa de título: em 1440 × 900 o primeiro cartão começa a 150 px do topo. O quadro rola sob cabeçalhos de 42 a 47 px. As contagens permitem filtrar por situação.
 
 A janela nativa tem mínimo de 780 × 560 px. Abaixo de 980 px de largura, o menu lateral fica disponível sobre o quadro. As colunas, os títulos e os metadados se adaptam à largura útil do contêiner. Em monitores ultrawide, o conteúdo do quadro ocupa até 2200 px e os cartões ganham espaço e corpo de texto maiores. A pessoa também pode optar pela densidade compacta.
 
@@ -302,7 +302,7 @@ A escala de raio tem quatro degraus: 6 px em etiquetas, contagens e botões de �
 
 ### Ações e campos
 
-O botão Nova tarefa mede 35 px de altura e exibe o atalho C. Filtrar e Ordenar medem 32 px. O foco de teclado usa contorno de 2 px, afastado 2 px. Campos de texto recebem borda de destaque ao ganhar foco. Botões indisponíveis usam 54% de opacidade.
+O botão Nova tarefa mede 32 px de altura e exibe o atalho C. Filtrar e Ordenar medem 32 px. O foco de teclado usa contorno de 2 px, afastado 2 px. Campos de texto recebem borda de destaque ao ganhar foco. Botões indisponíveis usam 54% de opacidade.
 
 ### Navegação e responsáveis
 

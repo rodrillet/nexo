@@ -394,9 +394,6 @@
   .app .top .example {
     display: none;
   }
-  .app .page-title h1 {
-    font-size: 22px;
-  }
   .app .list .task-assignee > span:not(.avatar) {
     display: inline-block;
   }
@@ -966,9 +963,6 @@ input:not([type='file']),
   }
   .app .top .example {
     display: block;
-  }
-  .app .page-title h1 {
-    font-size: 22px;
   }
   .toolbar .clear {
     max-width: 105px;
@@ -2306,4 +2300,21 @@ input:not([type='file']),
 }
 .late-row small.overdue {
   color: var(--red);
+}
+/* Abaixo de 1560 px, Kanban e Lista ficam só com o ícone para a linha de ferramentas caber em uma faixa. */
+@media (max-width: 1560px) {
+  .toolbar .switch button > span {
+    display: none;
+  }
+}
+/* Régua da linha de ferramentas: todo controle com 32 px de altura. */
+.app .toolbar :is(.btn, .board-search, .switch, .pop > button:not(.avatars)) {
+  height: 32px;
+  min-height: 32px;
+}
+/* Barra superior em janela estreita: o progresso fica só com o percentual. */
+@media (max-width: 1100px) {
+  .app .top .progress > span {
+    display: none;
+  }
 }

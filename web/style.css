@@ -280,7 +280,8 @@ footer {
 }
 .btn.new {
   font-size: 13px;
-  height: 35px;
+  height: 32px;
+  flex: none;
   padding: 0 10px 0 12px;
   gap: 7px;
 }
@@ -456,7 +457,7 @@ main {
   margin-left: 8px;
 }
 .top {
-  height: 54px;
+  height: 48px;
   flex: none;
   padding: 0 var(--pad);
   border-bottom: 1px solid var(--edge);
@@ -512,11 +513,18 @@ main {
   flex: 1;
   flex-direction: column;
 }
-.page-title {
-  height: 74px;
+/* O nome da área fica na trilha da barra superior, não numa faixa própria. */
+.top h1 {
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 560;
+  letter-spacing: 0;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.top .progress {
+  margin-left: 8px;
   flex: none;
-  gap: 14px;
-  padding: 4px var(--pad) 0;
 }
 .progress {
   font-size: 12px;
@@ -542,7 +550,7 @@ main {
 .toolbar {
   flex: none;
   flex-wrap: wrap;
-  margin: 0 var(--pad) 17px;
+  margin: 8px var(--pad);
   gap: 8px;
 }
 .switch {
