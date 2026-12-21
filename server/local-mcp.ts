@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpServer } from './mcp-tools.js'
 import { home, type DB } from './connection.js'
+import { asksProject } from './conversation.js'
 import { authenticateMcp, gateFor, guestWeb } from './access.js'
 
 type RemoteOptions = {
@@ -145,6 +146,11 @@ async function serve(
             return current?.role === 'agent' && current.id === access?.id
           },
           access ? gateFor(db, access) : undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          asksProject(home),
         )
         let closing: Promise<void> | undefined
         const close = () =>

@@ -242,6 +242,16 @@ test(
         await nexo(['hook'], {}, ''),
       ])
         assert.deepEqual(quiet, { code: 0, out: '', err: '' })
+      // "Sempre perguntar" ligado: num repositório sem projeto, o agente recebe a instrução de
+      // perguntar ao dono. Em pasta sem repositório, nada muda.
+      await writeFile(join(home, 'preferences.json'), JSON.stringify({ askProject: true }))
+      const asked = await event('SessionStart', 'conversa-3')
+      assert.match(asked.out, /^Nexo: o repositório exemplo\/instalador ainda não tem projeto no Nexo\./)
+      assert.match(asked.out, /pergunte ao dono, no chat/)
+      assert.match(asked.out, /Projetos sem repositório: CLI /)
+      assert.match(asked.out, /update_project com projectId e repo "exemplo\/instalador"/)
+      assert.deepEqual(await event('SessionStart', 'conversa-3', home), { code: 0, out: '', err: '' })
+      assert.deepEqual(await event('SessionEnd', 'conversa-3'), { code: 0, out: '', err: '' })
       await store.updateProject({ projectId: project.id, repo: 'exemplo/instalador' })
       await store.addRule({ projectId: project.id, body: 'Assine antes de publicar.', actor: 'Ana' })
       assert.deepEqual(await event('Stop', 'conversa-3'), { code: 0, out: '', err: '' })

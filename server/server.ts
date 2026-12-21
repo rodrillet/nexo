@@ -49,6 +49,7 @@ const settings = z.object({
     .nullable()
     .optional(),
   autoSync: z.boolean().optional(),
+  askProject: z.boolean().optional(),
   density: z.enum(['normal', 'compact']).optional(),
   hidden: z.array(z.uuid()).max(100).optional(),
 })
