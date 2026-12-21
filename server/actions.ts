@@ -72,6 +72,14 @@ const project = {
     .regex(/^#[0-9a-f]{6}$/i)
     .optional(),
   repo: z.string().nullable().optional().describe('GitHub owner/repo'),
+  icon: z
+    .string()
+    .max(24)
+    .nullable()
+    .optional()
+    .describe(
+      'Ícone do projeto: nome de um ícone do app (ex.: Globe, Database, Shield) ou um emoji. null volta ao padrão.',
+    ),
   actor,
 }
 const task = {

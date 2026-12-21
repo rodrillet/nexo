@@ -32,6 +32,8 @@ import {
   type Run,
   type GH,
   tabKeys,
+  ProjectIcon,
+  projectIcons,
 } from './ui'
 
 type FormProps = { close: () => void; run: Run; actor: string }
@@ -46,6 +48,7 @@ export function ProjectForm({
   gh,
 }: FormProps & { p?: Project; select: (p: Project) => void; gh: GH }) {
   const [color, setColor] = useState(p?.color || '#9582ff'),
+    [icon, setIcon] = useState(p?.icon || ''),
     [repos, setRepos] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [loading, load] = useState(false),
@@ -56,7 +59,7 @@ export function ProjectForm({
     e.preventDefault()
     setBusy(true)
     const { name, description } = read(e.currentTarget)
-    const data = { name, description, repo: repo.trim() || null, color, actor }
+    const data = { name, description, repo: repo.trim() || null, color, icon: icon.trim() || null, actor }
     const result = await run<Project>(
       p ? 'update_project' : 'create_project',
       p ? { ...data, projectId: p.id, version: p.version } : { ...data, key },
@@ -122,6 +125,31 @@ export function ProjectForm({
         <div className="field">
           <span>Cor do projeto</span>
           <Colors value={color} change={setColor} />
+        </div>
+        <div className="field">
+          <span>Ícone do projeto</span>
+          <div className="row icon-picker">
+            {Object.keys(projectIcons).map((name) => (
+              <button
+                type="button"
+                key={name}
+                className="icon"
+                title={name}
+                aria-label={'Ícone ' + name}
+                aria-pressed={icon === name}
+                onClick={() => setIcon(icon === name ? '' : name)}
+              >
+                <ProjectIcon p={{ icon: name, color, name: '' }} />
+              </button>
+            ))}
+            <input
+              aria-label="Emoji do projeto"
+              placeholder="ou emoji"
+              maxLength={8}
+              value={Object.hasOwn(projectIcons, icon) ? '' : icon}
+              onChange={(e) => setIcon(e.target.value)}
+            />
+          </div>
         </div>
         <div className="field">
           <label htmlFor="repo">Repositório GitHub · opcional</label>

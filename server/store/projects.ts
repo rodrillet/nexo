@@ -97,8 +97,8 @@ export async function createProject(pool: Pool, input: CreateProject) {
     const { project } = await one<{ project: Project }>(
       c,
       `INSERT INTO nexo_projects AS p
-      (key,name,description,color,repo,columns,"allowedAgents","allowedProviders","labelColors","pauseOnReview")
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING to_jsonb(p) AS project`,
+      (key,name,description,color,repo,columns,"allowedAgents","allowedProviders","labelColors","pauseOnReview",icon)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING to_jsonb(p) AS project`,
       [
         p.key,
         p.name,
@@ -110,6 +110,7 @@ export async function createProject(pool: Pool, input: CreateProject) {
         p.allowedProviders,
         JSON.stringify(p.labelColors),
         p.pauseOnReview,
+        p.icon,
       ],
     )
     await record(c, project.id, mcpActor(p.actor), 'criou o projeto ' + project.name)
@@ -179,7 +180,7 @@ export async function updateProject(pool: Pool, input: UpdateProject) {
       `UPDATE nexo_projects p
       SET name=$2,description=$3,color=$4,repo=$5,"updatedAt"=clock_timestamp(),version=version+1,
         columns=$6,"allowedAgents"=$7,"allowedProviders"=$8,"labelColors"=$9,locked=$10,archived=$11,"pauseOnReview"=$12,
-        templates=$13 WHERE id=$1
+        templates=$13,icon=$14 WHERE id=$1
       RETURNING to_jsonb(p) AS project`,
       [
         old.id,
@@ -195,6 +196,7 @@ export async function updateProject(pool: Pool, input: UpdateProject) {
         p.archived,
         p.pauseOnReview,
         JSON.stringify(p.templates ?? []),
+        p.icon ?? null,
       ],
     )
     const action =

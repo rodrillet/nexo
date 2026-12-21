@@ -8,6 +8,24 @@ import {
   Check,
   Orbit,
   Box,
+  FolderKanban,
+  Globe,
+  Database,
+  Server,
+  Cloud,
+  Shield,
+  Workflow,
+  ChartColumn,
+  MessagesSquare,
+  Camera,
+  Tag,
+  Bell,
+  HardDrive,
+  Monitor,
+  Keyboard,
+  Milestone,
+  Radio,
+  Cable,
   ChevronsUp,
   Equal,
   ChevronDown,
@@ -182,9 +200,52 @@ export function Logo({
     </span>
   )
 }
-export function ProjectIcon({ p, size = 17 }: { p: Project; size?: number }) {
-  const Icon = sample(p) ? Orbit : Box
-  return <Icon color={p.color} size={size} strokeWidth={2} />
+/** Ícones que um projeto pode usar, do conjunto do app. */
+export const projectIcons = {
+  Box,
+  Orbit,
+  FolderKanban,
+  Globe,
+  Database,
+  Server,
+  Cloud,
+  Shield,
+  Workflow,
+  ChartColumn,
+  MessagesSquare,
+  Camera,
+  Tag,
+  Bell,
+  HardDrive,
+  Monitor,
+  Keyboard,
+  Milestone,
+  Radio,
+  Cable,
+}
+export function ProjectIcon({
+  p,
+  size = 17,
+}: {
+  p: Pick<Project, 'icon' | 'color' | 'name'>
+  size?: number
+}) {
+  const Icon =
+    (p.icon && Object.hasOwn(projectIcons, p.icon) && projectIcons[p.icon as keyof typeof projectIcons]) ||
+    undefined
+  // Qualquer outro valor é um emoji: entra como texto, do tamanho do ícone.
+  if (p.icon && !Icon)
+    return (
+      <span
+        className="project-emoji"
+        style={{ fontSize: size - 2, width: size, height: size }}
+        aria-hidden="true"
+      >
+        {p.icon}
+      </span>
+    )
+  const Shape = Icon || (sample(p as Project) ? Orbit : Box)
+  return <Shape color={p.color} size={size} strokeWidth={2} />
 }
 export function Status({ value }: { value: Stage }) {
   if (value === 'todo') return <CircleDashed className="todo" size={17} strokeWidth={2.5} />
