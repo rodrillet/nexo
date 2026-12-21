@@ -2234,3 +2234,60 @@ input:not([type='file']),
   border-radius: var(--r-control);
   background: var(--base);
 }
+
+/* Coluna derivada "Atrasadas": linhas curtas, o cartão continua na etapa real. */
+.board .lane-late .stage > svg {
+  color: var(--red);
+}
+.board .lane-late .stage {
+  cursor: default;
+}
+.late-row {
+  display: grid;
+  gap: 5px;
+  justify-content: stretch;
+  justify-items: start;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--card-edge);
+  border-radius: var(--r-card);
+  background: var(--card);
+  text-align: left;
+  white-space: normal;
+}
+.late-row:hover {
+  background: var(--raised);
+  border-color: var(--strong);
+}
+.late-row > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.late-row code {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.late-row small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.late-row small svg {
+  width: 13px;
+  height: 13px;
+}
+.late-row strong {
+  font-size: 13px;
+  font-weight: 540;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.late-row small.overdue {
+  color: var(--red);
+}
