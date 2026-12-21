@@ -1213,9 +1213,10 @@ input:not([type='file']),
 .board .slot .card-info {
   border: 0;
   padding: 0;
-  gap: 10px;
+  gap: 6px 10px;
   min-height: 19px;
-  overflow: hidden;
+  /* As propriedades quebram para a linha de baixo inteiras, em vez de cortar a etiqueta. */
+  flex-wrap: wrap;
 }
 .board .slot .card-info:empty {
   display: none;
@@ -1226,7 +1227,8 @@ input:not([type='file']),
   flex: none;
 }
 .board .slot .card-info .tags {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
   min-width: 0;
 }
 .card-info .pull.green {
@@ -2326,7 +2328,7 @@ input:not([type='file']),
 .board-scroll.board[data-hide~='pull'] .card-info :is(.pull, .git-count),
 .board-scroll.board[data-hide~='notes'] .note-count,
 .board-scroll.board[data-hide~='origin'] .origin,
-.board-scroll.board[data-hide~='due'] .metadata > span {
+.board-scroll.board[data-hide~='due'] .metadata > span:not(.proof) {
   display: none;
 }
 .filter-box > .display-menu {
@@ -2377,4 +2379,98 @@ input:not([type='file']),
   color: var(--dim);
   font-size: 11.5px;
   padding-left: 2px;
+}
+/* Estado do agente no cartão, trilha de etapas, linha de prova e cartão aberto. */
+.agent-state {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+.agent-state.amber {
+  color: var(--yellow);
+}
+.step-ratio {
+  position: relative;
+}
+.step-track {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  max-width: 230px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--raised);
+  box-shadow:
+    0 8px 18px -8px var(--shade),
+    inset 0 1px var(--edge-light);
+  color: var(--text);
+  font-weight: 450;
+}
+.step-ratio:hover > .step-track,
+.task:focus-visible .step-track {
+  display: flex;
+}
+.step-nodes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  width: max-content;
+}
+/* O fio que liga os nós passa por trás deles. */
+.step-nodes::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: var(--strong);
+}
+.step-nodes > * {
+  position: relative;
+}
+.step-nodes > i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--strong);
+  background: var(--raised);
+}
+.step-nodes > i.done {
+  border-color: var(--green);
+  background: var(--green);
+}
+.step-nodes > i.current {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.step-nodes > b {
+  padding: 0 3px;
+  font-size: 10.5px;
+  font-weight: 560;
+  color: var(--muted);
+  background: var(--raised);
+}
+.step-name {
+  white-space: normal;
+  line-height: 1.35;
+}
+.metadata .proof {
+  color: var(--dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.board .slot > .task.opened {
+  border-color: var(--accent);
 }

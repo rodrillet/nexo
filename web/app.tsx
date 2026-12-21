@@ -1266,6 +1266,7 @@ function App() {
                   mine={mine}
                   resetMine={() => mineOnly(false)}
                   manage={() => manage('columns')}
+                  openId={dialog === 'task' ? id : undefined}
                   {...{
                     p,
                     tasks,
