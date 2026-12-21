@@ -2359,3 +2359,22 @@ input:not([type='file']),
 .lane-head .stage > .running {
   margin: 0 5px;
 }
+/* Criação rápida no pé da coluna. */
+.quick-add {
+  display: grid;
+  gap: 4px;
+  padding: 2px 0 4px;
+}
+.quick-add input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--strong);
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--ink);
+}
+.quick-add small {
+  color: var(--dim);
+  font-size: 11.5px;
+  padding-left: 2px;
+}

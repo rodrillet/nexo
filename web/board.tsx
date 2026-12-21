@@ -43,6 +43,7 @@ import { NeedsYou, Stalled, stalledRows } from './needs-you'
 import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
 import { runAt } from './trace'
+import { sequences } from './commands'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
   notify: (text: string, error?: boolean) => void
@@ -195,7 +196,8 @@ export function Board({
     [hover, setHover] = useState(''),
     [collapsed, setCollapsed] = useState<string[]>(layout?.collapsed ?? []),
     [menu, setMenu] = useState<{ task: Task; x: number; y: number }>(),
-    [menuPanel, setMenuPanel] = useState<'main' | 'move'>('main'),
+    [menuPanel, setMenuPanel] = useState<'main' | 'move' | 'stage' | 'priority' | 'assign'>('main'),
+    [quick, setQuick] = useState<{ lane: string; text: string; busy?: boolean }>(),
     [remove, setRemove] = useState<Task>()
   const remember = (next: Partial<Layout>) =>
     void save({
@@ -522,6 +524,102 @@ export function Board({
       window.removeEventListener('keydown', key)
     }
   }, [filter, display])
+  // Teclado do quadro: navegar entre cartões e agir no cartão em foco ou sob o ponteiro.
+  const areas = useRef(new Map<string, HTMLElement>())
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {})
+  const leader = useRef(0)
+  onKey.current = (e) => {
+    const el = e.target as HTMLElement
+    if (e.metaKey || e.ctrlKey || document.querySelector('dialog[open]')) return
+    if (e.key === 'F6') {
+      // F6 alterna entre as áreas da janela; cada uma lembra o último foco.
+      const names = ['aside', '.toolbar', '.board-scroll', '.agents-live'].filter((n) =>
+        document.querySelector(n),
+      )
+      const now = document.activeElement as HTMLElement | null
+      const at = names.findIndex((n) => now?.closest(n))
+      if (at >= 0 && now) areas.current.set(names[at], now)
+      const next = names[(at + (e.shiftKey ? -1 : 1) + names.length) % names.length]
+      const kept = areas.current.get(next)
+      const target = kept?.isConnected
+        ? kept
+        : document
+            .querySelector(next)
+            ?.querySelector<HTMLElement>('[data-card],button:not(:disabled),input,[tabindex="0"]')
+      e.preventDefault()
+      target?.focus()
+      return
+    }
+    if (el.closest('input,textarea,select,[contenteditable],.menu')) return
+    // A segunda tecla de uma sequência G + tecla é da navegação, não do cartão.
+    if (!e.altKey && e.key.toLowerCase() === 'g') return void (leader.current = Date.now())
+    if (Date.now() - leader.current < 1300 && e.key.toLowerCase() in sequences)
+      return void (leader.current = 0)
+    const focused =
+      (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-card]') ?? null
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key
+    const moves = ['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']
+    if (moves.includes(k) && !e.altKey) {
+      if (!focused && document.activeElement !== document.body) return
+      e.preventDefault()
+      if (!focused) return scroller.current?.querySelector<HTMLElement>('[data-card]')?.focus()
+      const lane = focused.closest('[data-lane]')
+      const own = [...(lane?.querySelectorAll<HTMLElement>('[data-card]') ?? [])]
+      const i = own.indexOf(focused)
+      if (k === 'j' || k === 'ArrowDown') own[Math.min(i + 1, own.length - 1)]?.focus()
+      else if (k === 'k' || k === 'ArrowUp') own[Math.max(i - 1, 0)]?.focus()
+      else {
+        const filled = [...(scroller.current?.querySelectorAll('[data-lane]') ?? [])].filter((l) =>
+          l.querySelector('[data-card]'),
+        )
+        const side = filled[filled.indexOf(lane!) + (k === 'ArrowRight' ? 1 : -1)]
+        const list = side?.querySelectorAll<HTMLElement>('[data-card]')
+        list?.[Math.min(i, list.length - 1)]?.focus()
+      }
+      return
+    }
+    const card = focused ?? scroller.current?.querySelector<HTMLElement>('[data-card]:hover')
+    const t = card && byId.get(card.dataset.card!)
+    if (!card || !t) return
+    if (e.altKey) {
+      // ⌥⇧↑ e ⌥⇧↓ levam o cartão ao topo ou ao fim da coluna, na fila manual.
+      const column = p.columns.find((c) => c.id === (t.columnId || t.status))
+      if (!e.shiftKey || !(k === 'ArrowUp' || k === 'ArrowDown')) return
+      if (!column || group !== 'stage' || sort !== sorts[0] || p.locked || t.locked) return
+      const list = sorted(column.id)
+      const edge = k === 'ArrowUp' ? list[0] : list.at(-1)
+      e.preventDefault()
+      if (edge?.id === t.id) return
+      void run(
+        'update_task',
+        {
+          taskId: t.id,
+          version: t.version,
+          status: column.status,
+          columnId: column.id,
+          beforeId: k === 'ArrowUp' ? edge!.id : null,
+          actor,
+        },
+        titleKey(p, t) + (k === 'ArrowUp' ? ' no topo de ' : ' no fim de ') + column.name,
+      )
+      return
+    }
+    if (k === 'x') {
+      e.preventDefault()
+      pickCard(t.id, e.shiftKey)
+    } else if (k === 'a' || k === 'p' || k === 'e') {
+      if (p.locked || t.locked) return
+      e.preventDefault()
+      const r = card.getBoundingClientRect()
+      setMenuPanel(k === 'a' ? 'assign' : k === 'p' ? 'priority' : 'stage')
+      setMenu({ task: t, x: r.left + 14, y: r.top + 30 })
+    }
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onKey.current(e)
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   const showMenu = (t: Task, x: number, y: number) => {
     openMenu({
       task: t,
@@ -993,15 +1091,47 @@ export function Board({
                         onOpen={() => open(t)}
                       />
                     ))}
-                    {c && !p.locked && (
-                      <button
-                        className="add"
-                        onClick={() => create(c.status, c.id)}
-                        title={'Adicionar tarefa em ' + c.name}
+                    {c && !p.locked && quick?.lane === c.id ? (
+                      // Criação rápida: Enter cria e mantém o campo para a próxima; Esc fecha.
+                      <form
+                        className="quick-add"
+                        onSubmit={async (e) => {
+                          e.preventDefault()
+                          const title = quick.text.trim()
+                          if (!title || quick.busy) return
+                          setQuick({ ...quick, busy: true })
+                          const made = await run(
+                            'create_task',
+                            { projectId: p.id, title, status: c.status, columnId: c.id, actor },
+                            'Tarefa criada em ' + c.name,
+                          )
+                          setQuick({ lane: c.id, text: made ? '' : title })
+                        }}
                       >
-                        <Plus size={14} />
-                        Adicionar tarefa
-                      </button>
+                        <input
+                          autoFocus
+                          value={quick.text}
+                          maxLength={512}
+                          placeholder="Título da tarefa"
+                          aria-label={'Nova tarefa em ' + c.name}
+                          onChange={(e) => setQuick({ ...quick, text: e.target.value })}
+                          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setQuick(undefined))}
+                          onBlur={() => !quick.text.trim() && setQuick(undefined)}
+                        />
+                        <small>Enter cria · Esc fecha</small>
+                      </form>
+                    ) : (
+                      c &&
+                      !p.locked && (
+                        <button
+                          className="add"
+                          onClick={() => setQuick({ lane: c.id, text: '' })}
+                          title={'Adicionar tarefa em ' + c.name + ' · título e Enter'}
+                        >
+                          <Plus size={14} />
+                          Adicionar tarefa
+                        </button>
+                      )
                     )}
                   </div>
                 )}
@@ -1016,11 +1146,34 @@ export function Board({
           <b>
             {titleKey(p, menu.task)} · {menu.task.title}
           </b>
-          {menuPanel === 'move' ? (
+          {menuPanel === 'assign' ? (
             <>
-              <small className="menu-group">Mover para</small>
+              <small className="menu-group">Atribuir a</small>
+              {[...agents, '']
+                .filter((a) => a !== (menu.task.assignee ?? ''))
+                .map((a) => (
+                  <button
+                    key={a}
+                    className="option"
+                    onClick={() => {
+                      void run(
+                        'update_task',
+                        { taskId: menu.task.id, version: menu.task.version, assignee: a || null, actor },
+                        titleKey(p, menu.task) + (a ? ' atribuída a ' + a : ' sem responsável'),
+                      )
+                      openMenu(undefined)
+                    }}
+                  >
+                    <Logo name={a || null} size={18} />
+                    {a || 'Sem responsável'}
+                  </button>
+                ))}
+            </>
+          ) : menuPanel !== 'main' ? (
+            <>
+              {menuPanel !== 'priority' && <small className="menu-group">Mover para</small>}
               {p.columns
-                .filter((c) => c.id !== (menu.task.columnId || menu.task.status))
+                .filter((c) => menuPanel !== 'priority' && c.id !== (menu.task.columnId || menu.task.status))
                 .map((c) => (
                   <button
                     key={c.id}
@@ -1042,9 +1195,9 @@ export function Board({
                     {c.name}
                   </button>
                 ))}
-              <small className="menu-group">Prioridade</small>
+              {menuPanel !== 'stage' && <small className="menu-group">Prioridade</small>}
               {Object.entries(priorities)
-                .filter(([key]) => key !== menu.task.priority)
+                .filter(([key]) => menuPanel !== 'stage' && key !== menu.task.priority)
                 .map(([key, label]) => (
                   <button
                     key={key}
