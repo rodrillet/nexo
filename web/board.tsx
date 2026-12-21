@@ -1,5 +1,5 @@
 import { ContextMenu } from './context-menu'
-import { useState, useRef, useEffect, type CSSProperties } from 'react'
+import { useState, useRef, useEffect, type CSSProperties, type ReactNode } from 'react'
 import {
   ArrowRightLeft,
   Bookmark,
@@ -7,8 +7,12 @@ import {
   List,
   Columns3,
   ListFilter,
-  ArrowDownWideNarrow,
   X,
+  Settings2,
+  CircleAlert,
+  CircleDashed,
+  Clock3,
+  Monitor,
   Copy,
   ClipboardList,
   ChevronDown,
@@ -35,7 +39,7 @@ import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
 import { AgentsLive } from './agents-live'
-import { NeedsYou, Stalled } from './needs-you'
+import { NeedsYou, Stalled, stalledRows } from './needs-you'
 import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
 import { runAt } from './trace'
@@ -83,6 +87,36 @@ const toggles = [
   'Aguardando aceite',
   'Esperando dependência',
 ]
+type Layout = NonNullable<Prefs['layouts']>[string]
+type Grouping = NonNullable<Layout['group']>
+const groupings: Record<Grouping, string> = {
+  stage: 'Etapa',
+  assignee: 'Responsável',
+  priority: 'Prioridade',
+  origin: 'Origem',
+  situation: 'Situação do agente',
+}
+// O que o cartão do quadro pode esconder; o seletor fica em workspace.css.
+const cardParts: [string, string][] = [
+  ['key', 'Chave'],
+  ['priority', 'Prioridade'],
+  ['labels', 'Etiquetas'],
+  ['steps', 'Etapas'],
+  ['pull', 'GitHub'],
+  ['notes', 'Comentários'],
+  ['origin', 'Origem'],
+  ['due', 'Prazo'],
+]
+const doneViews = { all: 'Todas', week: 'Últimos 7 dias', none: 'Ocultar' } as const
+/** Um grupo do quadro: coluna de etapa ou recorte por responsável, prioridade, origem ou situação. */
+type Group = {
+  id: string
+  name: string
+  icon: ReactNode
+  column?: Column
+  /** Mudança gravada ao soltar um cartão aqui; sem ela o grupo é derivado e não aceita arraste. */
+  change?: Record<string, unknown>
+}
 // Filtros salvos com os nomes anteriores continuam valendo.
 const renamed: Record<string, string> = { 'Precisa de mim': 'Pedidos para mim', Bloqueadas: 'Travadas' }
 const current = (names: string[]) => names.map((n) => renamed[n] ?? n)
@@ -145,7 +179,13 @@ export function Board({
   // Modo e colunas recolhidas voltam por projeto ao trocar de quadro ou reabrir o app.
   const layout = prefs.layouts?.[p.id]
   const [view, setView] = useState<'board' | 'list'>(layout?.view ?? 'board'),
-    [sort, setSort] = useState(sorts[0]),
+    [sort, setSort] = useState(sorts.includes(layout?.sort ?? '') ? layout!.sort! : sorts[0]),
+    [group, setGroup] = useState<Grouping>(layout?.group ?? 'stage'),
+    [hidden, setHidden] = useState<string[]>(layout?.hidden ?? []),
+    [doneView, setDoneView] = useState<keyof typeof doneViews>(layout?.done ?? 'all'),
+    [showEmpty, setShowEmpty] = useState(layout?.empty ?? true),
+    [display, setDisplay] = useState(false),
+    [folds, setFolds] = useState<string[]>([]),
     [priority, setPriority] = useState<string[]>([]),
     [label, setLabel] = useState<string[]>([]),
     [special, setSpecial] = useState<string[]>([]),
@@ -157,13 +197,31 @@ export function Board({
     [menu, setMenu] = useState<{ task: Task; x: number; y: number }>(),
     [menuPanel, setMenuPanel] = useState<'main' | 'move'>('main'),
     [remove, setRemove] = useState<Task>()
-  const remember = (next: { view?: 'board' | 'list'; collapsed?: string[] }) =>
+  const remember = (next: Partial<Layout>) =>
     void save({
       layouts: {
         ...prefs.layouts,
-        [p.id]: { view: next.view ?? view, collapsed: next.collapsed ?? collapsed },
+        [p.id]: { view, collapsed, group, sort, hidden, done: doneView, empty: showEmpty, ...next },
       },
     })
+  // Cada escolha de exibição vale na hora e fica guardada por projeto.
+  const show = {
+    group: (v: Grouping) => (setGroup(v), remember({ group: v })),
+    sort: (v: string) => (setSort(v), remember({ sort: v })),
+    hidden: (v: string[]) => (setHidden(v), remember({ hidden: v })),
+    done: (v: keyof typeof doneViews) => (setDoneView(v), remember({ done: v })),
+    empty: (v: boolean) => (setShowEmpty(v), remember({ empty: v })),
+  }
+  const customDisplay =
+    group !== 'stage' || sort !== sorts[0] || hidden.length > 0 || doneView !== 'all' || !showEmpty
+  const resetDisplay = () => {
+    setGroup('stage')
+    setSort(sorts[0])
+    setHidden([])
+    setDoneView('all')
+    setShowEmpty(true)
+    remember({ group: 'stage', sort: sorts[0], hidden: [], done: 'all', empty: true })
+  }
   const chooseView = (next: 'board' | 'list') => {
     setView(next)
     remember({ view: next })
@@ -271,8 +329,12 @@ export function Board({
     const n = Math.round((Date.parse(now) - Date.parse(due)) / 86_400_000)
     return n === 1 ? '1 dia' : n + ' dias'
   }
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
   const filtered = cards.filter(
     (t) =>
+      (t.status !== 'done' ||
+        doneView === 'all' ||
+        (doneView === 'week' && (t.completedAt ?? t.updatedAt) >= weekAgo)) &&
       (!needle ||
         fold(titleKey(p, t) + ' ' + t.title + ' ' + t.labels.join(' ') + ' ' + (t.assignee ?? '')).includes(
           needle,
@@ -293,9 +355,65 @@ export function Board({
   const elapsed = (t: Task) =>
     t.elapsedSeconds + (t.timerStartedAt ? Math.max(0, at - Date.parse(t.timerStartedAt)) / 1000 : 0)
   // Agrupa uma vez por render em vez de filtrar a lista inteira para cada coluna.
+  const stalled = new Set(group === 'situation' ? stalledRows(cards, sessions, git).map((r) => r.t.id) : [])
+  const originOf = (t: Task) => origins.get(t.id)?.environment || origins.get(t.id)?.client || ''
+  const groupOf = (t: Task) =>
+    group === 'assignee'
+      ? 'a:' + (t.assignee ?? '')
+      : group === 'priority'
+        ? 'p:' + t.priority
+        : group === 'origin'
+          ? 'o:' + originOf(t)
+          : group === 'situation'
+            ? 's:' +
+              (t.intervention
+                ? 'needs'
+                : running.has(t.id)
+                  ? 'running'
+                  : stalled.has(t.id)
+                    ? 'stalled'
+                    : 'idle')
+            : t.columnId || t.status
+  const allGroups: Group[] =
+    group === 'assignee'
+      ? [...new Set([...agents, ...filtered.flatMap((t) => (t.assignee ? [t.assignee] : []))]), ''].map(
+          (name) => ({
+            id: 'a:' + name,
+            name: name || 'Sem responsável',
+            icon: <Logo name={name || null} size={18} />,
+            change: { assignee: name || null },
+          }),
+        )
+      : group === 'priority'
+        ? Object.entries(priorities).map(([key, name]) => ({
+            id: 'p:' + key,
+            name,
+            icon: <PriorityIcon value={key as Task['priority']} />,
+            change: { priority: key },
+          }))
+        : group === 'origin'
+          ? [...new Set(filtered.map(originOf))]
+              .sort((a, b) => (a ? (b ? a.localeCompare(b) : -1) : 1))
+              .map((name) => ({
+                id: 'o:' + name,
+                name: name || 'Sem sessão',
+                icon: name ? <Monitor size={16} /> : <CircleDashed size={16} />,
+              }))
+          : group === 'situation'
+            ? [
+                {
+                  id: 's:needs',
+                  name: 'Precisa de você',
+                  icon: <CircleAlert size={16} className="attention" />,
+                },
+                { id: 's:running', name: 'Em execução', icon: <i className="running" /> },
+                { id: 's:stalled', name: 'Parada', icon: <Clock3 size={16} /> },
+                { id: 's:idle', name: 'Sem sessão', icon: <CircleDashed size={16} /> },
+              ]
+            : p.columns.map((c) => ({ id: c.id, name: c.name, icon: <Status value={c.status} />, column: c }))
   const lanes = new Map<string, Task[]>()
   for (const t of filtered) {
-    const lane = t.columnId || t.status
+    const lane = groupOf(t)
     const list = lanes.get(lane)
     if (list) list.push(t)
     else lanes.set(lane, [t])
@@ -321,6 +439,8 @@ export function Board({
           return a.position - b.position
       }
     })
+  const groups = showEmpty ? allGroups : allGroups.filter((g) => lanes.has(g.id))
+  const lateLane = view === 'board' && group === 'stage' && overdue.length > 0
   const clear = () => {
     setText('')
     setPriority([])
@@ -368,16 +488,30 @@ export function Board({
       actor,
     }).finally(() => setMoved(undefined))
   }
+  // Soltar num grupo que não é etapa troca o responsável ou a prioridade.
+  function regroup(g: Group) {
+    const t = moving
+    setMoving(undefined)
+    setHover('')
+    if (!t || !g.change || p.locked || t.locked || groupOf(t) === g.id) return
+    void run(
+      'update_task',
+      { taskId: t.id, version: t.version, actor, ...g.change },
+      titleKey(p, t) + ' · ' + groupings[group] + ': ' + g.name,
+    )
+  }
   useEffect(() => {
-    if (!filter) return
+    if (!filter && !display) return
     function dismiss(e: Event) {
       if (e.target instanceof Element && e.target.closest('.ctx,.filter-box')) return
       setFilter(false)
+      setDisplay(false)
       openMenu(undefined)
     }
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setFilter(false)
+        setDisplay(false)
         openMenu(undefined)
       }
     }
@@ -387,8 +521,8 @@ export function Board({
       window.removeEventListener('pointerdown', dismiss)
       window.removeEventListener('keydown', key)
     }
-  }, [filter])
-  const show = (t: Task, x: number, y: number) => {
+  }, [filter, display])
+  const showMenu = (t: Task, x: number, y: number) => {
     openMenu({
       task: t,
       x,
@@ -538,7 +672,7 @@ export function Board({
           <button
             className={'btn ' + (filter || count ? 'active' : '')}
             aria-expanded={filter}
-            onClick={() => setFilter(!filter)}
+            onClick={() => (setDisplay(false), setFilter(!filter))}
             title="Combinar prioridades, prazos, dependências e badges"
           >
             <ListFilter />
@@ -616,23 +750,90 @@ export function Board({
             </div>
           )}
         </div>
-        <Pop
-          title={'Ordenar · ' + sort}
-          selected={sort !== sorts[0]}
-          button={
-            <>
-              <ArrowDownWideNarrow />
-              {sort === sorts[0] ? 'Ordenar' : sort}
-            </>
-          }
-        >
-          <b>Ordenar por</b>
-          {sorts.map((s) => (
-            <Option key={s} active={sort === s} action={() => setSort(s)}>
-              {s}
-            </Option>
-          ))}
-        </Pop>
+        <div className="pop filter-box display-box">
+          <button
+            className={'btn ' + (display || customDisplay ? 'active' : '')}
+            aria-expanded={display}
+            aria-label="Exibição"
+            onClick={() => (setFilter(false), setDisplay(!display))}
+            title={
+              'Exibição · ' +
+              (view === 'board' ? 'Quadro' : 'Lista') +
+              ' por ' +
+              groupings[group].toLowerCase()
+            }
+          >
+            <Settings2 />
+            Exibição
+          </button>
+          {display && (
+            <div className="menu multi display-menu">
+              <div className="row">
+                <strong>Exibição</strong>
+                {customDisplay && (
+                  <button className="end clear" onClick={resetDisplay}>
+                    Voltar ao padrão
+                  </button>
+                )}
+              </div>
+              <div>
+                <b>Agrupar por</b>
+                <div className="checks">
+                  {(Object.keys(groupings) as Grouping[]).map((k) => (
+                    <button key={k} aria-pressed={group === k} onClick={() => show.group(k)}>
+                      {groupings[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <b>Ordenar por</b>
+                <div className="checks">
+                  {sorts.map((s) => (
+                    <button key={s} aria-pressed={sort === s} onClick={() => show.sort(s)}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <b>O cartão mostra</b>
+                <div className="checks">
+                  {cardParts.map(([k, name]) => (
+                    <button
+                      key={k}
+                      aria-pressed={!hidden.includes(k)}
+                      onClick={() => show.hidden(toggle(hidden, k))}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <b>Concluídas</b>
+                <div className="checks">
+                  {(Object.keys(doneViews) as (keyof typeof doneViews)[]).map((k) => (
+                    <button key={k} aria-pressed={doneView === k} onClick={() => show.done(k)}>
+                      {doneViews[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <b>Grupos vazios</b>
+                <div className="checks">
+                  <button aria-pressed={showEmpty} onClick={() => show.empty(true)}>
+                    Mostrar
+                  </button>
+                  <button aria-pressed={!showEmpty} onClick={() => show.empty(false)}>
+                    Ocultar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
         <button
           className="icon"
           onClick={manage}
@@ -642,6 +843,24 @@ export function Board({
           <Columns3 size={18} />
         </button>
       </div>
+      {count > 0 && (
+        <div className="filter-chips" aria-label="Filtros em uso">
+          {(
+            [
+              [priority, setPriority, (k: string) => priorities[k as Task['priority']]],
+              [special, setSpecial, (k: string) => k],
+              [label, setLabel, (k: string) => k],
+            ] as const
+          ).flatMap(([chosen, change, name]) =>
+            chosen.map((k) => (
+              <button key={name(k)} title="Remover filtro" onClick={() => change(toggle(chosen, k))}>
+                {name(k)}
+                <X size={12} />
+              </button>
+            )),
+          )}
+        </div>
+      )}
       <NeedsYou p={p} tasks={tasks} run={run} open={open} actor={actor} />
       <Stalled p={p} tasks={tasks} open={open} />
       {filtered.length === 0 && tasks.length > 0 ? (
@@ -654,9 +873,9 @@ export function Board({
         <div
           ref={scroller}
           className={'board-scroll ' + view}
-          style={
-            { '--lanes': p.columns.length + (view === 'board' && overdue.length ? 1 : 0) } as CSSProperties
-          }
+          data-group={group}
+          data-hide={hidden.join(' ') || undefined}
+          style={{ '--lanes': groups.length + (lateLane ? 1 : 0) } as CSSProperties}
         >
           {view === 'list' && (
             <div className="list-header">
@@ -665,7 +884,7 @@ export function Board({
               ))}
             </div>
           )}
-          {view === 'board' && overdue.length > 0 && (
+          {lateLane && (
             // Coluna derivada: lista quem passou do prazo sem tirar o cartão da etapa real.
             <section className="lane lane-late" aria-label="Atrasadas">
               <div className="lane-head">
@@ -695,48 +914,52 @@ export function Board({
               </div>
             </section>
           )}
-          {p.columns.map((c) => {
-            const items = sorted(c.id),
-              folded = collapsed.includes(c.id)
+          {groups.map((g) => {
+            const c = g.column
+            const items = sorted(g.id),
+              folded = (c ? collapsed : folds).includes(g.id)
             return (
               <section
-                key={c.id}
-                data-lane={c.id}
-                className={'lane ' + (hover === c.id ? 'append' : '')}
-                style={{ '--lane': c.color } as CSSProperties}
+                key={g.id}
+                data-lane={g.id}
+                className={'lane ' + (hover === g.id ? 'append' : '')}
+                style={{ '--lane': c?.color ?? 'var(--muted)' } as CSSProperties}
                 onDragOver={(e) => {
-                  if (!moving) return
+                  if (!moving || !(c || g.change)) return
                   e.preventDefault()
                   e.dataTransfer.dropEffect = 'move'
-                  setHover(target(c.id, e.clientY, e.currentTarget))
+                  setHover(c ? target(c.id, e.clientY, e.currentTarget) : g.id)
                 }}
                 onDrop={(e) => {
                   e.preventDefault()
-                  drop(c, target(c.id, e.clientY, e.currentTarget))
+                  if (c) drop(c, target(c.id, e.clientY, e.currentTarget))
+                  else regroup(g)
                 }}
               >
                 <div className="lane-head">
                   <button
                     className="stage"
                     aria-expanded={!folded}
-                    onClick={() => collapse(toggle(collapsed, c.id))}
-                    title={(folded ? 'Expandir ' : 'Recolher ') + c.name}
+                    onClick={() => (c ? collapse(toggle(collapsed, g.id)) : setFolds(toggle(folds, g.id)))}
+                    title={(folded ? 'Expandir ' : 'Recolher ') + g.name}
                   >
-                    <Status value={c.status} />
-                    <span>{c.name}</span>
+                    {g.icon}
+                    <span>{g.name}</span>
                     <span className="count">{items.length}</span>
                     {folded && <ChevronDown size={14} />}
                   </button>
                   <div className="spacer" />
-                  <button
-                    className="icon tiny"
-                    disabled={p.locked}
-                    onClick={() => create(c.status, c.id)}
-                    title={'Adicionar em ' + c.name}
-                    aria-label={'Adicionar em ' + c.name}
-                  >
-                    <Plus />
-                  </button>
+                  {c && (
+                    <button
+                      className="icon tiny"
+                      disabled={p.locked}
+                      onClick={() => create(c.status, c.id)}
+                      title={'Adicionar em ' + c.name}
+                      aria-label={'Adicionar em ' + c.name}
+                    >
+                      <Plus />
+                    </button>
+                  )}
                 </div>
                 {!folded && (
                   <div className="card-stack">
@@ -765,12 +988,12 @@ export function Board({
                           setMoving(undefined)
                           setHover('')
                         }}
-                        onMenu={(x, y) => show(t, x, y)}
+                        onMenu={(x, y) => showMenu(t, x, y)}
                         onPick={(range) => pickCard(t.id, range)}
                         onOpen={() => open(t)}
                       />
                     ))}
-                    {!p.locked && (
+                    {c && !p.locked && (
                       <button
                         className="add"
                         onClick={() => create(c.status, c.id)}

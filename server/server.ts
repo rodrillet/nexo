@@ -37,7 +37,17 @@ const settings = z.object({
   layouts: z
     .record(
       z.uuid(),
-      z.object({ view: z.enum(['board', 'list']), collapsed: z.array(z.string().max(64)).max(64) }).strict(),
+      z
+        .object({
+          view: z.enum(['board', 'list']),
+          collapsed: z.array(z.string().max(64)).max(64),
+          group: z.enum(['stage', 'assignee', 'priority', 'origin', 'situation']).optional(),
+          sort: z.string().max(40).optional(),
+          hidden: z.array(z.string().max(16)).max(16).optional(),
+          done: z.enum(['all', 'week', 'none']).optional(),
+          empty: z.boolean().optional(),
+        })
+        .strict(),
     )
     .optional(),
   name: z.string().trim().min(1).max(120).optional(),

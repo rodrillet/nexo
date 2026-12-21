@@ -2070,7 +2070,7 @@ input:not([type='file']),
 
 /* Filtro de texto do quadro: "/" foca. */
 .toolbar .board-search {
-  width: 136px;
+  width: 120px;
   height: 30px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -2317,4 +2317,45 @@ input:not([type='file']),
   .app .top .progress > span {
     display: none;
   }
+}
+/* Opções de exibição: o que o cartão do quadro esconde e os chips de filtro em uso. */
+.board-scroll.board[data-hide~='key'] .task-top > code,
+.board-scroll.board[data-hide~='priority'] .card-priority,
+.board-scroll.board[data-hide~='labels'] .card-info .tags,
+.board-scroll.board[data-hide~='steps'] .step-ratio,
+.board-scroll.board[data-hide~='pull'] .card-info :is(.pull, .git-count),
+.board-scroll.board[data-hide~='notes'] .note-count,
+.board-scroll.board[data-hide~='origin'] .origin,
+.board-scroll.board[data-hide~='due'] .metadata > span {
+  display: none;
+}
+.filter-box > .display-menu {
+  width: min(420px, calc(100vw - 32px));
+  left: auto;
+  right: 0;
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -2px var(--pad) 8px;
+}
+.filter-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-tag);
+  background: var(--side);
+  color: var(--text);
+  font-size: 12px;
+}
+.filter-chips button:hover {
+  border-color: var(--strong);
+  color: var(--ink);
+}
+.lane-head .stage > .running {
+  margin: 0 5px;
 }

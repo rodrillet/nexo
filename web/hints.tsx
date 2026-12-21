@@ -3,7 +3,6 @@ const help: Record<string, string> = {
   Buscar: 'Localizar título, código, responsável ou descrição · ⌘ K',
   'Opções do projeto': 'Editar, arquivar, ocultar, excluir e configurar o projeto',
   Responsável: 'Mostrar tarefas de uma pessoa ou agente',
-  Ordenar: 'Ordenar a visualização. A fila manual define a ordem no MCP.',
   'Atalhos do teclado': 'Consultar atalhos, incluindo ⌘ N para criar e ⌘ Enter para salvar',
   'Sessões ativas': 'Abrir uma tarefa em execução e consultar a sessão do agente',
   'Escolher projeto': 'Mudar o projeto aberto. O Nexo lembra a última escolha.',

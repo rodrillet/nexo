@@ -3,7 +3,8 @@ import { Bell, Check, ChevronRight, Clock3 as Clock } from './icons'
 import { useWorkspace } from './controls'
 import { requested } from './task-card'
 import { titleKey, type Run } from './ui'
-import type { Project, Task } from '../server/types'
+import type { Project, Session, Task } from '../server/types'
+import type { GitEvent } from '../server/github-events'
 
 /**
  * Faixa no topo do quadro com os pedidos de intervenção deste perfil.
@@ -47,10 +48,8 @@ const hour = 3600_000
  * sessão viva há 30 minutos ou sem atualização há 4 horas, e em revisão sem
  * movimento há 24 horas (com aviso quando não há pull request vinculado).
  */
-export function Stalled({ p, tasks, open }: { p: Project; tasks: Task[]; open: (t: Task) => void }) {
-  const { sessions, git } = useWorkspace()
-  const now = Date.now()
-  const rows = tasks.flatMap((t) => {
+export function stalledRows(tasks: Task[], sessions: Session[], git: GitEvent[], now = Date.now()) {
+  return tasks.flatMap((t) => {
     if (t.intervention || t.handoffPending || (t.status !== 'doing' && t.status !== 'review')) return []
     const runs = sessions.filter((s) => s.taskId === t.id)
     const idle = now - Date.parse(t.updatedAt)
@@ -69,6 +68,10 @@ export function Stalled({ p, tasks, open }: { p: Project; tasks: Task[]; open: (
           : ''
     return why ? [{ t, why, hours: Math.max(1, Math.round((now - seen) / hour)) }] : []
   })
+}
+export function Stalled({ p, tasks, open }: { p: Project; tasks: Task[]; open: (t: Task) => void }) {
+  const { sessions, git } = useWorkspace()
+  const rows = stalledRows(tasks, sessions, git)
   if (!rows.length) return null
   const span = (h: number) => (h < 48 ? h + ' h' : Math.round(h / 24) + ' d')
   return (
