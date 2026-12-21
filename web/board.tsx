@@ -12,6 +12,7 @@ import {
   Copy,
   ClipboardList,
   ChevronDown,
+  CalendarClock,
 } from './icons'
 import type { Task, Stage, Project, Column, Session } from '../server/types'
 import {
@@ -23,6 +24,8 @@ import {
   priorities,
   titleKey,
   today,
+  date,
+  stageNames,
   Empty,
   type Prefs,
   type Run,
@@ -263,6 +266,10 @@ export function Board({
       t.status !== 'done' && t.dependsOn.some((id) => byId.get(id)?.status !== 'done'),
     ][toggles.indexOf(k)]
   const needle = fold(text.trim())
+  const days = (due: string) => {
+    const n = Math.round((Date.parse(now) - Date.parse(due)) / 86_400_000)
+    return n === 1 ? '1 dia' : n + ' dias'
+  }
   const filtered = cards.filter(
     (t) =>
       (!needle ||
@@ -276,6 +283,7 @@ export function Board({
       (!label.length || label.some((l) => t.labels.includes(l))) &&
       special.every((k) => matches(t, k)),
   )
+  const overdue = filtered.filter(late).sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
   // O lote age só sobre o que está à vista: filtros não escondem efeitos.
   const pickedTasks = filtered.filter((t) => picked.includes(t.id) && !t.locked)
   const pickedHidden = picked.length - pickedTasks.length
@@ -635,7 +643,9 @@ export function Board({
         <div
           ref={scroller}
           className={'board-scroll ' + view}
-          style={{ '--lanes': p.columns.length } as CSSProperties}
+          style={
+            { '--lanes': p.columns.length + (view === 'board' && overdue.length ? 1 : 0) } as CSSProperties
+          }
         >
           {view === 'list' && (
             <div className="list-header">
@@ -643,6 +653,36 @@ export function Board({
                 <span key={v}>{v}</span>
               ))}
             </div>
+          )}
+          {view === 'board' && overdue.length > 0 && (
+            // Coluna derivada: lista quem passou do prazo sem tirar o cartão da etapa real.
+            <section className="lane lane-late" aria-label="Atrasadas">
+              <div className="lane-head">
+                <span className="stage">
+                  <CalendarClock size={17} />
+                  <span>Atrasadas</span>
+                  <span className="count">{overdue.length}</span>
+                </span>
+              </div>
+              <div className="card-stack">
+                {overdue.map((t) => (
+                  <button key={t.id} className="late-row" onClick={() => open(t)} title="Abrir a tarefa">
+                    <span>
+                      <code>{titleKey(p, t)}</code>
+                      <small>
+                        <Status value={t.status} />
+                        {stageNames[t.status]}
+                      </small>
+                    </span>
+                    <strong>{t.title}</strong>
+                    <small className="overdue">
+                      <CalendarClock size={13} />
+                      {date(t.dueDate!)} · {days(t.dueDate!)}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
           {p.columns.map((c) => {
             const items = sorted(c.id),

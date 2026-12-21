@@ -133,6 +133,24 @@ try {
     await post('purge_task', { taskId: asked.id, version: gone.version, confirm: true })
     await page.locator('[data-card]').filter({ hasText: asked.title }).waitFor({ state: 'detached' })
     console.log('Precisa de você: faixa, contador, resposta e resolução OK')
+    // Coluna derivada "Atrasadas": prazo vencido aparece nela sem sair da etapa real.
+    const overdue = await post('create_task', {
+      projectId,
+      title: 'Renovar o certificado',
+      status: 'doing',
+      dueDate: '2020-01-10',
+    })
+    const lateLane = page.getByRole('region', { name: 'Atrasadas' })
+    await lateLane.getByText('Renovar o certificado').waitFor()
+    assert.match(await lateLane.locator('.count').innerText(), /^1$/)
+    await page.locator('[data-lane="doing"] [data-card]').filter({ hasText: overdue.title }).waitFor()
+    await shot('late')
+    const closed = await post('update_task', { taskId: overdue.id, version: overdue.version, status: 'done' })
+    await lateLane.waitFor({ state: 'detached' })
+    const binned = await post('trash_task', { taskId: overdue.id, version: closed.version })
+    await post('purge_task', { taskId: overdue.id, version: binned.version, confirm: true })
+    await page.locator('[data-card]').filter({ hasText: overdue.title }).waitFor({ state: 'detached' })
+    console.log('Atrasadas: coluna derivada, contador e saída ao concluir OK')
   }
   {
     // Deep link nexo://, entregue pelo app como evento nexo-open.
