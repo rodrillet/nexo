@@ -225,6 +225,40 @@ try {
     await post('purge_task', { taskId: quickId, version: quickGone.version, confirm: true })
     await quickCard.waitFor({ state: 'detached' })
     console.log('Teclado: navegação, A, P, X, F6 e criação rápida OK')
+    // Desfazer: mover de etapa e reatribuir voltam pelo botão do aviso e por ⌘Z.
+    const undoCard = page.locator('[data-card]').filter({ hasText: 'Redesenhar tela de onboarding' })
+    await page
+      .locator('[data-lane="todo"] [data-card]')
+      .filter({ hasText: 'Redesenhar tela de onboarding' })
+      .focus()
+    await page.keyboard.press('e')
+    await keyMenu.getByRole('menuitem', { name: 'Em revisão' }).click()
+    await page
+      .locator('[data-lane="review"] [data-card]')
+      .filter({ hasText: 'Redesenhar tela de onboarding' })
+      .waitFor()
+    await shot('undo')
+    await page
+      .locator('.toast')
+      .getByRole('button', { name: /Desfazer/ })
+      .click()
+    await page
+      .locator('[data-lane="todo"] [data-card]')
+      .filter({ hasText: 'Redesenhar tela de onboarding' })
+      .waitFor()
+    await page.getByText('Ação desfeita').waitFor()
+    assert.equal(
+      await page.locator('[data-lane="todo"] [data-card]').nth(2).locator('.task-title').innerText(),
+      'Redesenhar tela de onboarding',
+    )
+    await undoCard.focus()
+    await page.keyboard.press('a')
+    await keyMenu.getByRole('menuitem', { name: 'Otto' }).click()
+    await undoCard.getByText('Otto').first().waitFor()
+    await page.locator('.top').click({ position: { x: 300, y: 8 } })
+    await page.keyboard.press('Meta+Z')
+    await undoCard.getByText('Sem responsável').waitFor()
+    console.log('Desfazer: mover de etapa pelo aviso e reatribuição por ⌘Z OK')
     // Opções de exibição: agrupar, esconder propriedade do cartão, lembrar e voltar ao padrão.
     const scroll = page.locator('.board-scroll')
     const displayMenu = page.locator('.display-menu')

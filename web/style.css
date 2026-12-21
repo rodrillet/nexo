@@ -1660,3 +1660,19 @@ dialog.palette > .dialog-body {
   flex: none;
   margin-left: auto;
 }
+/* Desfazer dentro do aviso. */
+.toast-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-tag);
+  color: var(--ink);
+  font-weight: 540;
+}
+.toast-undo:hover {
+  border-color: var(--strong);
+  background: var(--hover);
+}

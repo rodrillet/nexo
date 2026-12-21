@@ -37,6 +37,7 @@ export const shortcuts: [name: string, keys: string][] = [
   ['Agentes MCP', '⌘ ⇧ M'],
   ['Recolher barra lateral', '⌘ B'],
   ['Configurações', '⌘ ,'],
+  ['Desfazer a última mudança (5 s)', '⌘ Z'],
   ['Fechar painel', 'Esc'],
   ['Ocultar janela', '⌘ W'],
 ]
