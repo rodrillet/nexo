@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.5.1 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.5.1) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.11.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.11.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -101,14 +101,14 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.5.1, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.11.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.5.1/install.sh
-  echo 'c1b68434829489cfe72e30fc34040ba2677e5053bc72de8b47435785cf011363  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.11.0/install.sh
+  echo '8e7ce576ad0a083748b0d93226e306fa4c15d788be797422db8358931fd51bf9  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -117,13 +117,13 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.5.1-arm64.zip` e `Nexo-0.5.1-arm64.zip.sha256` na [página da versão 0.5.1](https://github.com/rodrillet/nexo/releases/tag/v0.5.1).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.5.1-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.11.0-arm64.zip` e `Nexo-0.11.0-arm64.zip.sha256` na [página da versão 0.11.0](https://github.com/rodrillet/nexo/releases/tag/v0.11.0).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.11.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
 > [!NOTE]
-> O ZIP desta versão e o pacote gerado pelo GitHub Actions têm assinatura local ad hoc e não possuem notarização da Apple. A conferência SHA-256 verifica a integridade do arquivo. Se o Gatekeeper bloquear a abertura, solicite uma cópia assinada e notarizada ou [compile o aplicativo no Mac](#desenvolvimento). Veja o [guia de distribuição](macos/RELEASE.md).
+> O ZIP desta versão tem assinatura local ad hoc e não possui notarização da Apple. A conferência SHA-256 verifica a integridade do arquivo. Se o Gatekeeper bloquear a abertura, solicite uma cópia assinada e notarizada ou [compile o aplicativo no Mac](#desenvolvimento). Veja o [guia de distribuição](macos/RELEASE.md).
 
 ### Escolher o PostgreSQL
 
