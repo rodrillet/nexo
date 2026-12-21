@@ -63,6 +63,12 @@ try {
   await shot('mini')
   console.log('Primeiro cartão em 780 × 560: ' + (await firstCard()) + ' px')
   assert.ok((await firstCard()) <= 145, 'primeiro cartão a 780 px em ' + (await firstCard()) + ' px')
+  // Abaixo de 980 px e com contraste alto, para conferir a olho.
+  await page.setViewportSize({ width: 900, height: 640 })
+  await shot('narrow-900')
+  await page.evaluate(() => (document.querySelector('.app').dataset.contrast = 'high'))
+  await shot('contrast-high')
+  await page.evaluate(() => delete document.querySelector('.app').dataset.contrast)
   await page.setViewportSize({ width: 2560, height: 1200 })
   await shot('wide')
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -385,7 +391,54 @@ try {
     await page.locator('.top').click({ position: { x: 300, y: 8 } })
     await page.keyboard.press('Meta+Z')
     await undoCard.getByText('Sem responsável').waitFor()
-    console.log('Desfazer: mover de etapa pelo aviso e reatribuição por ⌘Z OK')
+    {
+      const undoButton = page.locator('.toast').getByRole('button', { name: /Desfazer/ })
+      // Lixeira: a tarefa volta ao quadro pelo aviso.
+      await undoCard.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Excluir tarefa' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Mover para a lixeira' }).click()
+      await undoCard.waitFor({ state: 'detached' })
+      await undoButton.click()
+      await undoCard.waitFor()
+      // Lote: duas tarefas movidas juntas voltam juntas.
+      const pair = ['Redesenhar tela de onboarding', 'Criar limites por plano na API']
+      for (const title of pair) {
+        await page.locator('[data-lane="todo"] [data-card]').filter({ hasText: title }).focus()
+        await page.keyboard.press('x')
+      }
+      await page.locator('.batch-bar').getByText('2 tarefas selecionadas').waitFor()
+      await page.getByRole('button', { name: 'Mover selecionadas', exact: true }).click()
+      await page.getByRole('option', { name: 'Em revisão' }).click()
+      for (const title of pair)
+        await page.locator('[data-lane="review"] [data-card]').filter({ hasText: title }).waitFor()
+      await undoButton.click()
+      for (const title of pair)
+        await page.locator('[data-lane="todo"] [data-card]').filter({ hasText: title }).waitFor()
+      await page.getByText('2 ações desfeitas').waitFor()
+      // Conflito: se alguém mudou a tarefa depois, o desfazer recusa e avisa.
+      await undoCard.focus()
+      await page.keyboard.press('p')
+      await keyMenu.getByRole('menuitem', { name: 'Urgente' }).click()
+      await undoCard.getByText('Urgente').first().waitFor()
+      const changed = await post('get_task', { taskId: await undoCard.getAttribute('data-card') })
+      await post('update_task', {
+        taskId: changed.task.id,
+        version: changed.task.version,
+        title: 'Redesenhar tela de onboarding',
+        description: 'Mudou em outra janela.',
+      })
+      await undoButton.click()
+      await page.getByText('Não deu para desfazer: a tarefa mudou nesse meio-tempo.').waitFor()
+      const after = await post('get_task', { taskId: changed.task.id })
+      assert.equal(after.task.priority, 'urgent')
+      await post('update_task', {
+        taskId: after.task.id,
+        version: after.task.version,
+        priority: changed.task.priority === 'urgent' ? 'medium' : changed.task.priority,
+        description: changed.task.description,
+      })
+    }
+    console.log('Desfazer: etapa pelo aviso, reatribuição por ⌘Z, lixeira, lote e conflito OK')
     // Opções de exibição: agrupar, esconder propriedade do cartão, lembrar e voltar ao padrão.
     const scroll = page.locator('.board-scroll')
     const displayMenu = page.locator('.display-menu')
