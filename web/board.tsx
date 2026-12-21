@@ -32,7 +32,7 @@ import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
 import { AgentsLive } from './agents-live'
-import { NeedsYou } from './needs-you'
+import { NeedsYou, Stalled } from './needs-you'
 import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
 export type BoardProps = {
@@ -619,6 +619,7 @@ export function Board({
         </button>
       </div>
       <NeedsYou p={p} tasks={tasks} run={run} open={open} actor={actor} />
+      <Stalled p={p} tasks={tasks} open={open} />
       {filtered.length === 0 && tasks.length > 0 ? (
         <Empty title="Nenhuma tarefa com esses filtros">
           <button className="btn" onClick={clear}>

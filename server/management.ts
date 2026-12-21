@@ -135,6 +135,20 @@ export function destination(p: Project, data: { status?: Stage; columnId?: strin
 }
 
 export const timerTotal = `"elapsedSeconds"+coalesce(greatest(0,extract(epoch FROM statement_timestamp()-"timerStartedAt")),0)`
+/**
+ * Por que uma tarefa aberta está parada, ou NULL. Em andamento sem sessão viva há
+ * 30 minutos, em andamento sem nenhuma atualização há 4 horas, ou em revisão sem
+ * movimento há 24 horas. Só diagnóstico: ninguém é reatribuído por isso.
+ */
+export const stalledReason = `CASE
+    WHEN t.status='doing' AND NOT t."handoffPending" AND t.intervention IS NULL
+      AND NOT EXISTS (SELECT 1 FROM nexo_sessions s WHERE s."taskId"=t.id AND s."endedAt" IS NULL
+        AND s."lastSeenAt" > statement_timestamp()-interval '75 seconds')
+      AND COALESCE((SELECT max(s."lastSeenAt") FROM nexo_sessions s WHERE s."taskId"=t.id),t."updatedAt")
+        < statement_timestamp()-interval '30 minutes' THEN 'no_session'
+    WHEN t.status='doing' AND t.intervention IS NULL AND t."updatedAt" < statement_timestamp()-interval '4 hours' THEN 'idle'
+    WHEN t.status='review' AND t.intervention IS NULL AND t."updatedAt" < statement_timestamp()-interval '24 hours' THEN 'review_idle'
+  END`
 export const eligible = `NOT t.locked AND t.intervention IS NULL AND NOT EXISTS (
     SELECT 1 FROM nexo_tasks dep WHERE dep.id=ANY(t."dependsOn") AND (dep.status<>'done' OR dep."deletedAt" IS NOT NULL)
   )`

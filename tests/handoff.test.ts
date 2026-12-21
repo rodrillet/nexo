@@ -10,6 +10,10 @@ import { createMcpServer } from '../server/mcp-tools.js'
 import { Store } from '../server/store.js'
 import type { Task } from '../server/types.js'
 
+// As escritas pelo MCP respondem curto por padrão; estes testes conferem o cartão inteiro.
+const full = (name: string, args: object): Record<string, unknown> =>
+  ['create_task', 'update_task', 'handoff_task'].includes(name) ? { compact: false, ...args } : { ...args }
+
 const connectionString = process.env.NEXO_TEST_DATABASE_URL
 
 test('Transferências de execução pelo MCP', { skip: !connectionString, timeout: 30000 }, async (t) => {
@@ -40,7 +44,7 @@ test('Transferências de execução pelo MCP', { skip: !connectionString, timeou
     })
     await client.connect(b)
     return async <T = Task>(name: string, input: Record<string, unknown>) => {
-      const result = CallToolResultSchema.parse(await client.callTool({ name, arguments: input }))
+      const result = CallToolResultSchema.parse(await client.callTool({ name, arguments: full(name, input) }))
       const block = result.content[0]
       assert.equal(block.type, 'text')
       if (result.isError) throw Error(block.text)

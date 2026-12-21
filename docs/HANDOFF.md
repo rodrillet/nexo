@@ -51,7 +51,7 @@ O Nexo organiza a passagem de contexto. A transferência não abre o Claude, exe
 | Apenas sair da sessão                | `release_session` libera a execução desta conexão e mantém o responsável. O cronômetro manual continua até ser pausado.                                                                                                            |
 | Descobrir quem detém uma execução    | `list_sessions` mostra as execuções e o estado `active`. Use `replaceSessionId` em `claim_next` somente para uma substituição intencional da sessão do mesmo agente em um cliente pessoal.                                         |
 
-Quando já tiver o contexto, envie `compact: true` em `claim_next`, `accept_handoff`, `handoff_task`, `create_task` ou `update_task`. A resposta traz apenas o identificador, número, versão, etapa, responsável e estado da transferência. Confira o identificador retornado por `claim_next`. A ordem da fila pode mudar entre a leitura e a reserva.
+Pelo MCP, `handoff_task`, `create_task` e `update_task` já respondem curto; em `claim_next` e `accept_handoff`, envie `compact: true` quando já tiver o contexto. A resposta curta traz apenas o identificador, número, versão, etapa, responsável e estado da transferência. Confira o identificador retornado por `claim_next`. A ordem da fila pode mudar entre a leitura e a reserva.
 
 ## Autoria, modelo e privacidade
 

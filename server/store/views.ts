@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { z } from 'zod'
-import { fail, eligible, laneOrder } from '../management.js'
+import { fail, eligible, laneOrder, stalledReason } from '../management.js'
 import { uuid, person, taskJson, detailLimit, queueLimit, briefInput, parse } from '../store-schemas.js'
 import { sessionActive, sessionJson, nextEligible, Brief, Context } from '../store-support.js'
 
@@ -24,6 +24,23 @@ export async function brief(pool: Pool, input: z.input<typeof briefInput>): Prom
       'nextStep',(SELECT step->>'title' FROM jsonb_array_elements(t.steps) step WHERE step->>'done'='false' LIMIT 1),
       'activeAgent',(SELECT agent FROM nexo_sessions s WHERE s."taskId"=t.id AND ${sessionActive})
     ) END AS task,
+    -- O que este agente deixou aberto: vem antes de qualquer tarefa nova.
+    COALESCE((SELECT json_agg(m) FROM (
+      SELECT p.key || '-' || o.number AS key,o.title,o.status,
+        (SELECT count(*) FROM jsonb_array_elements(o.steps) step WHERE step->>'done'='true') AS "stepsDone",
+        jsonb_array_length(o.steps) AS "stepsTotal",
+        (SELECT step->>'title' FROM jsonb_array_elements(o.steps) step WHERE step->>'done'='false' LIMIT 1) AS "nextStep"
+      FROM nexo_tasks o WHERE o."projectId"=p.id AND o."deletedAt" IS NULL AND o.assignee=$2
+        AND o.status IN ('doing','review') AND o.id IS DISTINCT FROM t.id
+      ORDER BY (o.status='doing') DESC,o."updatedAt" LIMIT 5
+    ) m),'[]') AS pending,
+    COALESCE((SELECT json_agg(x) FROM (
+      SELECT p.key || '-' || t.number AS key,t.title,t.assignee,${stalledReason} AS reason,
+        (extract(epoch FROM statement_timestamp()-t."updatedAt")/3600)::int AS "idleHours"
+      FROM nexo_tasks t WHERE t."projectId"=p.id AND t."deletedAt" IS NULL AND t.status IN ('doing','review')
+        AND ${stalledReason} IS NOT NULL
+      ORDER BY t."updatedAt" LIMIT 5
+    ) x),'[]') AS stalled,
     CASE WHEN t.id IS NULL THEN NULL
       WHEN p.locked OR NOT (${eligible}) THEN 'get_task'
       WHEN t."handoffPending" AND t.assignee=$2 THEN 'accept_handoff'
