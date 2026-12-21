@@ -180,6 +180,8 @@ BEGIN
 END $handoff$;
 -- Onde o agente roda (Orca, T3 Code, terminal), separado do provedor. Sessões antigas ficam sem valor.
 ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS environment text;
+-- Provedor do modelo declarado pelo agente em identify_session.
+ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS provider text;
 -- Tokens e custo estimado da execução, quando o cliente informa (hook de fim de sessão).
 ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS usage jsonb;
 DO $archive$

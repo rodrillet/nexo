@@ -2087,3 +2087,53 @@ input:not([type='file']),
 .usage-line small {
   color: var(--muted);
 }
+
+/* Percurso da tarefa: agentes e origens que passaram por ela. */
+.trail-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  opacity: 0.72;
+}
+.trail-mark small {
+  color: var(--dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trail li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 5px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-tag);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+.trail li small {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.trail li small:before {
+  content: '·';
+  margin-right: 6px;
+}
+.trail li[data-live] {
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+}
+.trail li[data-live]:after {
+  content: 'ativa';
+  color: var(--green);
+  font-size: 11px;
+}

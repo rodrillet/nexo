@@ -4,6 +4,7 @@ import { GitLinks } from './github'
 import { TaskTools } from './management'
 import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
 import { Select, Colors, useWorkspace } from './controls'
+import { Trail, trails } from './task-card'
 import { useState, useEffect, type FormEvent } from 'react'
 import { ArrowUpRight, MessagesSquare, Pencil, Send, History } from './icons'
 import {
@@ -297,6 +298,7 @@ export function TaskView({
             {sessions.some((s) => s.taskId === t.id && s.active) ? 'Sessão ativa' : 'Ver sessões'}
           </button>
         </div>
+        <Trail hops={trails(sessions).get(t.id) || []} />
         <Transfers
           {...{ p, t, actor, run }}
           audit={() => {

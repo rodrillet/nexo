@@ -72,7 +72,7 @@ O aviso do PostgreSQL é transitório. Após desconexão, releia o estado persis
 
 As [ferramentas](../server/actions.ts) compartilham a camada de dados com o aplicativo. Use um nome estável e distinto por agente no projeto. No fluxo pessoal, use `create_project` para iniciar um projeto e `create_agent` para cadastrar o nome e o provedor quando a política permitir. No fluxo por convite, o proprietário prepara o agente no aplicativo antes de convidá-lo.
 
-O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 51 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 26 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
+O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 52 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 26 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
 
 1. Consulte `list_projects` e `list_agents`. Confira a sigla e o repositório. Passe o UUID retornado como `projectId`.
 2. Comece por `get_brief` com `projectId` e `agent`. Se já sabe qual tarefa precisa retomar, inclua `taskId`. Leia o contexto salvo, pendências e notas.
@@ -92,7 +92,24 @@ O painel de permissões oferece administração opcional pelo MCP pessoal. `mana
 
 ### Identidade e duração de uma execução
 
-O [servidor MCP](../server/mcp-tools.ts) gera um `processId` por conexão. Cada participação em uma tarefa tem seu próprio `nexo_sessions.id`. O campo `externalId` guarda o ID real fornecido em `clientSessionId` ou, no stdio, nas variáveis `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` ou `CLAUDE_CODE_SESSION_ID`, nessa ordem. Deixe-o ausente se o cliente não fornecer esse dado. Trocar a identidade externa requer nova conexão. A [CLI](../server/cli.ts) (`mcp.cjs brief|note|release`) é outra conexão do MCP local: com o mesmo `externalId` da sessão ativa ela pode liberar essa sessão e anexar notas a ela, mas nunca assume uma tarefa. O campo `environment` guarda onde o agente roda (Orca, T3 Code, Claude Desktop ou Terminal), lido do ambiente do processo stdio ou de `NEXO_ENVIRONMENT`; a detecção do T3 Code ainda não foi confirmada em execução.
+O [servidor MCP](../server/mcp-tools.ts) gera um `processId` por conexão. Cada participação em uma tarefa tem seu próprio `nexo_sessions.id`. O campo `externalId` guarda o ID real fornecido em `clientSessionId` ou, no stdio, nas variáveis `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` ou `CLAUDE_CODE_SESSION_ID`, nessa ordem. Deixe-o ausente se o cliente não fornecer esse dado. Trocar a identidade externa requer nova conexão. A [CLI](../server/cli.ts) (`mcp.cjs brief|note|release`) é outra conexão do MCP local: com o mesmo `externalId` da sessão ativa ela pode liberar essa sessão e anexar notas a ela, mas nunca assume uma tarefa. O campo `environment` guarda onde o agente roda (Orca, T3 Code, Claude Desktop ou Terminal), lido do ambiente do processo stdio, de `NEXO_ENVIRONMENT` ou do nome que o cliente MCP declara; a detecção do T3 Code ainda não foi confirmada em execução.
+
+### Identificação da sessão
+
+Cada sessão guarda o agente, o cliente MCP, o modelo, o provedor declarado e o app de origem. A tabela resume o que cada cliente informa sozinho. "Observado" vem das sessões gravadas neste projeto; o restante vem da documentação do cliente e falta confirmar em execução.
+
+| App | Nome do cliente MCP | Origem | Modelo | ID da conversa |
+| --- | --- | --- | --- | --- |
+| Claude Code | `claude-code` (observado) | Ambiente: Orca, Claude Desktop, Cursor ou Terminal | Só se o agente informar `model` ou houver `NEXO_MODEL` | Hook de início e `CLAUDE_CODE_SESSION_ID` |
+| Claude Desktop | `claude-ai` | Pelo nome do cliente | Pedido ao modelo | Não informa |
+| Cursor | `cursor-vscode` | Pelo nome do cliente ou por `CURSOR_TRACE_ID` | Pedido ao modelo | Não informa |
+| Orca | o do agente que ele abre | `ORCA_AGENT_SESSION_ID` ou o bundle do app (observado) | Conforme o agente | Conforme o agente |
+| T3 Code | o do agente que ele abre | `T3CODE_THREAD_ID` (não confirmado) | Conforme o agente | Conforme o agente |
+| Codex | `codex-mcp-client` (observado) | O Codex filtra o ambiente: só chega com `env_vars`; senão, pedido ao modelo | Pedido ao modelo | `CODEX_THREAD_ID` via `env_vars` ou hook |
+| ChatGPT | `openai-mcp` | Pelo nome do cliente | Pedido ao modelo | Não informa |
+| Antigravity | `antigravity` (observado) | Pelo nome do cliente | Pedido ao modelo | Não informa |
+
+Quando falta provedor, modelo ou origem, `get_brief`, `claim_next` e `accept_handoff` devolvem o campo `identify` com a lista `missing`. O agente responde uma vez com `identify_session`, informando só valores reais. O Nexo grava nas execuções abertas da conexão e reaproveita nas seguintes. A origem detectada pelo ambiente não é sobrescrita pela declarada. Se o cliente suporta elicitação MCP e a origem é desconhecida, o Nexo também pergunta o app à pessoa por formulário, sem segurar a chamada. Nenhum ID de conversa é pedido nem inventado por esse caminho. O cartão mostra o percurso da tarefa: os agentes e as origens que passaram por ela.
 
 Criar um cartão no backlog ou comentar pode gerar histórico de participação sem reservar a tarefa. A execução ativa exige cartão em andamento, sem intervenção, atribuído ao agente. A conexão envia sinal a cada 20 segundos. Passados 75 segundos sem sinal, a execução perde a reserva. Uma conexão expirada não recupera a reserva apenas enviando outro sinal. O transporte HTTP deixa de renovar a execução após dois minutos sem requisições e pode ser reutilizado.
 

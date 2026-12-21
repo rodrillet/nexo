@@ -13,7 +13,7 @@ import {
   MessageSquare,
   Timer,
 } from './icons'
-import type { Project, Task } from '../server/types'
+import type { Project, Session, Task } from '../server/types'
 import { Label, Logo, Metadata, PriorityIcon, date, priorities, titleKey } from './ui'
 
 export const requested = (t: Task, id?: string) =>
@@ -24,6 +24,40 @@ export function completion(t: Task) {
   if (t.status === 'done') return 100
   if (!t.steps.length) return null
   return Math.round((100 * t.steps.filter((x) => x.done).length) / t.steps.length)
+}
+
+/** Um trecho do percurso da tarefa: quem trabalhou nela e em qual app. */
+export type Hop = { agent: string; origin?: string; model?: string; live: boolean }
+/** Agentes e origens que passaram por cada tarefa, do mais antigo ao mais recente, sem repetir o par. */
+export function trails(sessions: Session[]) {
+  const map = new Map<string, Hop[]>()
+  for (const s of [...sessions].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+    const hops = map.get(s.taskId) || [],
+      origin = s.environment || s.client || undefined,
+      seen = hops.find((h) => h.agent === s.agent && h.origin === origin)
+    if (seen) {
+      seen.live ||= s.active
+      seen.model = s.model || seen.model
+    } else hops.push({ agent: s.agent, origin, model: s.model || undefined, live: s.active })
+    map.set(s.taskId, hops)
+  }
+  return map
+}
+const hopText = (h: Hop) => [h.agent, h.origin].filter(Boolean).join(' · ')
+/** Percurso no detalhe da tarefa: cada agente com o app de origem e o modelo. */
+export function Trail({ hops }: { hops: Hop[] }) {
+  if (!hops.length) return null
+  return (
+    <ol className="trail" aria-label="Agentes e origens que passaram pela tarefa">
+      {hops.map((h, i) => (
+        <li key={i} data-live={h.live || undefined} title={h.model || 'Modelo não informado'}>
+          <Logo name={h.agent} size={16} />
+          <span>{h.agent}</span>
+          {h.origin && <small>{h.origin}</small>}
+        </li>
+      ))}
+    </ol>
+  )
 }
 
 /** Pull request mais recente vinculado à tarefa. */
@@ -44,6 +78,8 @@ export interface TaskCardProps {
   notes: number
   /** Ambiente da sessão mais recente da tarefa (Orca, Terminal, Claude Desktop). */
   origin?: string
+  /** Agentes e origens que já passaram pela tarefa. */
+  trail?: Hop[]
   /** Eventos do GitHub vinculados; undefined quando não há nenhum. */
   gitEvents: number | undefined
   pull?: CardPull
@@ -72,6 +108,7 @@ export function TaskCard({
   running,
   notes: note,
   origin,
+  trail = [],
   gitEvents,
   pull,
   bookmarked,
@@ -92,7 +129,8 @@ export function TaskCard({
     last = running.get(t.id) || t.lastAgent,
     done = t.steps.filter((x) => x.done).length,
     live = running.has(t.id),
-    pr = pull && (pulls[pull.state] || [pull.state, 'muted'])
+    pr = pull && (pulls[pull.state] || [pull.state, 'muted']),
+    others = [...new Set(trail.map((h) => h.agent))].filter((a) => a !== t.assignee && a !== last)
   return (
     <div className="slot">
       <button
@@ -216,6 +254,14 @@ export function TaskCard({
           {last && last !== t.assignee && (
             <span className="last-agent" title={(live ? 'Em execução · ' : 'Último agente · ') + last}>
               <Logo name={last} size={18} />
+            </span>
+          )}
+          {!isList && others.length > 0 && (
+            <span className="trail-mark" title={'Percurso · ' + trail.map(hopText).join(' → ')}>
+              {others.slice(0, 2).map((a) => (
+                <Logo key={a} name={a} size={16} />
+              ))}
+              {others.length > 2 && <small>+{others.length - 2}</small>}
             </span>
           )}
           {!isList && origin && (

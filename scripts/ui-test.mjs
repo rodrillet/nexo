@@ -292,6 +292,8 @@ try {
       assert(await page.evaluate(() => window.cardMoves > 0))
       // O cartão mostra a origem da sessão ao lado do agente.
       assert((await moved.locator('.origin').innerText()).trim())
+      // O detalhe lista o percurso: agente e origem de cada sessão da tarefa.
+      await page.locator('.trail li').filter({ hasText: 'Agente' }).first().waitFor()
       // Uso que a CLI grava no fim da conversa: aparece na sessão, no cartão e nas métricas.
       const [execution] = await invoke('list_sessions', { projectId, taskId: created.id })
       await invoke('record_usage', {

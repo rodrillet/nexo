@@ -106,6 +106,7 @@ export class Store implements Storage {
         model: person.regex(/^[^\x00-\x1f\x7f]+$/).optional(),
         externalId: z.string().trim().min(1).max(256).nullable(),
         environment: z.string().trim().min(1).max(64).nullish(),
+        provider: z.string().trim().min(1).max(64).nullish(),
       }),
       identity,
     )
@@ -130,6 +131,10 @@ export class Store implements Storage {
   }
   releaseSession(...args: Args<typeof sessions.releaseSession>) {
     return sessions.releaseSession(this.pool, ...args)
+  }
+  /** Grava o que o agente declarou nas execuções abertas da conexão atual. */
+  identifySession(input: Parameters<typeof sessions.identify>[2], processId = mcp.getStore()?.processId) {
+    return sessions.identify(this.pool, processId, input)
   }
   recordUsage(...args: Args<typeof sessions.recordUsage>) {
     return sessions.recordUsage(this.pool, ...args)
