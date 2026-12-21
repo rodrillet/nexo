@@ -4,15 +4,15 @@ Cada instalação nova começa sem credenciais. O modo **Neste Mac** guarda os p
 
 ## Instalação rápida
 
-Use um Mac com Apple Silicon, macOS 13.5 ou superior e Terminal nativo. Baixe [install.sh da versão 0.5.1](https://github.com/rodrillet/nexo/releases/download/v0.5.1/install.sh) ou use o bloco abaixo. Ele baixa o script por HTTPS, verifica o SHA-256 antes da execução e instala o Nexo para a sua conta. Para a instalação local automática, tenha o [Homebrew](https://brew.sh/pt-br/) ou um PostgreSQL de 15 a 18 instalado.
+Use um Mac com Apple Silicon, macOS 13.5 ou superior e Terminal nativo. Baixe [install.sh da versão 0.11.0](https://github.com/rodrillet/nexo/releases/download/v0.11.0/install.sh) ou use o bloco abaixo. Ele baixa o script por HTTPS, verifica o SHA-256 antes da execução e instala o Nexo para a sua conta. Para a instalação local automática, tenha o [Homebrew](https://brew.sh/pt-br/) ou um PostgreSQL de 15 a 18 instalado.
 
 ```bash
 (
   set -eu
   dir="$(mktemp -d)"
   cd "$dir"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.5.1/install.sh
-  echo 'c1b68434829489cfe72e30fc34040ba2677e5053bc72de8b47435785cf011363  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.11.0/install.sh
+  echo '8e7ce576ad0a083748b0d93226e306fa4c15d788be797422db8358931fd51bf9  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
