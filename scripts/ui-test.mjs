@@ -64,6 +64,23 @@ try {
   await shot('task')
   await page.keyboard.press('Escape')
   console.log('Interface carregada', errors)
+  {
+    const rules = page.locator('.rules-box')
+    await rules.getByRole('button', { name: 'Regras', exact: true }).click()
+    await rules.getByLabel('Nova regra').fill('Release espera o ok do dono')
+    await rules.getByRole('button', { name: 'Adicionar' }).click()
+    await rules.getByRole('button', { name: 'Regras · 1' }).waitFor()
+    assert.equal(await rules.getByLabel('Nova regra').inputValue(), '')
+    await shot('rules')
+    await page.setViewportSize({ width: 780, height: 560 })
+    await shot('rules-mini')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await rules.getByRole('button', { name: 'Remover regra: Release espera o ok do dono' }).click()
+    await rules.getByRole('button', { name: 'Regras', exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await rules.getByRole('dialog').waitFor({ state: 'detached' })
+    console.log('Regras do projeto: adicionar, contar e remover OK')
+  }
   if (process.argv.includes('--antigravity')) {
     await button('Agentes MCP').click()
     await antigravityTest(page, shot, url)

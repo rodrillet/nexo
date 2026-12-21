@@ -11,6 +11,7 @@ import {
   type Activity,
   type Note,
   type Project,
+  type Rule,
   type Stage,
   type Task,
 } from './types.js'
@@ -303,6 +304,7 @@ export type Brief = {
       })
     | null
   projectLocked: boolean
+  rules: Pick<Rule, 'id' | 'body'>[]
   nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
 }
 export type Context = {
@@ -318,6 +320,7 @@ export type Context = {
   >[]
   agents: Agent[]
   sessions: Session[]
+  rules: Pick<Rule, 'id' | 'body' | 'author' | 'createdAt'>[]
 }
 export type Metrics = {
   total: number

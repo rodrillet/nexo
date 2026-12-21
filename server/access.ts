@@ -91,6 +91,8 @@ const writes = new Set<Op>([
   'start_timer',
   'stop_timer',
   'github_link',
+  'add_rule',
+  'remove_rule',
 ])
 const agentOps = new Set<Op>(['claim_next', 'release_session', 'handoff_task', 'accept_handoff'])
 export function canUseTool(role: Access['role'], name: Op) {

@@ -244,6 +244,7 @@ O [catálogo do servidor](server/actions.ts) registra **43 ferramentas** no MCP 
 | Projetos | `list_projects` | `create_project`, `update_project` |
 | Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent` |
 | Contexto e fila | `get_brief`, `get_context`, `claim_next` | — |
+| Regras do projeto | `add_rule`, `remove_rule` | — |
 | Transferências | `handoff_task`, `accept_handoff` | — |
 | Espaço no Mac | — | `storage_inventory`, `storage_create`, `storage_suggest` |
 | Sistema e acessos | `list_recipients` | `system_health`, `manage_access` |

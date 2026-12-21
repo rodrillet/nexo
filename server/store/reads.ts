@@ -40,6 +40,7 @@ export async function readBoard(
     SELECT
       COALESCE((SELECT json_agg(p ORDER BY p."createdAt",p.id) FROM nexo_projects p WHERE p."deletedAt" IS NULL),'[]') AS projects,
       COALESCE((SELECT json_agg(a ORDER BY a.name) FROM nexo_agents a WHERE a."projectId" IN (SELECT id FROM boards)),'[]') AS agents,
+      COALESCE((SELECT json_agg(r ORDER BY r."createdAt",r.id) FROM nexo_rules r WHERE r."projectId" IN (SELECT id FROM boards)),'[]') AS rules,
       COALESCE((SELECT json_agg(${sessionJson} ORDER BY s."lastSeenAt" DESC)
         FROM nexo_sessions s JOIN nexo_tasks t ON t.id=s."taskId" WHERE t."deletedAt" IS NULL AND t."projectId" IN (SELECT id FROM boards) ${summary ? ' AND ' + sessionActive : ''}),'[]') AS sessions,
       ${

@@ -221,4 +221,13 @@ CREATE TABLE IF NOT EXISTS nexo_task_sequences (
   "projectId" uuid PRIMARY KEY REFERENCES nexo_projects(id) ON DELETE CASCADE,
   last_number integer NOT NULL
 );
+-- Regras curtas do projeto, entregues a todo agente no brief. A ordem é a de inclusão.
+CREATE TABLE IF NOT EXISTS nexo_rules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  "projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 280),
+  author text NOT NULL,
+  "createdAt" timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS nexo_rules_project ON nexo_rules ("projectId","createdAt",id);
 `

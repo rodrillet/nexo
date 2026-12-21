@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client as Postgres } from 'pg'
 import type { Access } from '../server/access.js'
-import type { Project, Task, Note } from '../server/types.js'
+import type { Project, Task, Note, Rule } from '../server/types.js'
 
 const uri = process.env.NEXO_MCP_TEST_URL
 
@@ -235,6 +235,7 @@ test(
             assert.deepEqual(tools.map((tool) => tool.name).sort(), [
               'accept_handoff',
               'add_note',
+              'add_rule',
               'claim_next',
               'create_task',
               'get_brief',
@@ -252,6 +253,7 @@ test(
               'list_tasks',
               'metrics',
               'release_session',
+              'remove_rule',
               'search_tasks',
               'start_timer',
               'stop_timer',
@@ -279,6 +281,33 @@ test(
               invoke('claim_next', { projectId: p.id, agent: 'Alba', replaceSessionId: randomUUID() }),
               /negado/,
             )
+            // Regras: agente e editor gravam no próprio projeto, com o nome do convite; leitor só lê.
+            const { actions } = await import('../server/actions.js')
+            const rule = await invoke<Rule>('add_rule', {
+              projectId: p.id,
+              body: 'Release espera o ok do dono',
+              actor: 'Outro nome',
+            })
+            assert.equal(rule.author, 'Alba')
+            await assert.rejects(invoke('add_rule', { projectId: q.id, body: 'Fora do convite' }), /negado/)
+            const ruleInput = { projectId: p.id, ruleId: rule.id }
+            await assert.rejects(
+              gateFor(db, viewer.member)('remove_rule', ruleInput, async () => assert.fail('Ação executada')),
+              /negado/,
+            )
+            await assert.rejects(
+              gateFor(db, guest2.member)('remove_rule', ruleInput, (x) =>
+                actions.remove_rule.run(store, x as never),
+              ),
+              /negado/,
+            )
+            assert.deepEqual((await store.brief({ projectId: p.id, agent: 'Alba' })).rules, [
+              { id: rule.id, body: rule.body },
+            ])
+            await gateFor(db, editor.member)('remove_rule', ruleInput, (x) =>
+              actions.remove_rule.run(store, x as never),
+            )
+            assert.deepEqual((await store.context({ projectId: p.id })).rules, [])
             await assert.rejects(
               invoke('create_task', { projectId: p.id, title: 'Incorreta', assignee: 'Luz' }),
               /negado/,

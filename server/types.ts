@@ -14,6 +14,7 @@ export const providers = [
 ] as const
 export type Provider = (typeof providers)[number]
 export type Agent = { id: string; projectId: string; name: string; provider: string }
+export type Rule = { id: string; projectId: string; body: string; author: string; createdAt: string }
 export type Session = {
   id: string
   processId: string
@@ -167,6 +168,7 @@ export type Snapshot = {
   activity: Activity[]
   agents?: Agent[]
   sessions?: Session[]
+  rules?: Rule[]
 }
 export type CreateProject = Pick<Project, 'name' | 'key'> &
   Partial<

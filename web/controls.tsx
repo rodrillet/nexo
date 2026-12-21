@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CalendarDays, Search, ArrowRight, X } from './icons'
-import type { Agent, Session, Task, Project } from '../server/types'
+import type { Agent, Rule, Session, Task, Project } from '../server/types'
 import type { GitEvent } from '../server/github-events'
 export const Workspace = createContext<{
   recipients: import('../server/attention').Recipient[]
@@ -10,10 +10,11 @@ export const Workspace = createContext<{
   project?: Project
   agents: Agent[]
   sessions: Session[]
+  rules: Rule[]
   git: GitEvent[]
   actor: string
   photo?: string | null
-}>({ recipients: [], tasks: [], agents: [], sessions: [], git: [], actor: '' })
+}>({ recipients: [], tasks: [], agents: [], sessions: [], rules: [], git: [], actor: '' })
 export const useWorkspace = () => useContext(Workspace)
 /** Salva um arquivo: no app usa o painel nativo do macOS, no navegador baixa o arquivo. */
 export function saveFile(name: string, text: string, type = 'text/csv') {

@@ -30,6 +30,7 @@ import {
 } from './ui'
 import { useWorkspace, copy, Select } from './controls'
 import { Confirm, TaskActions } from './management'
+import { Rules } from './rules'
 import { TaskCard, needs, requested, completion } from './task-card'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
@@ -443,6 +444,7 @@ export function Board({
             </button>
           ))}
         </div>
+        <Rules projectId={p.id} locked={p.locked} run={run} actor={actor} />
         <div className="spacer" />
         <input
           ref={search}
