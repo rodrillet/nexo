@@ -465,6 +465,19 @@ test(
       await assert.rejects(store.getTask({ taskId: randomUUID() }), { status: 404 })
     })
 
+    await t.test('Projeto guarda ícone do app ou emoji e recusa marcação', async () => {
+      const created = await store.createProject({ name: 'Com ícone', key: 'ICO', icon: 'Globe' })
+      assert.equal(created.icon, 'Globe')
+      const emoji = await store.updateProject({ projectId: created.id, icon: '🚀' })
+      assert.equal(emoji.icon, '🚀')
+      // Outros campos não mexem no ícone; null volta ao padrão.
+      assert.equal((await store.updateProject({ projectId: created.id, name: 'Renomeado' })).icon, '🚀')
+      assert.equal((await store.updateProject({ projectId: created.id, icon: null })).icon, null)
+      for (const bad of ['<b>', 'a"b', '', 'x'.repeat(25)])
+        await assert.rejects(store.updateProject({ projectId: created.id, icon: bad }), { status: 400 })
+      assert.equal((await store.createProject({ name: 'Sem ícone', key: 'SEM' })).icon, null)
+    })
+
     await t.test('Métricas seguem conclusão, reabertura, prioridade e vencimento', async () => {
       const { id: projectId } = await store.createProject({ name: 'Métricas', key: 'MET' })
       const empty = await store.metrics({ projectId })

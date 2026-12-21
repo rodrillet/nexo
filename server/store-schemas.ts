@@ -9,11 +9,19 @@ export const person = z.string().trim().min(1).max(120)
 export const actor = person.default('Você')
 export const prose = z.string().max(131072)
 export const body = prose.refine((value) => value.trim().length > 0, 'Escreva uma mensagem.')
+// Nome de ícone do app (letras) ou emoji curto. Nunca marcação nem caracteres de controle.
+export const projectIcon = z
+  .string()
+  .trim()
+  .min(1)
+  .max(24)
+  .regex(/^[^\x00-\x1f\x7f<>&"'\\]+$/)
 export const projectFields = z.object({
   ...boardFields,
   name: z.string().trim().min(1).max(120),
   description: prose,
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  icon: projectIcon.nullable(),
   repo: z
     .string()
     .trim()
@@ -36,6 +44,7 @@ export const newProject = projectFields.extend({
     .regex(/^[A-Z0-9]{2,8}$/),
   description: prose.default(''),
   color: projectFields.shape.color.default('#6366f1'),
+  icon: projectFields.shape.icon.default(null),
   repo: projectFields.shape.repo.default(null),
 })
 export const projectPatch = projectFields.partial().extend({

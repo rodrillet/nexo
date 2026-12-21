@@ -67,6 +67,8 @@ export type Project = {
   description: string
   repo: string | null
   color: string
+  /** Nome de um ícone do app ou um emoji; null usa o ícone padrão. */
+  icon?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -184,6 +186,7 @@ export type CreateProject = Pick<Project, 'name' | 'key'> &
       | 'description'
       | 'repo'
       | 'color'
+      | 'icon'
       | 'columns'
       | 'allowedAgents'
       | 'allowedProviders'

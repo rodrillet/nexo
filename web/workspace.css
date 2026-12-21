@@ -2209,3 +2209,28 @@ input:not([type='file']),
   margin-left: auto;
   color: var(--muted);
 }
+
+/* Ícone do projeto: emoji como texto e seletor no formulário. */
+.project-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 1;
+}
+.icon-picker {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.icon-picker .icon[aria-pressed='true'] {
+  background: var(--selected);
+  outline: 1px solid var(--strong);
+}
+.icon-picker input {
+  width: 92px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--base);
+}
