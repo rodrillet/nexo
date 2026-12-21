@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -76,6 +76,8 @@ type Client = {
   add?: (s: Server) => string[]
   json?: string
   rules?: string
+  /** config.toml em que a entrada nexo precisa liberar variáveis de ambiente. */
+  toml?: string
 }
 const home = () => override.home ?? homedir()
 const clients = (): Client[] => [
@@ -94,6 +96,10 @@ const clients = (): Client[] => [
     remove: ['mcp', 'remove', 'nexo'],
     add: (s) => ['mcp', 'add', 'nexo', '--', s.command, ...s.args],
     rules: join(home(), '.codex', 'AGENTS.md'),
+    toml: join(
+      override.home ? join(override.home, '.codex') : process.env.CODEX_HOME || join(home(), '.codex'),
+      'config.toml',
+    ),
   },
   {
     name: 'Antigravity CLI',
@@ -114,6 +120,57 @@ const clients = (): Client[] => [
   // Cursor guarda regras globais no próprio banco: só o servidor MCP é configurável por arquivo.
   { name: 'Cursor', dir: join(home(), '.cursor'), json: join(home(), '.cursor', 'mcp.json') },
 ]
+
+/**
+ * O Codex só repassa ao servidor MCP as variáveis listadas em env_vars. Sem isso
+ * a sessão fica sem ambiente (Orca, T3 Code, terminal) e sem ID declarado.
+ * CLAUDE_CODE_SESSION_ID fica de fora: num Codex aberto de dentro do Claude Code
+ * ela identificaria a conversa errada.
+ */
+export const codexEnvVars = [
+  'CODEX_THREAD_ID',
+  'NEXO_CLIENT_SESSION_ID',
+  'NEXO_ENVIRONMENT',
+  'NEXO_MODEL',
+  'ORCA_AGENT_SESSION_ID',
+  'T3CODE_THREAD_ID',
+  'TERM_PROGRAM',
+  '__CFBundleIdentifier',
+]
+
+/** Acrescenta env_vars à tabela [mcp_servers.nexo], mantendo nomes que a pessoa já listou. */
+export function withEnvVars(toml: string, names = codexEnvVars) {
+  const lines = toml.split('\n')
+  const start = lines.findIndex((line) => /^\[mcp_servers\.nexo\]\s*(#.*)?$/.test(line))
+  if (start < 0) return toml
+  let end = lines.findIndex((line, i) => i > start && /^\s*\[/.test(line))
+  if (end < 0) end = lines.length
+  const at = lines.findIndex((line, i) => i > start && i < end && /^\s*env_vars\s*=/.test(line))
+  let kept: string[] = []
+  if (at >= 0) {
+    // Só a forma de uma linha com nomes simples é reescrita; qualquer outra fica como está.
+    const list = /^\s*env_vars\s*=\s*\[((?:\s*"[A-Za-z_][A-Za-z0-9_]*"\s*,?)*)\s*\]\s*$/.exec(lines[at])
+    if (!list) return toml
+    kept = [...list[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    if (names.every((name) => kept.includes(name))) return toml
+  }
+  const value =
+    'env_vars = [' + [...new Set([...kept, ...names])].map((name) => JSON.stringify(name)).join(', ') + ']'
+  if (at >= 0) lines[at] = value
+  else {
+    // Depois da última chave da tabela, antes de comentários e linhas em branco finais.
+    let last = start
+    for (let i = start + 1; i < end; i++) if (/^\s*[A-Za-z0-9_"'\]}-]/.test(lines[i])) last = i
+    lines.splice(last + 1, 0, value)
+  }
+  return lines.join('\n')
+}
+
+function replaceFile(file: string, text: string) {
+  const temp = file + '.nexo-tmp'
+  writeFileSync(temp, text, { mode: statSync(file).mode & 0o777 })
+  renameSync(temp, file)
+}
 
 function mergeJson(file: string, s: Server): Outcome['mcp'] {
   const data = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {}
@@ -157,6 +214,14 @@ export async function installAgents(
         else {
           await cli(bin!, c.remove!).catch(() => '')
           await cli(bin!, c.add!(server))
+          mcp = 'installed'
+        }
+      }
+      if (c.toml && existsSync(c.toml)) {
+        const current = readFileSync(c.toml, 'utf8')
+        const next = withEnvVars(current)
+        if (next !== current) {
+          replaceFile(c.toml, next)
           mcp = 'installed'
         }
       }
