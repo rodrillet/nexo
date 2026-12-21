@@ -133,7 +133,15 @@ function App() {
     [id, setId] = useState(''),
     [agent, setAgent] = useState('')
   // A paleta fica fora de `dialog` para abrir sobre o detalhe da tarefa sem fechá-lo.
-  const show = (next: Dialog) => (next === 'search' ? setPalette(true) : setDialog(next))
+  // Cartão em foco quando a paleta abre: os comandos de tarefa valem para ele sem abrir o detalhe.
+  const [focused, setFocused] = useState('')
+  const show = (next: Dialog) => {
+    if (next !== 'search') return setDialog(next)
+    setFocused(
+      (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-card]')?.dataset.card ?? '',
+    )
+    setPalette(true)
+  }
   const [toast, setToast] = useState({ text: '', error: false }),
     [error, fail] = useState('')
   const timer = useRef(0),
@@ -164,6 +172,8 @@ function App() {
   const actor = prefs.name || 'Você'
   const theme = useTheme(prefs.theme)
   const slow = useSlow(!!arriving && arriving !== current)
+  // Abertura lenta (banco remoto): a forma da janela aparece no lugar da barra de carga.
+  const booting = useSlow(!data && !error)
   // Valor estável: toasts e menus do App não re-renderizam todos os consumidores do quadro.
   const workspace = useMemo(
     () => ({
@@ -722,6 +732,20 @@ function App() {
         <Setup init={init} first />
       </div>
     )
+  if (!data && !error && booting)
+    return (
+      <div className="app boot" data-theme={init ? theme : systemTheme()}>
+        <aside className="sk-side" aria-hidden>
+          <img src="mark.svg" width="28" alt="" />
+          {[70, 55, 62, 48, 0, 66, 58].map((w, i) =>
+            w ? <div key={i} className="sk sk-line" style={{ width: w + '%' }} /> : <hr key={i} />,
+          )}
+        </aside>
+        <main className="work">
+          <BoardSkeleton />
+        </main>
+      </div>
+    )
   if (!data || !init)
     return (
       <div className="startup" data-theme={init ? theme : systemTheme()}>
@@ -743,7 +767,7 @@ function App() {
   // Comandos da paleta: navegação, criação, ações na tarefa aberta e exibição.
   const commands: Command[] = []
   if (p) {
-    const target = dialog === 'task' ? active : undefined
+    const target = dialog === 'task' ? active : tasks.find((t) => t.id === focused)
     if (target && !target.locked && !p.locked) {
       const change = (fields: object, text: string) =>
         void run('update_task', { taskId: target.id, version: target.version, actor, ...fields }, text)
@@ -777,6 +801,20 @@ function App() {
           add('Prioridade ' + name.toLowerCase(), 'prioridade', () =>
             change({ priority: level }, key + ' com prioridade ' + name.toLowerCase()),
           )
+      // PR mais recente vinculado à tarefa, aberto no navegador.
+      const pr = (data?.git || [])
+        .filter((e) => e.taskId === target.id && e.kind === 'pr')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      if (pr)
+        add('Abrir PR ' + pr.ref, 'pull request github navegador', () => {
+          // Clique num link real: o app só abre fora endereços https vindos de link clicado.
+          const a = Object.assign(document.createElement('a'), {
+            href: pr.url,
+            target: '_blank',
+            rel: 'noreferrer',
+          })
+          a.click()
+        })
       add('Copiar chave', 'copiar código', () => void copy(key).then(() => message('Chave copiada')))
       add(
         'Copiar link nexo://',

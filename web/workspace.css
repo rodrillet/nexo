@@ -1772,11 +1772,13 @@ input:not([type='file']),
     row-gap: 6px;
     margin-bottom: 9px;
   }
+  /* Totais só com número, na mesma linha: o quadro sobe em vez de ganhar uma faixa a mais. */
   .totals {
-    order: 9;
-    width: 100%;
-    justify-content: flex-start;
-    gap: 10px;
+    gap: 2px;
+  }
+  .toolbar .totals button > span,
+  .rules-box .btn > span:not(.rules-count) {
+    display: none;
   }
   .app .toolbar .avatars {
     display: flex;
@@ -3016,4 +3018,49 @@ kbd,
 .att-bulk strong {
   margin-right: auto;
   font-variant-numeric: tabular-nums;
+}
+/* Com filtro ativo, a barra ganha "limpar" e a contagem: os totais ficam só com número para caber numa linha. */
+@media (max-width: 1600px) {
+  .toolbar.filtered .totals button > span {
+    display: none;
+  }
+}
+/* Abertura: barra lateral e quadro em forma de esqueleto. */
+.app.boot {
+  display: flex;
+  height: 100dvh;
+}
+.sk-side {
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 18px;
+}
+.sk-side hr {
+  border: 0;
+  height: 10px;
+}
+.app.boot main {
+  flex: 1;
+  display: flex;
+}
+/* Janela pequena: o cabeçalho da coluna e as margens encolhem para o primeiro cartão subir. */
+@media (max-width: 980px) {
+  .app .toolbar {
+    margin-block: 6px;
+  }
+  .app .board .lane-head {
+    height: 34px;
+  }
+  .app .board-scroll {
+    padding-top: 0;
+  }
+  .app .board {
+    margin-top: 0;
+    padding-top: 6px;
+  }
+  .board .card-stack {
+    padding-top: 2px;
+  }
 }

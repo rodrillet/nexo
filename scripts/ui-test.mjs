@@ -61,6 +61,8 @@ try {
   await shot('small')
   await page.setViewportSize({ width: 780, height: 560 })
   await shot('mini')
+  console.log('Primeiro cartão em 780 × 560: ' + (await firstCard()) + ' px')
+  assert.ok((await firstCard()) <= 145, 'primeiro cartão a 780 px em ' + (await firstCard()) + ' px')
   await page.setViewportSize({ width: 2560, height: 1200 })
   await shot('wide')
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -263,6 +265,12 @@ try {
     assert.match(await lateLane.locator('.count').innerText(), /^1$/)
     await page.locator('[data-lane="doing"] [data-card]').filter({ hasText: overdue.title }).waitFor()
     await shot('late')
+    // Em outro agrupamento a coluna derivada continua.
+    await page.getByRole('button', { name: 'Exibição', exact: true }).click()
+    await page.locator('.display-menu').getByRole('button', { name: 'Responsável', exact: true }).click()
+    await lateLane.getByText('Renovar o certificado').waitFor()
+    await page.locator('.display-menu').getByRole('button', { name: 'Voltar ao padrão' }).click()
+    await page.keyboard.press('Escape')
     const closed = await post('update_task', { taskId: overdue.id, version: overdue.version, status: 'done' })
     await lateLane.waitFor({ state: 'detached' })
     const binned = await post('trash_task', { taskId: overdue.id, version: closed.version })
@@ -331,7 +339,19 @@ try {
     const quickGone = await post('trash_task', { taskId: quickId, version: 1 })
     await post('purge_task', { taskId: quickId, version: quickGone.version, confirm: true })
     await quickCard.waitFor({ state: 'detached' })
-    console.log('Teclado: navegação, A, P, X, F6 e criação rápida OK')
+    // D abre o prazo e L o campo de etiqueta, já no detalhe da tarefa.
+    await page.locator('[data-lane="todo"] [data-card]').first().focus()
+    await page.keyboard.press('d')
+    await page.locator('dialog[open] .calendar').waitFor()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({ state: 'detached' })
+    await page.locator('[data-lane="todo"] [data-card]').first().focus()
+    await page.keyboard.press('l')
+    await page.waitForFunction(() => document.activeElement?.matches('dialog[open] .add-label input'))
+    await page.keyboard.press('Escape')
+    await page.locator('dialog[open]').waitFor({ state: 'detached' })
+    console.log('Teclado: navegação, A, P, D, L, X, F6 e criação rápida OK')
     // Desfazer: mover de etapa e reatribuir voltam pelo botão do aviso e por ⌘Z.
     const undoCard = page.locator('[data-card]').filter({ hasText: 'Redesenhar tela de onboarding' })
     await page
@@ -392,8 +412,13 @@ try {
       .filter({ hasText: 'Configurar pipeline de deploy' })
       .dragTo(page.locator('[data-lane="a:Otto"] .lane-head'))
     await page.locator('[data-lane="a:Otto"] [data-card]').first().waitFor()
+    // Recolher um grupo fora de etapa também fica guardado.
+    await page.locator('[data-lane="a:Luna"] .lane-head .stage').click()
+    await page.locator('[data-lane="a:Luna"] .lane-head .stage[aria-expanded="false"]').waitFor()
     await page.reload()
     await page.locator('.board-scroll[data-group="assignee"][data-hide="key"]').waitFor()
+    await page.locator('[data-lane="a:Luna"] .lane-head .stage[aria-expanded="false"]').waitFor()
+    await page.locator('[data-lane="a:Luna"] .lane-head .stage').click()
     await page.getByRole('button', { name: 'Exibição', exact: true }).click()
     await displayMenu.getByRole('button', { name: 'Voltar ao padrão' }).click()
     await page.locator('.board-scroll[data-group="stage"]').waitFor()
@@ -420,6 +445,14 @@ try {
       await saveView('Só alta')
       const bar = page.locator('.view-bar')
       await bar.getByText('Só alta').waitFor()
+      // Com filtro ativo a barra continua numa linha a 1440 px.
+      {
+        const [a, b] = [
+          await page.locator('.toolbar .switch').boundingBox(),
+          await page.getByRole('button', { name: 'Exibição', exact: true }).boundingBox(),
+        ]
+        assert.ok(Math.abs(a.y - b.y) < 8, 'barra em duas linhas com filtro')
+      }
       assert.equal(await bar.getByText('alterada').count(), 0)
       await shot('views')
       // Mudar o quadro marca a visão como alterada; Voltar restaura o que foi salvo.
@@ -635,7 +668,13 @@ try {
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await page.locator('dialog[open]').waitFor({ state: 'detached' })
-    console.log('Paleta: navegação, sequência G T e comando na tarefa aberta OK')
+    // Com um cartão em foco, os comandos de tarefa valem para ele sem abrir o detalhe.
+    await page.locator('[data-card]').filter({ hasText: 'Criar limites por plano na API' }).focus()
+    await page.keyboard.press('Meta+K')
+    await page.locator('.find .find-group').filter({ hasText: 'Nesta tarefa' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('dialog.palette').waitFor({ state: 'detached' })
+    console.log('Paleta: navegação, sequência G T, tarefa aberta e cartão em foco OK')
     await page.locator('.find').waitFor({ state: 'detached' })
     await button('Atividade').click()
     await shot('activity')
@@ -895,6 +934,11 @@ try {
         await new Promise((done) => setTimeout(done, 1500))
         await route.continue().catch(() => {})
       })
+      // Abertura lenta: a forma da janela aparece no lugar da barra de carga.
+      await page.reload()
+      await page.locator('.app.boot .sk-board').waitFor()
+      await shot('skeleton-boot')
+      await page.locator('.app.boot').waitFor({ state: 'detached' })
       await page.locator('aside [data-project]').filter({ hasText: 'Orbit Platform' }).click()
       await page.locator('.sk-board').waitFor()
       await shot('skeleton')
