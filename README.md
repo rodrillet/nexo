@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.14.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.14.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.15.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.15.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -42,7 +42,20 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.14.0
+## Novidades da versão 0.15.0
+
+- **Superfícies em camadas e cabeçalho de uma linha**: escada de cinza por profundidade, painel de conteúdo recuado, contraste alto opcional e o primeiro cartão mais perto do topo.
+- **Opções de exibição**: agrupe o quadro por etapa, responsável, prioridade, origem ou situação do agente, escolha o que aparece no cartão e filtre as concluídas.
+- **Paleta de comandos no ⌘K** com navegação, criação e ações na tarefa aberta, e **teclado nos cartões** (J/K, A, P, E, X, criação rápida na coluna).
+- **Desfazer por 5 segundos** no aviso ou com ⌘Z.
+- **Cartão com estado do agente**, trilha de etapas e prova de verificação.
+- **Detalhe da tarefa em três modos** (painel, diálogo ou página inteira), com etapa, responsável, prioridade e prazo editados no lugar.
+- **Caixa de entrada entre projetos**: pedidos, transferências, tarefas paradas, revisões, prazos vencidos e verificações falhando num lugar, com adiar.
+- **Visões salvas e favoritos** na barra lateral, com link `nexo://view/...`.
+- **Acabamento**: esqueletos de carregamento, estados vazios com ação, menus translúcidos e barra de seleção em lote no pé do quadro.
+- **Linha de comando**: `nexo link` põe o commit atual no rastro da tarefa. O portal de convidados acompanha o tema do sistema.
+
+### Versão 0.14.0
 
 - **Tokens durante a conversa**: o consumo entra no cartão enquanto o agente trabalha, sem esperar o fim da sessão, e também vale para sessões sem ID do cliente.
 - **Nexo cobra o que ficou parado**: `get_brief` lista as pendências do agente e as tarefas paradas, o quadro ganha a faixa de tarefas paradas e `claim_next` explica por que entregou aquela tarefa. `create_task`, `update_task` e `handoff_task` respondem de forma compacta por padrão no MCP.
@@ -127,14 +140,14 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.14.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.15.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.14.0/install.sh
-  echo 'f04ff6648d859a30d01a72b6a926867c39377e03a202855f5cf74d3c608fb67d  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.15.0/install.sh
+  echo '5f2c3f3e6795dfcd2f99d6338cf90fa24e53142cf31c7766c7b996932b7f85de  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -143,8 +156,8 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.14.0-arm64.zip` e `Nexo-0.14.0-arm64.zip.sha256` na [página da versão 0.14.0](https://github.com/rodrillet/nexo/releases/tag/v0.14.0).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.14.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.15.0-arm64.zip` e `Nexo-0.15.0-arm64.zip.sha256` na [página da versão 0.15.0](https://github.com/rodrillet/nexo/releases/tag/v0.15.0).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.15.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
