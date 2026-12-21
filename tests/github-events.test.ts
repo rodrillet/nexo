@@ -261,7 +261,8 @@ test(
           ],
         })
         responses.set('commits/' + sha + '/status', { statuses: [] })
-        const event = async () => (await github.list({ projectId })).find((r) => r.ref === '#84')
+        const event = async () =>
+          (await github.list({ projectId })).find((r) => r.kind === 'pr' && r.ref === '#84')
         await github.sync({ projectId })
         assert.equal((await event())?.checks, 'pending')
         assert.equal((await event())?.metadata?.tests, true)

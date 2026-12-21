@@ -458,13 +458,23 @@ export function Board({
       {selection}
       <div className="toolbar">
         <div className="switch">
-          <button className={view === 'board' ? 'chosen' : ''} onClick={() => chooseView('board')}>
+          <button
+            className={view === 'board' ? 'chosen' : ''}
+            aria-label="Kanban"
+            title="Kanban"
+            onClick={() => chooseView('board')}
+          >
             <Columns3 />
-            Kanban
+            <span>Kanban</span>
           </button>
-          <button className={view === 'list' ? 'chosen' : ''} onClick={() => chooseView('list')}>
+          <button
+            className={view === 'list' ? 'chosen' : ''}
+            aria-label="Lista"
+            title="Lista"
+            onClick={() => chooseView('list')}
+          >
             <List />
-            Lista
+            <span>Lista</span>
           </button>
         </div>
         <div className="totals">

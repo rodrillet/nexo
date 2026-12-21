@@ -52,6 +52,10 @@ try {
   }
   await page.goto(url)
   await page.locator('[data-card]').first().waitFor()
+  // Cabeçalho compacto: o primeiro cartão fica perto do topo.
+  const firstCard = async () => Math.round((await page.locator('[data-card]').first().boundingBox()).y)
+  assert.ok((await firstCard()) <= 150, 'primeiro cartão a ' + (await firstCard()) + ' px')
+  console.log('Primeiro cartão em 1440 × 900: ' + (await firstCard()) + ' px')
   await shot('board')
   await page.setViewportSize({ width: 1024, height: 670 })
   await shot('small')

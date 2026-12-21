@@ -861,9 +861,86 @@ function App() {
                   </button>
                 </Pop>
                 {sample(p) && <span className="example">Exemplo</span>}
+                <ChevronRight size={14} />
+                <h1>{mine && page === 'Tarefas' ? 'Minhas tarefas' : page}</h1>
+                {p.locked && (
+                  <button
+                    className="attention"
+                    onClick={() =>
+                      run('update_project', { projectId: p.id, actor, version: p.version, locked: false })
+                    }
+                  >
+                    <LockKeyhole size={14} />
+                    Desbloquear
+                  </button>
+                )}
+                {page === 'Tarefas' && (
+                  <div className="progress" title={progress + '% das tarefas concluídas'}>
+                    <div className="progress-bar">
+                      <i style={{ width: progress + '%' }} />
+                    </div>
+                    <strong>{progress}%</strong>
+                    <span>
+                      {done} de {tasks.length} concluídas
+                    </span>
+                  </div>
+                )}
               </>
             )}
             <div className="spacer" />
+            {p && (
+              <>
+                {activeSessions.length > 0 && (
+                  <Pop
+                    title="Sessões ativas"
+                    className="session-count"
+                    button={
+                      <>
+                        <i className="running" />
+                        {activeSessions.length}{' '}
+                        {activeSessions.length === 1 ? 'sessão ativa' : 'sessões ativas'}
+                        <ChevronDown size={13} />
+                      </>
+                    }
+                  >
+                    <b>Em execução</b>
+                    {activeSessions.map((s) => {
+                      const item = tasks.find((t) => t.id === s.taskId)
+                      return (
+                        item && (
+                          <button
+                            key={s.id}
+                            className="option session-task"
+                            onClick={() => {
+                              focusSessions(true)
+                              setId(item.id)
+                              show('task')
+                            }}
+                          >
+                            <Logo name={s.agent} />
+                            <span>
+                              <strong>
+                                {s.agent} · {titleKey(p, item)}
+                              </strong>
+                              <small>{item.title}</small>
+                            </span>
+                          </button>
+                        )
+                      )
+                    })}
+                    <hr />
+                    <button className="option" onClick={() => show('mcp')}>
+                      <Cable />
+                      Conectar agentes
+                    </button>
+                  </Pop>
+                )}
+                <button className="btn primary new" disabled={p.locked} onClick={() => create()}>
+                  <Plus />
+                  Nova tarefa<kbd>C</kbd>
+                </button>
+              </>
+            )}
             <RequestMenu
               box={box}
               open={openRequest}
@@ -940,81 +1017,6 @@ function App() {
           )}
           {p ? (
             <div className="work">
-              <div className="page-title">
-                <h1>{mine && page === 'Tarefas' ? 'Minhas tarefas' : page}</h1>
-                {p.locked && (
-                  <button
-                    className="attention"
-                    onClick={() =>
-                      run('update_project', { projectId: p.id, actor, version: p.version, locked: false })
-                    }
-                  >
-                    <LockKeyhole size={14} />
-                    Desbloquear
-                  </button>
-                )}
-                {page === 'Tarefas' && (
-                  <div className="progress" title={progress + '% das tarefas concluídas'}>
-                    <div className="progress-bar">
-                      <i style={{ width: progress + '%' }} />
-                    </div>
-                    <strong>{progress}%</strong>
-                    <span>
-                      {done} de {tasks.length} concluídas
-                    </span>
-                  </div>
-                )}
-                <div className="spacer" />
-                {activeSessions.length > 0 && (
-                  <Pop
-                    title="Sessões ativas"
-                    className="session-count"
-                    button={
-                      <>
-                        <i className="running" />
-                        {activeSessions.length}{' '}
-                        {activeSessions.length === 1 ? 'sessão ativa' : 'sessões ativas'}
-                        <ChevronDown size={13} />
-                      </>
-                    }
-                  >
-                    <b>Em execução</b>
-                    {activeSessions.map((s) => {
-                      const item = tasks.find((t) => t.id === s.taskId)
-                      return (
-                        item && (
-                          <button
-                            key={s.id}
-                            className="option session-task"
-                            onClick={() => {
-                              focusSessions(true)
-                              setId(item.id)
-                              show('task')
-                            }}
-                          >
-                            <Logo name={s.agent} />
-                            <span>
-                              <strong>
-                                {s.agent} · {titleKey(p, item)}
-                              </strong>
-                              <small>{item.title}</small>
-                            </span>
-                          </button>
-                        )
-                      )
-                    })}
-                    <hr />
-                    <button className="option" onClick={() => show('mcp')}>
-                      <Cable />
-                      Conectar agentes
-                    </button>
-                  </Pop>
-                )}
-                <button className="btn primary new" disabled={p.locked} onClick={() => create()}>
-                  <Plus />
-                  Nova tarefa<kbd>C</kbd>
-                </button>
-              </div>
               {page === 'Tarefas' && tasks.length === 0 && (
                 <div className="first-steps">
                   <div>
