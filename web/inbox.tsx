@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, ChevronRight, X } from './icons'
-import { Pop, call } from './ui'
+import { Bell, X } from './icons'
+import { call } from './ui'
 import { native } from './controls'
 import { nativeNotice, taskLink } from './links'
 import type { AttentionItem, PendingRequest } from '../server/attention'
-import type { Project } from '../server/types'
 
 const key = (item: PendingRequest) => item.key + '-' + String(item.number).padStart(2, '0')
 export function useInbox(sound: boolean) {
@@ -58,15 +57,14 @@ export function useInbox(sound: boolean) {
   return { requests, items, notice, check, mark, dismiss: () => announce(undefined) }
 }
 
-export function RequestMenu({
+/** Aviso de pedido novo; a lista completa fica na caixa de entrada. */
+export function RequestNotice({
   box,
   open,
-  projects,
   showNotice,
 }: {
   box: ReturnType<typeof useInbox>
   open: (request: PendingRequest) => void
-  projects: Project[]
   showNotice: boolean
 }) {
   const { requests, notice, dismiss } = box
@@ -85,34 +83,6 @@ export function RequestMenu({
   }, [requests, open])
   return (
     <>
-      <Pop
-        title="Pedidos de intervenção"
-        className="icon attention-bell"
-        button={
-          <>
-            <Bell />
-            {requests.length > 0 && <span>{requests.length > 99 ? '99+' : requests.length}</span>}
-          </>
-        }
-      >
-        <b>Pendências · {requests.length}</b>
-        {!requests.length ? (
-          <p className="inbox-empty">Nenhum pedido em aberto.</p>
-        ) : (
-          requests.map((r) => (
-            <button key={r.id} className="option inbox-option" onClick={() => select(r)} title={r.title}>
-              <span>
-                <small>
-                  {key(r)} · {r.project}
-                  {!projects.some((p) => p.id === r.projectId) ? ' · oculto' : ''}
-                </small>
-                <strong>{r.title}</strong>
-              </span>
-              <ChevronRight size={14} />
-            </button>
-          ))
-        )}
-      </Pop>
       {latest && showNotice && (
         <div className="toast request-toast" role="status">
           <button onClick={() => select(latest)}>

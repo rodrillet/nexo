@@ -206,6 +206,11 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         guard !isQuitting else { return }
         pendingLink = link
         showWindow()
+        // Vindo de um link com o app oculto, a primeira ativação pode chegar antes do unhide.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, !self.isQuitting, NSApp.isActive == false else { return }
+            self.bringToFront()
+        }
         if child == nil { start() }
         flushLink()
     }
@@ -227,7 +232,14 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         NSApp.unhide(nil)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        bringToFront()
+    }
+
+    /// No macOS 14 ou posterior a ativação é cooperativa e `ignoringOtherApps` deixou de valer.
+    /// Depois de `unhide`, que termina de forma assíncrona, a janela precisa ser trazida de novo.
+    private func bringToFront() {
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        window?.orderFrontRegardless()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
