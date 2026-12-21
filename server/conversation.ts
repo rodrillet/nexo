@@ -13,6 +13,8 @@ import { join } from 'node:path'
  */
 const valid = /^[\w.:-]{1,256}$/
 const folder = (home: string) => join(home, 'conversations')
+// Caminho absoluto de um JSONL, sem quebras de linha nem voltas de diretório.
+const recordPath = /^\/(?!.*\/\.\.\/)[^\n\r\0]{1,4000}\.jsonl$/
 
 export type Proc = { pid: number; ppid: number; started: number; command: string }
 
@@ -63,8 +65,10 @@ function children(list: Proc[], owner: number, script: string) {
 }
 
 /** Grava o ID da conversa para cada servidor e tira os arquivos de processos que já saíram. */
-export function bind(home: string, pids: number[], sessionId: string) {
+export function bind(home: string, pids: number[], sessionId: string, transcript?: string) {
   if (!valid.test(sessionId) || !pids.length) return
+  // Segunda linha: o registro da conversa, de onde o servidor lê tokens e custo.
+  const record = transcript && recordPath.test(transcript) ? '\n' + transcript : ''
   const dir = folder(home)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (const name of readdirSync(dir)) {
@@ -77,7 +81,7 @@ export function bind(home: string, pids: number[], sessionId: string) {
   }
   for (const pid of pids) {
     const file = join(dir, String(pid))
-    writeFileSync(file + '.tmp', sessionId, { mode: 0o600 })
+    writeFileSync(file + '.tmp', sessionId + record, { mode: 0o600 })
     renameSync(file + '.tmp', file)
   }
 }
@@ -90,8 +94,20 @@ export function bound(home: string, pid = process.pid, since = Date.now() - proc
   try {
     const file = join(folder(home), String(pid))
     if (statSync(file).mtimeMs < since - 2000) return undefined
-    const id = readFileSync(file, 'utf8').trim()
+    const id = readFileSync(file, 'utf8').split('\n')[0].trim()
     return valid.test(id) ? id : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Registro da conversa que o hook gravou junto com o ID, se houver. */
+export function boundRecord(home: string, pid = process.pid, since = Date.now() - process.uptime() * 1000) {
+  try {
+    const file = join(folder(home), String(pid))
+    if (statSync(file).mtimeMs < since - 2000) return undefined
+    const path = readFileSync(file, 'utf8').split('\n')[1]?.trim()
+    return path && recordPath.test(path) ? path : undefined
   } catch {
     return undefined
   }
@@ -105,6 +121,7 @@ export function bindConversation(
   home: string,
   sessionId: string,
   client: 'claude' | 'codex',
+  transcript?: string,
   script = process.argv[1],
   list = processes(),
   from = process.pid,
@@ -114,6 +131,7 @@ export function bindConversation(
     home,
     found.map((p) => p.pid),
     sessionId,
+    transcript,
   )
   let installed = 0
   try {
@@ -132,6 +150,7 @@ export async function bindLater(
   home: string,
   owner: number,
   sessionId: string,
+  transcript?: string,
   script = process.argv[1],
   tries = 15,
 ) {
@@ -143,6 +162,7 @@ export async function bindLater(
         home,
         found.map((p) => p.pid),
         sessionId,
+        transcript,
       )
     try {
       process.kill(owner, 0)
@@ -150,4 +170,26 @@ export async function bindLater(
       return
     }
   }
+}
+
+/** Registro da conversa mais os dos subagentes, que ficam em `<conversa>/subagents`. */
+export function readTranscript(path: string) {
+  const limit = 256 * 1024 * 1024
+  const read = (file: string) => {
+    try {
+      return statSync(file).size > limit ? [] : readFileSync(file, 'utf8').split('\n')
+    } catch {
+      return []
+    }
+  }
+  const folder = join(path.slice(0, -'.jsonl'.length), 'subagents')
+  let agents: string[] = []
+  try {
+    agents = readdirSync(folder)
+      .filter((name) => name.endsWith('.jsonl'))
+      .slice(0, 500)
+  } catch {
+    /* Conversa sem subagentes. */
+  }
+  return [path, ...agents.map((name) => join(folder, name))].flatMap(read)
 }

@@ -1,5 +1,6 @@
 import { listRecipients } from './attention.js'
 import { z } from 'zod'
+import { usageSources } from './usage.js'
 import { adminActions } from './admin-tools.js'
 import { storageActions } from './storage.js'
 import { Github } from './github.js'
@@ -176,11 +177,11 @@ export const actions = {
     (store, x) => store.identifySession(x),
   ),
   record_usage: define(
-    'Uso da linha de comando do Nexo: grava tokens e custo estimado de uma execução, lidos do registro local do cliente no fim da conversa. Agentes não devem chamar nem estimar valores.',
+    'Uso da linha de comando do Nexo: grava tokens e custo estimado de uma execução, lidos do registro local do cliente. Agentes não devem chamar nem estimar valores.',
     {
       sessionId: id.describe('ID local da execução, de list_sessions.'),
       clientSessionId: z.string().trim().min(1).max(256).describe('ID real da conversa dona da execução.'),
-      source: z.enum(['claude-code-transcript']),
+      source: z.enum(usageSources),
       models: z
         .array(
           z

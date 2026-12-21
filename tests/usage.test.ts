@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bySession } from '../server/cli-hook.js'
+import { bySession } from '../server/usage.js'
 import type { Session } from '../server/types.js'
-import { byModel, claudeTurns, cost, summarize } from '../server/usage.js'
+import { byModel, claudeTurns, codexTurns, cost, summarize, turnsOf } from '../server/usage.js'
 
 const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 const line = (id: string, at: string, model: string, usage: object, type = 'assistant') =>
@@ -112,4 +112,55 @@ test('transcript do Claude Code conta cada resposta uma vez e ignora o resto', (
       ['b', 1],
     ],
   )
+})
+
+test('registro do Codex vira uso por resposta, sem contar eventos repetidos', () => {
+  const count = (total: number, input: number, cached: number, output: number, at: string) =>
+    JSON.stringify({
+      timestamp: at,
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: {
+          total_token_usage: { total_tokens: total },
+          last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output },
+        },
+      },
+    })
+  const context = (model: string) => JSON.stringify({ type: 'turn_context', payload: { model } })
+  const lines = [
+    // Sem modelo conhecido ainda: não dá para atribuir.
+    count(50, 40, 0, 10, '2026-12-21T10:00:00Z'),
+    context('gpt-teste'),
+    count(1150, 1000, 800, 100, '2026-12-21T10:01:00Z'),
+    // Mesmo acumulado: o evento só repetiu os limites.
+    count(1150, 1000, 800, 100, '2026-12-21T10:01:05Z'),
+    context('gpt-outro'),
+    count(1700, 500, 0, 50, '2026-12-21T10:02:00Z'),
+    'linha quebrada "token_count"',
+  ]
+  assert.deepEqual(codexTurns(lines), [
+    {
+      at: Date.parse('2026-12-21T10:01:00Z'),
+      model: 'gpt-teste',
+      inputTokens: 200,
+      outputTokens: 100,
+      cacheReadTokens: 800,
+      cacheWriteTokens: 0,
+    },
+    {
+      at: Date.parse('2026-12-21T10:02:00Z'),
+      model: 'gpt-outro',
+      inputTokens: 500,
+      outputTokens: 50,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    },
+  ])
+  const read = turnsOf('/Users/x/.codex/sessions/2026/12/21/rollout-2026-12-21T10-00-00-abc.jsonl', lines)
+  assert.equal(read.source, 'codex-rollout')
+  assert.equal(read.turns.length, 2)
+  assert.equal(turnsOf('/Users/x/.claude/projects/p/abc.jsonl', lines).source, 'claude-code-transcript')
+  // Sem tabela de preços para o modelo, o custo fica nulo em vez de estimado.
+  assert.equal(summarize(byModel(read.turns), read.source).costUsd, null)
 })

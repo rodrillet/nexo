@@ -361,7 +361,7 @@ O hook `Stop` fica de fora de propósito: ele dispara ao fim de cada resposta e 
 
 ### Tokens e custo
 
-No fim da conversa, o hook `SessionEnd` do Claude Code lê o registro local da conversa (`transcript_path`, mais os subagentes) e soma os tokens de cada resposta: entrada, saída, leitura e escrita de cache, por modelo. Cada resposta entra na execução do Nexo que estava aberta naquele momento, então o uso fica por tarefa. O que foi gasto fora de uma tarefa não é contado.
+O hook `SessionStart` informa ao servidor MCP da conversa onde fica o registro local dela. Ao fim de cada execução (e no máximo a cada dois minutos), o servidor lê esse registro e grava o uso, sem esperar a conversa acabar; o Codex entra pelo registro `rollout`, só com tokens, porque não há tabela de preços para ele. No fim da conversa, o hook `SessionEnd` confere de novo e lê o registro local da conversa (`transcript_path`, mais os subagentes) e soma os tokens de cada resposta: entrada, saída, leitura e escrita de cache, por modelo. Cada resposta entra na execução do Nexo que estava aberta naquele momento, então o uso fica por tarefa. O que foi gasto fora de uma tarefa não é contado.
 
 - O cartão mostra o total e o uso de cada sessão na aba **Sessões**; `get_task` devolve a soma em `totals.usage` e `list_sessions` traz `usage` por execução.
 - **Métricas** mostra tokens e custo por provedor e modelo e as dez tarefas de maior custo na janela; `metrics` devolve o mesmo em `usage` e `usageByTask`.

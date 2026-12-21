@@ -7,6 +7,8 @@ import { actions, problem } from './actions.js'
 import type { DB } from './connection.js'
 import { z } from 'zod'
 import { originOf } from './client-env.js'
+import { readTranscript } from './conversation.js'
+import { byModel, bySession, turnsOf } from './usage.js'
 import { providerFor } from './store-support.js'
 
 // One instance per transport connection, even when several clients share a
@@ -20,6 +22,8 @@ export function createMcpServer(
   environment?: string,
   /** ID atual da conversa, quando ele pode mudar com o processo vivo (`/clear`, `/resume`). */
   current?: () => string | undefined,
+  /** Registro local da conversa (JSONL do cliente), quando o hook o informou. */
+  record?: () => string | undefined,
 ) {
   const processId = randomUUID()
   const server = new McpServer(
@@ -60,6 +64,44 @@ export function createMcpServer(
   let asked = false
   const clientName = () => server.server.getClientVersion()?.name.trim().slice(0, 120) || 'MCP'
   const origin = () => originOf(clientName(), environment) ?? declared.origin
+
+  // Chamadas que podem encerrar uma execução: o uso dela é gravado na hora.
+  const usageEnds = new Set(['update_task', 'release_session', 'handoff_task'])
+  let usageAt = 0
+  let usageEndAt = 0
+  let usageBusy = false
+  /**
+   * Grava tokens e custo durante a conversa, a partir do registro local do cliente:
+   * ao fim de cada execução e, no máximo, a cada dois minutos. Cada execução guarda
+   * o total das respostas dadas dentro dela, então gravar de novo não duplica.
+   */
+  async function syncUsage(connection: DB, now: boolean) {
+    const path = record?.()
+    if (!path || gate || usageBusy) return
+    if (now ? Date.now() - usageEndAt < 15000 : Date.now() - usageAt < 120000) return
+    usageBusy = true
+    usageAt = Date.now()
+    if (now) usageEndAt = usageAt
+    try {
+      const { source, turns } = turnsOf(path, readTranscript(path))
+      if (!turns.length) return
+      const runs = await connection.store.conversationRuns(externalId, processId)
+      for (const [run, used] of bySession(runs, turns)) {
+        const sum = (pick: (t: (typeof used)[number]) => number) => used.reduce((n, t) => n + pick(t), 0)
+        if (
+          run.usage?.inputTokens === sum((t) => t.inputTokens) &&
+          run.usage.outputTokens === sum((t) => t.outputTokens) &&
+          run.usage.cacheReadTokens === sum((t) => t.cacheReadTokens)
+        )
+          continue
+        await connection.store.recordUsage({ sessionId: run.id, source, models: byModel(used) }, processId)
+      }
+    } catch {
+      /* O uso é complementar: falhar aqui não atrapalha a chamada do agente. */
+    } finally {
+      usageBusy = false
+    }
+  }
 
   /** Campos que o ambiente não informou; o retorno pede ao modelo que os declare. */
   function identification(result: unknown) {
@@ -183,6 +225,7 @@ export function createMcpServer(
       Object.assign(declared, JSON.parse(JSON.stringify(recorded)))
       return { ...(result as object), origin: origin() }
     }
+    void syncUsage(connection, usageEnds.has(name))
     if (name === 'claim_next' || name === 'accept_handoff') {
       askOrigin(connection)
       return identification(result)

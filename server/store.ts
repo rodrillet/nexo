@@ -136,6 +136,9 @@ export class Store implements Storage {
   identifySession(input: Parameters<typeof sessions.identify>[2], processId = mcp.getStore()?.processId) {
     return sessions.identify(this.pool, processId, input)
   }
+  conversationRuns(...args: Args<typeof sessions.conversationRuns>) {
+    return sessions.conversationRuns(this.pool, ...args)
+  }
   recordUsage(...args: Args<typeof sessions.recordUsage>) {
     return sessions.recordUsage(this.pool, ...args)
   }

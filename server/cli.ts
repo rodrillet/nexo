@@ -158,6 +158,7 @@ export async function cli(
       client: { type: 'string' },
       bind: { type: 'string' },
       pid: { type: 'string' },
+      transcript: { type: 'string' },
     },
   })
   const command = argv[0] as (typeof commands)[number]
@@ -200,7 +201,8 @@ export async function cli(
   if (command === 'hook') {
     // Segunda tentativa de ligar a conversa, solta do hook que já respondeu.
     if (values.bind) {
-      if (/^\d+$/.test(values.pid ?? '')) await bindLater(home, Number(values.pid), values.bind)
+      if (/^\d+$/.test(values.pid ?? ''))
+        await bindLater(home, Number(values.pid), values.bind, values.transcript)
       return 0
     }
     const input = values.detached ? (env.NEXO_HOOK_INPUT ?? '') : readFileSync(0, 'utf8').slice(0, 65536)

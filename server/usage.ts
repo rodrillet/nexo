@@ -4,6 +4,8 @@
  * https://platform.claude.com/docs/en/about-claude/pricing. Não inclui lote, modo
  * rápido nem residência de dados, e não é o valor cobrado em planos por assinatura.
  */
+/** De onde o uso foi lido: o registro local que o cliente grava da conversa. */
+export const usageSources = ['claude-code-transcript', 'codex-rollout'] as const
 export type ModelUsage = {
   model: string
   /** Pedidos com mais de 100 mil tokens de entrada, que o Haiku 5.5 cobra à parte. */
@@ -17,7 +19,7 @@ export type ModelUsage = {
   cacheWrite1hTokens?: number
 }
 export type SessionUsage = {
-  source: 'claude-code-transcript'
+  source: (typeof usageSources)[number]
   recordedAt: string
   inputTokens: number
   outputTokens: number
@@ -144,6 +146,83 @@ export function claudeTurns(lines: Iterable<string>) {
     })
   }
   return [...turns.values()]
+}
+
+/**
+ * Lê o registro do Codex (rollout JSONL). Cada resposta gera um evento `token_count`
+ * com o uso dela em `last_token_usage` e o acumulado em `total_token_usage`; o
+ * modelo vem do `turn_context` anterior. O evento se repete quando só os limites
+ * mudam: sem avanço no acumulado, não conta de novo. A entrada do Codex inclui a
+ * parte lida do cache, que aqui vai separada. Sem tabela de preços, o custo fica nulo.
+ */
+export function codexTurns(lines: Iterable<string>) {
+  const turns: Turn[] = []
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  let model = ''
+  let seen = -1
+  for (const line of lines) {
+    if (!line.includes('"token_count"') && !line.includes('"turn_context"')) continue
+    let entry: { type?: unknown; timestamp?: unknown; payload?: Record<string, unknown> }
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const payload = entry?.payload
+    if (!payload || typeof payload !== 'object') continue
+    if (entry.type === 'turn_context') {
+      if (typeof payload.model === 'string' && /^[\w.[\]:-]{1,120}$/.test(payload.model))
+        model = payload.model
+      continue
+    }
+    const info = payload.info as Record<string, Record<string, unknown> | undefined> | undefined
+    const last = info?.last_token_usage
+    const total = count(info?.total_token_usage?.total_tokens)
+    const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
+    if (entry.type !== 'event_msg' || payload.type !== 'token_count' || !last || !model) continue
+    if (Number.isNaN(at) || total <= seen) continue
+    seen = total
+    const read = count(last.cached_input_tokens)
+    turns.push({
+      at,
+      model,
+      inputTokens: Math.max(0, count(last.input_tokens) - read),
+      outputTokens: count(last.output_tokens),
+      cacheReadTokens: read,
+      cacheWriteTokens: count(last.cache_write_input_tokens),
+    })
+  }
+  return turns
+}
+
+/** Respostas de um registro de conversa, pelo formato do cliente que o gravou. */
+export function turnsOf(path: string, lines: Iterable<string>) {
+  const codex = /(^|\/)rollout-[^/]*\.jsonl$/.test(path)
+  return {
+    source: (codex ? 'codex-rollout' : 'claude-code-transcript') as SessionUsage['source'],
+    turns: codex ? codexTurns(lines) : claudeTurns(lines),
+  }
+}
+
+/**
+ * Reparte as respostas pelas execuções da conversa: cada uma vai para a execução
+ * aberta naquele momento (a mais recente, se houver mais de uma). O que foi gasto
+ * fora de uma tarefa do Nexo não entra em nenhuma.
+ */
+export function bySession<S extends { startedAt: string; endedAt: string | null }>(
+  sessions: S[],
+  turns: Turn[],
+) {
+  const windows = sessions
+    .map((s) => ({ s, from: Date.parse(s.startedAt), to: s.endedAt ? Date.parse(s.endedAt) : Infinity }))
+    .sort((a, b) => b.from - a.from)
+  const out = new Map<S, Turn[]>()
+  for (const turn of turns) {
+    const owner = windows.find((w) => turn.at >= w.from && turn.at <= w.to)?.s
+    if (owner) out.set(owner, [...(out.get(owner) ?? []), turn])
+  }
+  return out
 }
 
 /** Soma as respostas por modelo, separando os pedidos de contexto longo. */
