@@ -74,7 +74,7 @@ const web = await build({
 })
 // Orçamento do bundle da interface. react-dom ocupa metade; divisão em chunks
 // economizaria pouco num app servido em localhost, então só barramos o crescimento.
-const budget = { 'app.js': 480 * 1024, 'guest.js': 260 * 1024 }
+const budget = { 'app.js': 500 * 1024, 'guest.js': 260 * 1024 }
 for (const [file, info] of Object.entries(web.metafile.outputs)) {
   const name = file.split('/').at(-1)
   if (!(name in budget)) continue

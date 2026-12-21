@@ -176,11 +176,12 @@ export function Board({
   const seenAt = new Map<string, number>()
   for (const s of sessions)
     if (s.active) seenAt.set(s.taskId, Math.max(seenAt.get(s.taskId) ?? 0, Date.parse(s.lastSeenAt)))
+  // Pedir intervenção encerra a sessão do agente: o pedido aberto vale mesmo sem sessão viva.
   const stateOf = (t: Task): AgentState | undefined =>
-    !seenAt.has(t.id)
-      ? undefined
-      : t.intervention
-        ? 'needs'
+    t.intervention && t.status !== 'done'
+      ? 'needs'
+      : !seenAt.has(t.id)
+        ? undefined
         : Date.now() - seenAt.get(t.id)! > 30 * 60_000
           ? 'silent'
           : 'running'

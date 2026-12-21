@@ -709,10 +709,10 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [undo])
-  // Erro e desfazer precisam ficar dentro do diálogo aberto, que está na camada de cima.
+  // Avisos precisam ficar dentro do diálogo aberto, que está na camada de cima.
   // Lê o DOM depois do commit, quando o diálogo desta renderização já existe.
   const [modal, setModal] = useState<Element | null>(null)
-  const inDialog = toast.error || (!!undo && !!toast.text)
+  const inDialog = !!toast.text
   useLayoutEffect(() => {
     setModal(inDialog ? (Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? null) : null)
   }, [toast, dialog, inDialog])

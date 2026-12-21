@@ -348,7 +348,7 @@ export function TaskCard({
               {origin}
             </small>
           )}
-          {live &&
+          {(live || agentState === 'needs') &&
             (StateIcon ? (
               <span
                 className={'agent-state ' + state[1]}

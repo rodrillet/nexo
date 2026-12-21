@@ -18,6 +18,7 @@ import {
   Plus,
   Send,
   History,
+  X,
 } from './icons'
 import {
   type Project,
@@ -220,6 +221,119 @@ const detailModes = {
   dialog: { name: 'Diálogo central', icon: AppWindow },
   page: { name: 'Página inteira', icon: Maximize },
 }
+/**
+ * Texto editado no lugar: clique ou Enter abre o campo, Enter (⌘Enter no texto longo) ou
+ * sair do campo grava, Esc desiste. Só grava quando o texto mudou.
+ */
+function InlineText({
+  label,
+  value,
+  save,
+  render,
+  disabled,
+  multiline,
+}: {
+  label: string
+  value: string
+  save: (v: string) => void
+  render: (v: string) => React.ReactNode
+  disabled?: boolean
+  multiline?: boolean
+}) {
+  const [draft, setDraft] = useState<string>()
+  const commit = () => {
+    const next = multiline ? draft : draft?.trim()
+    setDraft(undefined)
+    if (next !== undefined && next !== value && (multiline || next)) save(next)
+  }
+  if (draft === undefined)
+    return (
+      <div
+        className="inline-text"
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={'Editar ' + label.toLowerCase()}
+        aria-disabled={disabled}
+        onClick={() => !disabled && setDraft(value)}
+        onKeyDown={(e) => {
+          if (!disabled && e.key === 'Enter') {
+            e.preventDefault()
+            setDraft(value)
+          }
+        }}
+      >
+        {render(value)}
+      </div>
+    )
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      setDraft(undefined)
+    }
+    if (e.key === 'Enter' && (!multiline || e.metaKey)) {
+      e.preventDefault()
+      commit()
+    }
+  }
+  return multiline ? (
+    <textarea
+      className="inline-edit"
+      aria-label={label}
+      autoFocus
+      rows={Math.min(14, Math.max(4, draft.split('\n').length + 1))}
+      maxLength={131072}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={keys}
+    />
+  ) : (
+    <input
+      className="inline-edit title-edit"
+      aria-label={label}
+      autoFocus
+      maxLength={512}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={keys}
+    />
+  )
+}
+/** Campo curto para pôr uma etiqueta, com as já usadas no projeto como sugestão. */
+function AddLabel({ known, add }: { known: string[]; add: (label: string) => void }) {
+  const [text, setText] = useState('')
+  const id = 'labels-' + known.length
+  return (
+    <form
+      className="add-label"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const l = text.trim().slice(0, 64)
+        if (l) add(l)
+        setText('')
+      }}
+    >
+      <input
+        aria-label="Adicionar etiqueta"
+        placeholder="Adicionar"
+        list={id}
+        maxLength={64}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) =>
+          e.key === 'Escape' && text && (e.preventDefault(), e.stopPropagation(), setText(''))
+        }
+      />
+      <datalist id={id}>
+        {known.map((l) => (
+          <option key={l} value={l} />
+        ))}
+      </datalist>
+    </form>
+  )
+}
 /** Confirmação discreta de que a edição no lugar foi gravada; some sozinha. */
 function Saved() {
   const [on, set] = useState(true)
@@ -264,7 +378,7 @@ export function TaskView({
   noteCount: number
   eventId?: string
 } & FormProps) {
-  const { sessions, git } = useWorkspace()
+  const { sessions, git, tasks } = useWorkspace()
   const [editing, setEditing] = useState<Task>(),
     [body, setBody] = useState(''),
     [kind, setKind] = useState('comment'),
@@ -349,7 +463,13 @@ export function TaskView({
       }
     >
       <div className="detail">
-        <h1>{t.title}</h1>
+        <InlineText
+          label="Título"
+          value={t.title}
+          disabled={busy || locked}
+          save={(title) => change({ title })}
+          render={(v) => <h1>{v}</h1>}
+        />
         <div className="facts" inert={busy || locked}>
           <span className="fact">
             <small>Etapa</small>
@@ -389,11 +509,29 @@ export function TaskView({
               <small>Etiquetas</small>
               <span className="row">
                 {t.labels.map((x) => (
-                  <Label text={x} key={x} />
+                  <span className="label-edit" key={x}>
+                    <Label text={x} />
+                    <button
+                      className="icon tiny"
+                      aria-label={'Remover etiqueta ' + x}
+                      onClick={() => change({ labels: t.labels.filter((l) => l !== x) })}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
                 ))}
               </span>
             </span>
           )}
+          <span className="fact">
+            <small>{t.labels.length ? 'Nova etiqueta' : 'Etiquetas'}</small>
+            <AddLabel
+              known={[...new Set([...Object.keys(p.labelColors), ...tasks.flatMap((x) => x.labels)])].filter(
+                (l) => !t.labels.includes(l),
+              )}
+              add={(l) => change({ labels: [...t.labels, l] })}
+            />
+          </span>
         </div>
         <TaskTools {...{ p, t, close, run, actor }} />
         <div className="row task-origin">
@@ -414,7 +552,14 @@ export function TaskView({
         />
         <Plan t={t} run={run} actor={actor} />
         <h3>Descrição</h3>
-        <p>{t.description || 'Sem descrição.'}</p>
+        <InlineText
+          label="Descrição"
+          multiline
+          value={t.description}
+          disabled={busy || locked}
+          save={(description) => change({ description })}
+          render={(v) => <p>{v || 'Sem descrição. Clique para escrever.'}</p>}
+        />
         <h3>Próximo passo</h3>
         <p>{t.handoff || 'Use Editar para registrar o contexto da próxima sessão.'}</p>
         {p.repo && (

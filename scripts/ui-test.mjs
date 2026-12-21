@@ -128,6 +128,12 @@ try {
     const strip = page.getByRole('region', { name: 'Precisa de você' })
     await strip.getByText('Mensal ou anual como padrão?').waitFor()
     await page.locator('.needs-nav .nav-num', { hasText: /^1$/ }).waitFor()
+    // Sem sessão viva, o cartão ainda mostra que o agente aguarda o dono.
+    await page
+      .locator('[data-card]')
+      .filter({ hasText: 'Escolher o plano de preços' })
+      .getByRole('img', { name: 'Aguardando você' })
+      .waitFor()
     await shot('needs-you')
     await page.setViewportSize({ width: 780, height: 560 })
     await shot('needs-you-mini')
@@ -195,6 +201,35 @@ try {
       const solved = await post('get_task', { taskId: need.id })
       assert.equal(solved.task.intervention, null)
       assert.equal(solved.notes.at(-1).body, 'Mil por dia')
+      // Vários pedidos do mesmo tipo: selecionar, confirmar e resolver de uma vez.
+      const batch = []
+      for (const title of ['Escolher o fuso padrão', 'Escolher a moeda padrão'])
+        batch.push(
+          await post('create_task', {
+            projectId,
+            title,
+            status: 'doing',
+            assignee: 'Atlas',
+            intervention: title + '?',
+          }),
+        )
+      for (const b of batch) await row(b.title).waitFor()
+      for (const b of batch)
+        await inbox
+          .getByRole('checkbox', { name: 'Selecionar ' + 'ORB-' + String(b.number).padStart(2, '0') })
+          .check()
+      const bulk = inbox.locator('.att-bulk')
+      await bulk.getByText('2 selecionados').waitFor()
+      await shot('inbox-bulk')
+      await bulk.getByRole('button', { name: 'Resolver todos' }).click()
+      await bulk.getByRole('button', { name: 'Confirmar: resolver 2' }).click()
+      for (const b of batch) await row(b.title).waitFor({ state: 'detached' })
+      for (const b of batch) {
+        const { task: done } = await post('get_task', { taskId: b.id })
+        assert.equal(done.intervention, null)
+        const gone = await post('trash_task', { taskId: b.id, version: done.version })
+        await post('purge_task', { taskId: b.id, version: gone.version, confirm: true })
+      }
       // Adiar e dispensar não mexem na tarefa.
       for (const t of [late, later]) {
         const { task: kept } = await post('get_task', { taskId: t.id })
@@ -685,6 +720,24 @@ try {
     await page.locator('.fact').filter({ hasText: 'Prioridade' }).getByText('Alta').waitFor()
     // O desfazer aparece dentro do diálogo aberto, não atrás dele.
     await page.locator('dialog.task-detail[open] .toast-undo').waitFor()
+    // Título, descrição e etiquetas editados no lugar.
+    await page.getByRole('button', { name: 'Editar título' }).click()
+    await page.getByLabel('Título', { exact: true }).fill('Testar uma alteração no lugar')
+    await page.keyboard.press('Enter')
+    await page.locator('dialog.task-detail h1').filter({ hasText: 'Testar uma alteração no lugar' }).waitFor()
+    await page.getByRole('button', { name: 'Editar descrição' }).click()
+    await page.getByLabel('Descrição', { exact: true }).fill('Escrita direto no detalhe.')
+    await page.keyboard.press('Meta+Enter')
+    await page
+      .locator('dialog.task-detail .inline-text p')
+      .filter({ hasText: 'Escrita direto no detalhe.' })
+      .waitFor()
+    await page.getByLabel('Adicionar etiqueta').fill('Revisão')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Remover etiqueta Revisão' }).waitFor()
+    await shot('detail-inline')
+    await page.getByRole('button', { name: 'Remover etiqueta Revisão' }).click()
+    await page.getByRole('button', { name: 'Remover etiqueta Revisão' }).waitFor({ state: 'detached' })
     for (const [name, kind] of [
       ['Diálogo central', 'dialog'],
       ['Página inteira', 'page'],

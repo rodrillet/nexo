@@ -70,12 +70,53 @@ export function AttentionBox({
 }) {
   const [tab, setTab] = useState<'priority' | 'other'>(() => (items.some(urgent) ? 'priority' : 'other'))
   const [chosen, choose] = useState<string>()
+  // Seleção em lote: só itens do mesmo tipo, para a ação valer igual para todos.
+  const [picked, setPicked] = useState<string[]>([]),
+    [confirming, setConfirming] = useState(false)
   const [text, setText] = useState(''),
     [busy, setBusy] = useState(false)
   const root = useRef<HTMLElement>(null)
   const priority = items.filter(urgent),
     other = items.filter((i) => !urgent(i))
   const rows = tab === 'priority' ? priority : other
+  const batch = rows.filter((r) => picked.includes(r.id))
+  const pick = (r: AttentionItem) => {
+    setConfirming(false)
+    setPicked((now) =>
+      now.includes(r.id)
+        ? now.filter((id) => id !== r.id)
+        : batch.length && batch[0].kind !== r.kind
+          ? [r.id]
+          : [...now, r.id],
+    )
+  }
+  useEffect(() => setPicked([]), [tab])
+  const resolveAll = async () => {
+    setBusy(true)
+    try {
+      for (const r of batch.filter((b) => !b.locked))
+        await run(
+          'update_task',
+          { taskId: r.taskId, version: r.version, actor, intervention: null },
+          undefined,
+          false,
+        )
+      refresh()
+    } finally {
+      setPicked([])
+      setConfirming(false)
+      setBusy(false)
+    }
+  }
+  const markAll = async (action: string, until?: Date) => {
+    setBusy(true)
+    try {
+      for (const r of batch) await mark({ id: r.id, action, until: until?.toISOString() })
+    } finally {
+      setPicked([])
+      setBusy(false)
+    }
+  }
   const item = rows.find((i) => i.id === chosen) || rows[0]
   useEffect(() => setText(''), [item?.id])
   const act = async (action: string, until?: Date) => {
@@ -109,6 +150,7 @@ export function AttentionBox({
     } else if (!item) return
     else if (k === 'enter' && !el.closest('button,a')) open(item)
     else if (k === 'u') void act(item.read ? 'unread' : 'read')
+    else if (k === 'x') pick(item)
     else if (k === 'h') {
       e.preventDefault()
       root.current?.querySelector<HTMLElement>('.att-snooze .pop > button')?.click()
@@ -150,7 +192,13 @@ export function AttentionBox({
             {rows.map((r) => {
               const Icon = kinds[r.kind].icon
               return (
-                <li key={r.id}>
+                <li key={r.id} className={picked.includes(r.id) ? 'picked' : ''}>
+                  <input
+                    type="checkbox"
+                    aria-label={'Selecionar ' + keyOf(r)}
+                    checked={picked.includes(r.id)}
+                    onChange={() => pick(r)}
+                  />
                   <button
                     data-item={r.id}
                     className={'att-row' + (r === item ? ' selected' : '') + (r.read ? ' read' : '')}
@@ -185,6 +233,41 @@ export function AttentionBox({
             </p>
             <button className="btn" onClick={board}>
               Ir para o quadro
+            </button>
+          </div>
+        )}
+        {batch.length > 0 && (
+          <div className="att-bulk" role="toolbar" aria-label="Ações em lote">
+            <strong>
+              {batch.length} {batch.length === 1 ? 'selecionado' : 'selecionados'}
+            </strong>
+            {batch[0].kind === 'request' &&
+              (confirming ? (
+                <button className="btn primary" disabled={busy} onClick={() => void resolveAll()}>
+                  Confirmar: resolver {batch.length}
+                </button>
+              ) : (
+                <button className="btn" disabled={busy} onClick={() => setConfirming(true)}>
+                  <Check />
+                  Resolver todos
+                </button>
+              ))}
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => void markAll('snooze', snoozeOptions()[0].until)}
+            >
+              <Clock />
+              Adiar 1 h
+            </button>
+            {!urgent(batch[0]) && (
+              <button className="btn" disabled={busy} onClick={() => void markAll('dismiss')}>
+                <CircleX />
+                Dispensar
+              </button>
+            )}
+            <button className="btn" onClick={() => (setPicked([]), setConfirming(false))}>
+              Limpar
             </button>
           </div>
         )}
