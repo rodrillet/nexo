@@ -5,9 +5,20 @@ import { TaskTools, TaskMenu } from './management'
 import { TaskForm, StageSelect, Plan, Runs } from './task-flow'
 import { Select, Colors, Deadline, useWorkspace } from './controls'
 import { Trail, trails } from './task-card'
+import { LinesSkeleton, useSlow } from './skeleton'
 import { Fragment, useState, useEffect, type FormEvent } from 'react'
 import { matchCommands, type Command } from './commands'
-import { AppWindow, ArrowUpRight, Check, Maximize, MessagesSquare, PanelRight, Send, History } from './icons'
+import {
+  AppWindow,
+  ArrowUpRight,
+  Check,
+  Maximize,
+  MessagesSquare,
+  PanelRight,
+  Plus,
+  Send,
+  History,
+} from './icons'
 import {
   type Project,
   type Task,
@@ -269,6 +280,7 @@ export function TaskView({
     ':',
   )
   const { page, more, error: pageError, loading } = useTaskPages(editing ? undefined : t?.id, tab, signal)
+  const waiting = useSlow(loading && !page.items.length && tab !== 'github')
   if (!t || editing)
     return (
       <TaskForm
@@ -462,6 +474,7 @@ export function TaskView({
             Histórico
           </button>
         </div>
+        {waiting && <LinesSkeleton />}
         {tab === 'sessions' ? (
           <Runs t={t} rows={page.items as Session[]} />
         ) : tab === 'github' ? (
@@ -600,7 +613,10 @@ export function Find({
   jump,
   close,
   commands = [],
+  quickCreate,
 }: {
+  /** Cria uma tarefa com o texto buscado quando nada foi encontrado. */
+  quickCreate?: (title: string) => void
   tasks: Task[]
   p: Project
   open: (t: Task) => void
@@ -750,7 +766,23 @@ export function Find({
             )
           })}
         </div>
-        {needle && !total && <p>Nenhum comando ou tarefa encontrado.</p>}
+        {needle && !total && (
+          <div className="find-empty">
+            <p>Nada com “{query.trim()}” em comandos ou tarefas.</p>
+            {quickCreate && !p.locked && (
+              <button
+                className="btn"
+                onClick={() => {
+                  close()
+                  quickCreate(query.trim())
+                }}
+              >
+                <Plus />
+                Criar tarefa com este título
+              </button>
+            )}
+          </div>
+        )}
         <small className="find-hint">↑ ↓ para navegar · Enter para executar · Esc para fechar</small>
       </div>
     </Overlay>

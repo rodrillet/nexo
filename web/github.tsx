@@ -259,7 +259,15 @@ export function GitLinks({ t, p, run }: { t: Task; p: Project; run: Run }) {
     links,
     sessions.filter((s) => s.taskId === t.id),
   )
-  if (!p.repo) return <p>Vincule o repositório pelo botão GitHub no cabeçalho do projeto.</p>
+  if (!p.repo)
+    return (
+      <div className="tab-empty">
+        <p>Sem repositório vinculado. Com ele, commits, issues e PRs que citam a tarefa aparecem aqui.</p>
+        <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent('nexo-github'))}>
+          {github()} Vincular repositório
+        </button>
+      </div>
+    )
   const locked = p.locked || t.locked
   return (
     <section className="runs gh-tracker">
