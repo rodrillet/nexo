@@ -119,6 +119,19 @@
   width: 170px;
   opacity: 0.75;
 }
+.agents-live li.agents-live-idle {
+  width: auto;
+  display: flex;
+}
+.agents-live li.agents-live-idle > button {
+  display: flex;
+  align-items: center;
+  width: auto;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
 .agents-live li > * {
   display: grid;
   gap: 3px;
