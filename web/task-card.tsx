@@ -258,14 +258,14 @@ export function TaskCard({
               </small>
             ) : (
               gitEvents !== undefined && (
-                <small title="Eventos do GitHub">
+                <small className="git-count" title="Eventos do GitHub">
                   <GitBranch size={13} />
                   {gitEvents}
                 </small>
               )
             )}
             {note > 0 && (
-              <small title="Comentários e análises">
+              <small className="note-count" title="Comentários e análises">
                 <MessageSquare size={13} />
                 {note}
               </small>

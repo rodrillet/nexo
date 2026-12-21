@@ -42,7 +42,19 @@ import type { Store } from '../server/store'
 export type Metrics = Awaited<ReturnType<Store['metrics']>>
 export type Prefs = {
   theme?: 'dark' | 'light' | 'system'
-  layouts?: Record<string, { view: 'board' | 'list'; collapsed: string[] }>
+  layouts?: Record<
+    string,
+    {
+      view: 'board' | 'list'
+      collapsed: string[]
+      /** Opções de exibição do quadro, por projeto. */
+      group?: 'stage' | 'assignee' | 'priority' | 'origin' | 'situation'
+      sort?: string
+      hidden?: string[]
+      done?: 'all' | 'week' | 'none'
+      empty?: boolean
+    }
+  >
   last?: string
   name?: string
   collapsed?: boolean
