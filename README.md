@@ -293,6 +293,16 @@ O [catálogo do servidor](server/actions.ts) registra **51 ferramentas** no MCP 
 
 As operações `purge_task` e `purge_project` apagam definitivamente um item já na lixeira. Exigem a versão atual e `confirm: true`. Use-as apenas após confirmação explícita.
 
+### Prompts e recursos MCP
+
+Além das ferramentas, o servidor oferece dois prompts e um recurso. Clientes que não os suportam continuam usando as ferramentas.
+
+- **`brief`** (`agent`, `project`, opcionais): roteiro para consultar `get_brief` do projeto do repositório, resumir a próxima tarefa e assumi-la se combinar com o pedido. No Claude Code vira o comando `/mcp__nexo__brief`.
+- **`handoff`** (`task`, `to`, opcionais): roteiro para marcar as etapas verificadas, escrever o handoff e transferir com `handoff_task` ou liberar a sessão. No Claude Code, `/mcp__nexo__handoff NEX-12 Lia`.
+- **`nexo://task/<CHAVE>`**: o cartão em JSON, igual ao `get_task`. A lista de recursos traz as tarefas em andamento; qualquer tarefa pode ser lida pela chave, como `nexo://task/NEX-12`. É o mesmo endereço do link que abre o cartão no app.
+
+Os prompts não leem o banco: só montam o texto. O recurso passa pelas mesmas ações e permissões das ferramentas, então um agente convidado só lê o próprio projeto.
+
 ### Linha de comando para hooks e statusline
 
 O mesmo executável do servidor MCP aceita três comandos curtos, para scripts que não passam pelo modelo: hooks do Claude Code e do Codex, statusline e automações. Eles falam com o app aberto pela chave local e usam as mesmas ações do MCP.

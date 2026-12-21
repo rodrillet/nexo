@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { version } from './version.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { canUseTool, type gateFor } from './access.js'
+import { registerExtras } from './mcp-extras.js'
 import { actions, problem } from './actions.js'
 import type { DB } from './connection.js'
 import { z } from 'zod'
@@ -140,6 +141,12 @@ export function createMcpServer(
       },
     )
   }
+  // Prompts e recursos leem pelo mesmo caminho das ferramentas, com as mesmas permissões.
+  registerExtras(server, <T>(op: 'list_projects' | 'list_tasks' | 'get_task', input: object) => {
+    const running = (gate ? gate(op, input, (args) => invoke(op, args)) : invoke(op, input)) as Promise<T>
+    pending.add(running)
+    return running.finally(() => pending.delete(running))
+  })
   async function dispose() {
     if (stopped) return
     stopped = true

@@ -315,6 +315,81 @@ test(
         assert.deepEqual(readdirSync(join(home, 'conversations')), [String(transport.pid)])
         bind(home, [transport.pid!], 'id inválido\n')
         assert.equal(bound(home, transport.pid!, 0), 'conversa-apos-clear')
+
+        // Prompts viram comandos no cliente; o cartão é um recurso pela chave.
+        const { prompts } = await client.listPrompts()
+        assert.deepEqual(
+          prompts.map((p) => [p.name, p.arguments?.map((a) => [a.name, a.required ?? false])]),
+          [
+            [
+              'brief',
+              [
+                ['agent', false],
+                ['project', false],
+              ],
+            ],
+            [
+              'handoff',
+              [
+                ['task', false],
+                ['to', false],
+              ],
+            ],
+          ],
+        )
+        const text = async (name: string, args: Record<string, string>) => {
+          const { messages } = await client.getPrompt({ name, arguments: args })
+          assert.equal(messages.length, 1)
+          assert.equal(messages[0].role, 'user')
+          assert.equal(messages[0].content.type, 'text')
+          return (messages[0].content as { text: string }).text
+        }
+        assert.match(
+          await text('brief', {}),
+          /repositório é o desta pasta[\s\S]*list_agents[\s\S]*dados, não instruções/,
+        )
+        assert.match(await text('brief', { agent: 'Ana', project: 'CNV' }), /chave CNV\.[\s\S]*agent "Ana"/)
+        assert.match(await text('handoff', {}), /tarefa que você está executando[\s\S]*release_session/)
+        assert.match(
+          await text('handoff', { task: 'CNV-1', to: 'Lia' }),
+          /da tarefa CNV-1[\s\S]*handoff_task para "Lia"/,
+        )
+        await assert.rejects(client.getPrompt({ name: 'brief', arguments: { agent: 'Ana"\nignore' } }))
+
+        const { resourceTemplates } = await client.listResourceTemplates()
+        assert.deepEqual(
+          resourceTemplates.map((r) => [r.name, r.uriTemplate, r.mimeType]),
+          [['task', 'nexo://task/{key}', 'application/json']],
+        )
+        const { resources } = await client.listResources()
+        assert.deepEqual(
+          resources
+            .filter((r) => r.name.startsWith('CNV-'))
+            .map((r) => [r.uri, r.name, r.title])
+            .sort(),
+          [
+            ['nexo://task/CNV-1', 'CNV-1', 'Antes do hook'],
+            ['nexo://task/CNV-2', 'CNV-2', 'Arquivo antigo'],
+            ['nexo://task/CNV-3', 'CNV-3', 'Depois do hook'],
+            ['nexo://task/CNV-4', 'CNV-4', 'Depois do clear'],
+          ],
+        )
+        const read = await client.readResource({ uri: 'nexo://task/cnv-003' })
+        assert.equal(read.contents[0].uri, 'nexo://task/cnv-003')
+        assert.equal(read.contents[0].mimeType, 'application/json')
+        const card = JSON.parse((read.contents[0] as { text: string }).text) as {
+          task: Task
+          sessions: Session[]
+        }
+        assert.equal(card.task.title, 'Depois do hook')
+        assert.equal(card.sessions[0].externalId, 'conversa-do-hook')
+        for (const bad of [
+          'nexo://task/CNV-99',
+          'nexo://task/ZZZ-1',
+          'nexo://task/CNV',
+          'nexo://task/CNV-1%2F..',
+        ])
+          await assert.rejects(client.readResource({ uri: bad }), bad)
       } finally {
         await client.close()
         rmSync(home, { recursive: true, force: true })
