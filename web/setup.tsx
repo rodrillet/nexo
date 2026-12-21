@@ -23,6 +23,7 @@ import {
 import { Overlay, Logo, call, tabKeys, type Init, type Prefs } from './ui'
 import { native, Select } from './controls'
 import type { Project } from '../server/types'
+import { shortcuts } from './commands'
 const methods = [
   { id: 'native', label: 'Neste Mac', icon: Monitor, sub: 'PostgreSQL nativo ou Docker' },
   { id: 'vps', label: 'Nova VPS', icon: Cloud, sub: 'PostgreSQL, Redis e MCP' },
@@ -408,23 +409,6 @@ function Toggle({
     </div>
   )
 }
-const shortcuts = [
-  ['Minhas tarefas', '⌘ ⇧ F'],
-  ['Ocultos e lixeira', '⌘ ⇧ L'],
-  ['Buscar no projeto', '⌘ K'],
-  ['Filtrar o quadro', '/'],
-  ['Selecionar várias tarefas', '⌘ ou ⇧ + clique'],
-  ['Nova tarefa', '⌘ N ou C'],
-  ['Salvar tarefa', '⌘ Enter'],
-  ['Novo projeto', '⌘ ⇧ N'],
-  ['Tarefas, atividade e métricas', '⌘ 1 · 2 · 3'],
-  ['Agentes MCP', '⌘ ⇧ M'],
-  ['Recolher barra lateral', '⌘ B'],
-  ['Configurações', '⌘ ,'],
-  ['Fechar painel', 'Esc'],
-  ['Ocultar janela', '⌘ W'],
-  ['Encerrar Nexo', '⌘ Q'],
-]
 export function Settings({
   prefs,
   save,

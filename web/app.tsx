@@ -49,10 +49,12 @@ import {
   type Run,
   type GH,
   titleKey,
+  priorities,
   useTheme,
   systemTheme,
 } from './ui'
 import { ProjectForm, TaskView, Find } from './editors'
+import { keysOf, type Command } from './commands'
 import { MCP, GitHubPanel } from './panels'
 import { Settings as Preferences, Setup } from './setup'
 import { Workspace, native, copy } from './controls'
@@ -117,10 +119,13 @@ function App() {
     show('admin')
   }
   const [page, go] = useState<Page>('Tarefas'),
-    [dialog, show] = useState<Dialog>(''),
+    [dialog, setDialog] = useState<Dialog>(''),
+    [palette, setPalette] = useState(false),
     [stage, setStage] = useState<Stage>('todo'),
     [id, setId] = useState(''),
     [agent, setAgent] = useState('')
+  // A paleta fica fora de `dialog` para abrir sobre o detalhe da tarefa sem fechá-lo.
+  const show = (next: Dialog) => (next === 'search' ? setPalette(true) : setDialog(next))
   const [toast, setToast] = useState({ text: '', error: false }),
     [error, fail] = useState('')
   const timer = useRef(0),
@@ -566,6 +571,8 @@ function App() {
     create,
     toggleSidebar,
     message,
+    taskOpen: dialog === 'task',
+    palette,
   })
   const active = tasks.find((t) => t.id === id)
   const progress = tasks.length ? Math.round((done / tasks.length) * 100) : 0
@@ -608,6 +615,128 @@ function App() {
       </div>
     )
   const sidebar = narrow ? drawer : !prefs.collapsed
+  // Comandos da paleta: navegação, criação, ações na tarefa aberta e exibição.
+  const commands: Command[] = []
+  if (p) {
+    const target = dialog === 'task' ? active : undefined
+    if (target && !target.locked && !p.locked) {
+      const change = (fields: object, text: string) =>
+        void run('update_task', { taskId: target.id, version: target.version, actor, ...fields }, text)
+      const key = titleKey(p, target)
+      const add = (name: string, words: string, act: () => void) =>
+        commands.push({ id: 'task:' + name, group: 'Nesta tarefa · ' + key, name, words, run: act })
+      for (const c of p.columns)
+        if (c.id !== (target.columnId || target.status))
+          add('Mover para ' + c.name, 'etapa coluna', () =>
+            change(
+              {
+                status: c.status,
+                columnId: c.id,
+                beforeId: null,
+                completeSteps: c.status === 'done' || undefined,
+              },
+              key + ' movida para ' + c.name,
+            ),
+          )
+      for (const name of agents)
+        if (name !== target.assignee)
+          add('Atribuir a ' + name, 'responsável agente', () =>
+            change({ assignee: name }, key + ' atribuída a ' + name),
+          )
+      if (target.assignee)
+        add('Deixar sem responsável', 'atribuir remover', () =>
+          change({ assignee: null }, key + ' sem responsável'),
+        )
+      for (const [level, name] of Object.entries(priorities))
+        if (level !== target.priority)
+          add('Prioridade ' + name.toLowerCase(), 'prioridade', () =>
+            change({ priority: level }, key + ' com prioridade ' + name.toLowerCase()),
+          )
+      add('Copiar chave', 'copiar código', () => void copy(key).then(() => message('Chave copiada')))
+      add(
+        'Copiar link nexo://',
+        'copiar endereço deep link',
+        () => void copy('nexo://' + taskLink(p.key, target.number)).then(() => message('Link copiado')),
+      )
+    }
+    const nav = (name: string, act: () => void, keys = keysOf(name), words = '') =>
+      commands.push({ id: 'go:' + name, group: 'Ir para', name, keys, words, run: act })
+    const page = (next: Page, mineFirst = false) => {
+      setDialog('')
+      setAgent('')
+      mineOnly(mineFirst)
+      go(next)
+    }
+    nav('Tarefas', () => page('Tarefas'), keysOf('Ir para Tarefas'), 'quadro kanban lista')
+    nav('Atividade', () => page('Atividade'), keysOf('Ir para Atividade'), 'histórico linha do tempo')
+    nav('Métricas', () => page('Métricas'), keysOf('Ir para Métricas'), 'tokens custo ciclo')
+    nav('Minhas tarefas', () => page('Tarefas', true), 'G I', 'pedidos para mim')
+    nav('Configurações', () => show('settings'), keysOf('Configurações'), 'preferências tema')
+    nav('Agentes MCP', () => show('mcp'), keysOf('Agentes MCP'), 'conectar agente')
+    nav('Ocultos e lixeira', () => show('library'), keysOf('Ocultos e lixeira'), 'arquivo')
+    nav('Atalhos do teclado', () => show('keys'), undefined, 'ajuda teclas')
+    nav('Configurações do projeto', () => manage('columns'), undefined, 'etapas badges acessos')
+    nav('GitHub do projeto', () => show('github'), undefined, 'repositório pull request')
+    commands.push(
+      {
+        id: 'new:task',
+        group: 'Criar',
+        name: 'Nova tarefa',
+        keys: keysOf('Nova tarefa'),
+        run: () => create(),
+      },
+      {
+        id: 'new:project',
+        group: 'Criar',
+        name: 'Novo projeto',
+        keys: keysOf('Novo projeto'),
+        run: () => show('project'),
+      },
+    )
+    for (const x of projects)
+      if (x.id !== p.id)
+        commands.push({
+          id: 'project:' + x.id,
+          group: 'Projetos',
+          name: 'Abrir ' + x.name,
+          words: x.key + ' projeto trocar',
+          run: () => switchTo(x),
+        })
+    for (const [value, name] of [
+      ['dark', 'Tema escuro'],
+      ['light', 'Tema claro'],
+      ['system', 'Tema do sistema'],
+    ] as const)
+      commands.push({
+        id: 'theme:' + value,
+        group: 'Exibição',
+        name,
+        words: 'aparência',
+        run: () => void save({ theme: value }),
+      })
+    commands.push(
+      {
+        id: 'density',
+        group: 'Exibição',
+        name: prefs.density === 'compact' ? 'Densidade confortável' : 'Densidade compacta',
+        words: 'quadro cartão',
+        run: () => void save({ density: prefs.density === 'compact' ? 'normal' : 'compact' }),
+      },
+      {
+        id: 'contrast',
+        group: 'Exibição',
+        name: prefs.contrast === 'high' ? 'Contraste normal' : 'Contraste alto',
+        run: () => void save({ contrast: prefs.contrast === 'high' ? 'normal' : 'high' }),
+      },
+      {
+        id: 'sidebar',
+        group: 'Exibição',
+        name: sidebar ? 'Recolher barra lateral' : 'Mostrar barra lateral',
+        keys: keysOf('Recolher barra lateral'),
+        run: toggleSidebar,
+      },
+    )
+  }
   const activeSessions = data.sessions?.filter((s) => s.active) || []
   return (
     <Workspace.Provider value={workspace}>
@@ -1179,7 +1308,9 @@ function App() {
             eventId={data.activity.find((a) => a.taskId === id)?.id}
           />
         )}
-        {p && dialog === 'search' && <Find {...{ p, tasks, open, close, jump: jumpTo }} />}
+        {p && palette && (
+          <Find {...{ p, tasks, open, jump: jumpTo, commands }} close={() => setPalette(false)} />
+        )}
         {p && dialog === 'github' && (
           <GitHubPanel {...{ p, gh, close, run }} edit={() => show('edit')} recheck={githubCheck} />
         )}

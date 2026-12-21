@@ -1639,3 +1639,24 @@ article p {
   border-radius: 50%;
   flex: none;
 }
+/* Paleta de comandos: material translúcido da camada de controles. */
+dialog.palette > .dialog-body {
+  background: color-mix(in srgb, var(--raised) 82%, transparent);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+}
+@media (prefers-reduced-transparency: reduce) {
+  dialog.palette > .dialog-body {
+    background: var(--raised);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+.find .find-command span {
+  flex: 1;
+  text-align: left;
+}
+.find .find-command kbd {
+  flex: none;
+  margin-left: auto;
+}
