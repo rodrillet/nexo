@@ -261,6 +261,26 @@ O [catálogo do servidor](server/actions.ts) registra **43 ferramentas** no MCP 
 
 As operações `purge_task` e `purge_project` apagam definitivamente um item já na lixeira. Exigem a versão atual e `confirm: true`. Use-as apenas após confirmação explícita.
 
+### Linha de comando para hooks e statusline
+
+O mesmo executável do servidor MCP aceita três comandos curtos, para scripts que não passam pelo modelo: hooks do Claude Code e do Codex, statusline e automações. Eles falam com o app aberto pela chave local e usam as mesmas ações do MCP.
+
+```sh
+alias nexo='"$HOME/Applications/Nexo.app/Contents/MacOS/node" "$HOME/Applications/Nexo.app/Contents/Resources/mcp.cjs"'
+
+nexo brief --agent Lua            # próxima tarefa e ação sugerida
+nexo brief --agent Lua --short    # uma linha, para statusline
+nexo note --agent Lua "Migração validada"
+git diff --stat | nexo note --agent Lua --analysis -
+nexo release --agent Lua          # libera a sessão ao fim da conversa
+```
+
+- O projeto vem do repositório git da pasta atual. Informe `--project CHAVE` ou `NEXO_PROJECT` fora de um repositório. O agente vem de `--agent` ou `NEXO_AGENT`.
+- `note` e `release` valem para a tarefa em andamento do agente; `--task NEX-12` escolhe outra. `--json` devolve a resposta da ação.
+- `brief` só consulta: não reserva tarefa nem cria sessão. A CLI não assume tarefas; isso continua com `claim_next` no MCP.
+- `release` só encerra a sessão da mesma conversa. A CLI lê o ID da conversa em `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` ou `CLAUDE_CODE_SESSION_ID`, e ele precisa ser o `externalId` da sessão ativa. Uma nota da mesma conversa entra nessa sessão, sem abrir outra.
+- Código de saída: `0` feito, `1` recusado, `2` Nexo fechado ou chave ausente. Em hooks, trate `2` como aviso para não interromper a conversa.
+
 ## GitHub
 
 Vincule um repositório de `github.com` ao projeto. Para repositórios privados ou publicação, entre pelo [GitHub CLI](https://cli.github.com/) com `gh auth login` e clique em **Verificar acesso**. Quando definidas no processo, `GITHUB_TOKEN` e `GH_TOKEN` têm precedência sobre o CLI, nessa ordem.

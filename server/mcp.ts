@@ -2,6 +2,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { database } from './connection.js'
 import { createMcpServer } from './mcp-tools.js'
 import { installAgents } from './agents-install.js'
+import { commands, main } from './cli.js'
 import { detectClient } from './client-env.js'
 import { join } from 'node:path'
 
@@ -57,6 +58,7 @@ async function start() {
   await server.connect(new StdioServerTransport())
 }
 if (process.argv[2] === 'install') void install()
+else if ((commands as readonly string[]).includes(process.argv[2])) void main(process.argv.slice(2))
 else
   start().catch(() => {
     console.error('Nexo MCP não iniciou. Verifique config.env, SSH e PostgreSQL.')
