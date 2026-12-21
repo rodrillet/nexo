@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { home } from './connection.js'
+import { bindConversation } from './conversation.js'
 import type { Context } from './store-support.js'
 import type { Project, Session } from './types.js'
 import { byModel, claudeTurns, type Turn } from './usage.js'
@@ -16,6 +18,11 @@ export type HookDeps = {
   detach: (input: string, codex: boolean) => void
   /** Linhas do registro da conversa e dos subagentes dela; vazio se não der para ler. */
   transcript: (path: string) => string[]
+  /**
+   * Liga a conversa ao servidor stdio do Nexo aberto pelo mesmo cliente. `stale` diz
+   * que esse servidor é de uma versão anterior à instalada.
+   */
+  bind: (sessionId: string, codex: boolean) => { stale: boolean }
 }
 
 const text = (value: unknown, max: number) =>
@@ -34,6 +41,8 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
     const cwd = text(input.cwd, 4096)
     const sessionId = text(input.session_id, 256)
     if (!cwd || (event !== 'SessionStart' && event !== 'SessionEnd')) return
+    // Vale em qualquer pasta: a conversa pode usar o Nexo fora de um repositório vinculado.
+    const stale = event === 'SessionStart' && !!sessionId && deps.bind(sessionId, shareId).stale
     const repo = deps.repository(cwd)
     if (!repo) return
     // O Claude Code dá 1,5 s para todos os hooks de SessionEnd juntos: o trabalho segue solto.
@@ -45,8 +54,12 @@ export async function hook(raw: string, deps: HookDeps, detached = false, shareI
       if (event === 'SessionStart')
         deps.print(
           summary(await call<Context>('get_context', { projectId: project.id })) +
-            // O Codex não entrega o ID da conversa ao servidor MCP; o agente o informa.
-            (shareId && sessionId && /^[\w.:-]+$/.test(sessionId)
+            // Um servidor aberto antes da atualização do app não lê o que o hook gravou.
+            (stale
+              ? '\nO servidor MCP nexo desta conversa é de uma versão anterior à instalada. Avise a pessoa: reconectar em /mcp ou abrir nova conversa atualiza.'
+              : '') +
+            // Reserva para quando o servidor não recebe o ID sozinho (Codex, servidor antigo).
+            ((shareId || stale) && sessionId && /^[\w.:-]+$/.test(sessionId)
               ? `\nID desta conversa: ${sessionId}. Informe-o em clientSessionId ao usar claim_next, create_task, update_task ou add_note.`
               : ''),
         )
@@ -144,4 +157,17 @@ export function detachSelf(input: string, codex = false) {
     stdio: 'ignore',
     env: { ...process.env, NEXO_HOOK_INPUT: input },
   }).unref()
+}
+
+/** Liga agora; se o cliente ainda não abriu o servidor MCP, tenta de novo em processo solto. */
+export function bindSelf(sessionId: string, codex: boolean) {
+  const { owner, bound, stale } = bindConversation(home, sessionId, codex ? 'codex' : 'claude')
+  // No Claude Code o servidor novo já nasce com o ID no ambiente; no Codex, não.
+  if (codex && owner && !bound)
+    spawn(
+      process.execPath,
+      [...process.execArgv, process.argv[1], 'hook', '--bind', sessionId, '--pid', String(owner)],
+      { detached: true, stdio: 'ignore' },
+    ).unref()
+  return { stale }
 }

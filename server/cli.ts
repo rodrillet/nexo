@@ -6,7 +6,8 @@ import { parseArgs } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { hookCommand, installHooks, removeHooks } from './agents-install.js'
-import { detachSelf, hook, readTranscript } from './cli-hook.js'
+import { bindSelf, detachSelf, hook, readTranscript } from './cli-hook.js'
+import { bindLater } from './conversation.js'
 import { detectClient } from './client-env.js'
 import { home } from './connection.js'
 import type { Brief } from './store-support.js'
@@ -155,6 +156,8 @@ export async function cli(
       analysis: { type: 'boolean' },
       detached: { type: 'boolean' },
       client: { type: 'string' },
+      bind: { type: 'string' },
+      pid: { type: 'string' },
     },
   })
   const command = argv[0] as (typeof commands)[number]
@@ -195,10 +198,22 @@ export async function cli(
     return 0
   }
   if (command === 'hook') {
+    // Segunda tentativa de ligar a conversa, solta do hook que já respondeu.
+    if (values.bind) {
+      if (/^\d+$/.test(values.pid ?? '')) await bindLater(home, Number(values.pid), values.bind)
+      return 0
+    }
     const input = values.detached ? (env.NEXO_HOOK_INPUT ?? '') : readFileSync(0, 'utf8').slice(0, 65536)
     await hook(
       input,
-      { connect: () => connect(env), repository, print, detach: detachSelf, transcript: readTranscript },
+      {
+        connect: () => connect(env),
+        repository,
+        print,
+        detach: detachSelf,
+        transcript: readTranscript,
+        bind: bindSelf,
+      },
       !!values.detached,
       !!hookClient(values.client),
     )
