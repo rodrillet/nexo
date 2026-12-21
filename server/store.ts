@@ -13,6 +13,7 @@ import * as projects from './store/projects.js'
 import * as tasks from './store/tasks.js'
 import * as handoff from './store/handoff.js'
 import * as views from './store/views.js'
+import * as rules from './store/rules.js'
 import * as metrics from './store/metrics.js'
 
 export { uniqueMessage } from './store/db.js'
@@ -265,6 +266,12 @@ export class Store implements Storage {
   }
 
   // Visões do agente
+  addRule(...args: Args<typeof rules.addRule>) {
+    return rules.addRule(this.pool, ...args)
+  }
+  removeRule(...args: Args<typeof rules.removeRule>) {
+    return rules.removeRule(this.pool, ...args)
+  }
   brief(...args: Args<typeof views.brief>) {
     return views.brief(this.pool, ...args)
   }

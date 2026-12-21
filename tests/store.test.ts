@@ -156,6 +156,63 @@ test(
       await pool.query('DELETE FROM nexo_activity WHERE "projectId"=$1', [projectId])
       await pool.query('DELETE FROM nexo_projects WHERE id=$1', [projectId])
     })
+    await t.test('Regras do projeto entram no brief, sem duplicar nem passar do limite', async () => {
+      const { id: projectId, version } = await store.createProject({ key: 'RGR', name: 'Regras' })
+      const other = await store.createProject({ key: 'RGO', name: 'Outro' })
+      const first = await store.addRule({ projectId, body: '  Teste falhando vem antes do fix  ' })
+      assert.equal(first.body, 'Teste falhando vem antes do fix')
+      assert.equal(first.author, 'Você')
+      // Dois agentes registrando a mesma correção ficam com uma regra só.
+      const [again, second] = await Promise.all([
+        store.addRule({ projectId, body: 'teste falhando vem antes do fix', actor: 'Ana' }),
+        store.addRule({ projectId, body: 'Release espera o ok do dono', actor: 'Ana' }),
+      ])
+      assert.equal(again.id, first.id)
+      await store.addRule({ projectId: other.id, body: 'Regra de outro projeto' })
+      await assert.rejects(store.addRule({ projectId, body: ' ' }), { status: 400 })
+      await assert.rejects(store.addRule({ projectId, body: 'duas\nlinhas' }), { status: 400 })
+      await assert.rejects(store.addRule({ projectId, body: 'x'.repeat(281) }), { status: 400 })
+      const brief = await store.brief({ projectId, agent: 'Ana' })
+      assert.deepEqual(brief.rules, [
+        { id: first.id, body: first.body },
+        { id: second.id, body: second.body },
+      ])
+      assert.equal(brief.task, null)
+      const context = await store.context({ projectId })
+      assert.deepEqual(
+        context.rules.map((r) => [r.body, r.author]),
+        [
+          [first.body, 'Você'],
+          [second.body, 'Ana'],
+        ],
+      )
+      const board = await store.board(projectId)
+      assert.deepEqual(
+        board.rules?.map((r) => r.id),
+        [first.id, second.id],
+      )
+      await assert.rejects(store.removeRule({ projectId: other.id, ruleId: first.id }), { status: 404 })
+      assert.equal((await store.removeRule({ projectId, ruleId: first.id, actor: 'Ana' })).id, first.id)
+      await assert.rejects(store.removeRule({ projectId, ruleId: first.id }), { status: 404 })
+      const { rows } = await pool.query<{ actor: string; action: string }>(
+        'SELECT actor,action FROM nexo_activity WHERE "projectId"=$1 AND action LIKE \'%regra%\' ORDER BY "createdAt"',
+        [projectId],
+      )
+      assert.deepEqual(
+        rows.map((r) => r.actor + ' ' + r.action),
+        [
+          'Você adicionou a regra: ' + first.body,
+          'Ana adicionou a regra: ' + second.body,
+          'Ana removeu a regra: ' + first.body,
+        ],
+      )
+      for (let i = 0; i < 29; i++) await store.addRule({ projectId, body: 'Regra ' + i })
+      await assert.rejects(store.addRule({ projectId, body: 'Uma a mais' }), { status: 409 })
+      await store.updateProject({ projectId, version, locked: true })
+      await assert.rejects(store.addRule({ projectId, body: 'Projeto bloqueado' }), { status: 409 })
+      await assert.rejects(store.removeRule({ projectId, ruleId: second.id }), { status: 409 })
+      await pool.query('DELETE FROM nexo_projects WHERE id = ANY($1)', [[projectId, other.id]])
+    })
     await t.test('Migração registra o checksum e só reaplica quando o SQL muda', async () => {
       const applied = async () =>
         (await pool.query(`SELECT checksum,"appliedAt" FROM nexo_schema_migrations WHERE id='001-core'`))
@@ -173,6 +230,7 @@ test(
       tasks: [],
       notes: [],
       activity: [],
+      rules: [],
       agents: [],
       sessions: [],
     })
@@ -183,6 +241,7 @@ test(
       notes: [],
       activity: [],
       agents: [],
+      rules: [],
       sessions: [],
     })
     await assert.rejects(store.board(randomUUID()), { status: 404 })

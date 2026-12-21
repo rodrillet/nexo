@@ -10,7 +10,10 @@ export async function brief(pool: Pool, input: z.input<typeof briefInput>): Prom
   const { projectId, agent, taskId } = parse(briefInput, input)
   const { rows } = await pool.query<Brief>(
     `WITH candidate AS (SELECT id ${nextEligible})
-    SELECT p.locked AS "projectLocked", CASE WHEN t.id IS NOT NULL THEN json_build_object(
+    SELECT p.locked AS "projectLocked",
+    COALESCE((SELECT json_agg(json_build_object('id',r.id,'body',r.body) ORDER BY r."createdAt",r.id)
+      FROM nexo_rules r WHERE r."projectId"=p.id),'[]') AS rules,
+    CASE WHEN t.id IS NOT NULL THEN json_build_object(
       'id',t.id,'key',p.key || '-' || t.number,'version',t.version,'title',t.title,'status',t.status,
       'assignee',t.assignee,'handoffFrom',t."handoffFrom",'handoffPending',t."handoffPending",
       'locked',t.locked,'intervention',left(t.intervention,240),'interventionMemberId',t."interventionMemberId",
@@ -71,7 +74,9 @@ export async function context(
       COALESCE((SELECT json_agg(a) FROM (
         SELECT id,"taskId",actor,action,"sessionId","eventKind","fromStatus","toStatus","createdAt"
         FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 15
-      ) a),'[]') AS activity
+      ) a),'[]') AS activity,
+      COALESCE((SELECT json_agg(json_build_object('id',r.id,'body',r.body,'author',r.author,'createdAt',r."createdAt")
+        ORDER BY r."createdAt",r.id) FROM nexo_rules r WHERE r."projectId"=$1),'[]') AS rules
     FROM nexo_projects p WHERE id=$1 AND p."deletedAt" IS NULL`,
     [projectId, agent, taskId],
   )

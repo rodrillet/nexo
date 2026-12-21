@@ -155,6 +155,7 @@ function App() {
       tasks,
       agents: data?.agents || [],
       sessions: data?.sessions || [],
+      rules: (data?.rules || []).filter((r) => r.projectId === p?.id),
       git: data?.git || [],
       actor,
       photo: prefs.photo,

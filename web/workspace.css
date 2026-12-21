@@ -1367,6 +1367,69 @@ input:not([type='file']),
   margin-top: 13px;
   justify-content: center;
 }
+.menu.rules {
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+}
+.rules strong {
+  display: block;
+}
+.rules p,
+.rules small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.rules p {
+  margin: 4px 0 10px;
+}
+.rules ol {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  counter-reset: rule;
+}
+.rules li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  counter-increment: rule;
+}
+.rules li::before {
+  content: counter(rule);
+  min-width: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.rules li span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.rules small {
+  display: block;
+  margin-top: 2px;
+}
+.rules form {
+  display: flex;
+  gap: 6px;
+}
+.rules input {
+  flex: 1;
+  padding: 0 10px;
+}
+.menu.rules button {
+  width: auto;
+  flex: none;
+}
+.menu.rules li button {
+  padding: 5px;
+}
 .attention {
   color: var(--yellow);
   display: flex;
