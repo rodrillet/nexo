@@ -1,5 +1,14 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -12,6 +21,8 @@ export type Outcome = {
   /** installed: registrou agora; current: já estava igual; missing: cliente ausente; failed: erro. */
   mcp: 'installed' | 'current' | 'missing' | 'failed'
   instructions: string | null
+  /** Arquivo de hooks e o que houve com ele; só em clientes com hooks. */
+  hooks?: string
   detail?: string
 }
 
@@ -78,6 +89,8 @@ type Client = {
   rules?: string
   /** config.toml em que a entrada nexo precisa liberar variáveis de ambiente. */
   toml?: string
+  /** settings.json que recebe os hooks de início e fim de sessão. */
+  hooks?: string
 }
 const home = () => override.home ?? homedir()
 const clients = (): Client[] => [
@@ -88,6 +101,7 @@ const clients = (): Client[] => [
     remove: ['mcp', 'remove', 'nexo', '-s', 'user'],
     add: (s) => ['mcp', 'add', '--scope', 'user', 'nexo', '--', s.command, ...s.args],
     rules: join(home(), '.claude', 'CLAUDE.md'),
+    hooks: join(home(), '.claude', 'settings.json'),
   },
   {
     name: 'Codex',
@@ -166,11 +180,73 @@ export function withEnvVars(toml: string, names = codexEnvVars) {
   return lines.join('\n')
 }
 
-function replaceFile(file: string, text: string) {
+function replaceFile(link: string, text: string) {
+  // Arquivo de dotfiles costuma ser link simbólico: troca o destino, não o link.
+  const file = realpathSync(link)
   const temp = file + '.nexo-tmp'
-  writeFileSync(temp, text, { mode: statSync(file).mode & 0o777 })
+  writeFileSync(temp, text, { mode: 0o600 })
+  // chmod à parte: a umask do processo não vale para um arquivo que já existia.
+  chmodSync(temp, statSync(file).mode & 0o777)
   renameSync(temp, file)
 }
+
+// Hooks do Claude Code. O marcador no fim do comando identifica os que são do Nexo.
+const hookMark = '# nexo-hooks'
+const hookEvents = { SessionStart: 10, SessionEnd: 5 } as const
+const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+export const hookCommand = (server: Server = { command: process.execPath, args: [process.argv[1]] }) =>
+  [server.command, ...server.args, 'hook'].map(quote).join(' ') + ' ' + hookMark
+
+type HookGroup = { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }
+type Settings = { hooks?: Record<string, HookGroup[]> } & Record<string, unknown>
+
+/** Tira os hooks do Nexo e, com command, põe os atuais. Os demais hooks ficam como estão. */
+export function withHooks(text: string, command?: string) {
+  const settings = (text.trim() ? JSON.parse(text) : {}) as Settings
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings))
+    throw Error('settings.json não é um objeto JSON.')
+  const hooks = settings.hooks ?? {}
+  if (typeof hooks !== 'object' || Array.isArray(hooks)) throw Error('O campo hooks tem formato inesperado.')
+  const next: Record<string, HookGroup[]> = {}
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) throw Error('O campo hooks tem formato inesperado.')
+    const kept = groups.flatMap((group) => {
+      if (!Array.isArray(group?.hooks)) return [group]
+      const others = group.hooks.filter((h) => !h?.command?.endsWith(hookMark))
+      // Um grupo que só tinha o hook do Nexo sai inteiro.
+      return others.length === group.hooks.length
+        ? [group]
+        : others.length
+          ? [{ ...group, hooks: others }]
+          : []
+    })
+    if (kept.length) next[event] = kept
+  }
+  if (command)
+    for (const [event, timeout] of Object.entries(hookEvents))
+      next[event] = [...(next[event] ?? []), { hooks: [{ type: 'command', command, timeout }] }]
+  const result: Settings = { ...settings }
+  if (Object.keys(next).length) result.hooks = next
+  else delete result.hooks
+  // Mesma indentação do arquivo, para a diferença ficar só nos hooks.
+  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  '
+  return JSON.stringify(result, null, indent) + '\n'
+}
+
+function writeHooks(file: string, command?: string) {
+  const current = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  if (!command && !current) return 'current'
+  const next = withHooks(current, command)
+  if (JSON.stringify(JSON.parse(next)) === JSON.stringify(current.trim() ? JSON.parse(current) : null))
+    return 'current'
+  mkdirSync(dirname(file), { recursive: true })
+  if (existsSync(file)) replaceFile(file, next)
+  else writeFileSync(file, next, { mode: 0o600 })
+  return 'updated'
+}
+/** Grava os hooks SessionStart e SessionEnd do Nexo em settings.json do Claude Code. */
+export const installHooks = (file: string, command: string) => writeHooks(file, command)
+export const removeHooks = (file: string) => writeHooks(file)
 
 function mergeJson(file: string, s: Server): Outcome['mcp'] {
   const data = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {}
@@ -228,10 +304,26 @@ export async function installAgents(
     } catch (error) {
       detail = (error as Error).message.split('\n')[0].slice(0, 200)
     }
+    let hooks: string | undefined
+    if (c.hooks) {
+      // Um settings.json ilegível fica intocado; o resto da instalação segue.
+      try {
+        hooks = installHooks(c.hooks, hookCommand(server))
+      } catch (error) {
+        hooks = 'failed'
+        detail ??= 'hooks: ' + (error as Error).message.split('\n')[0].slice(0, 160)
+      }
+    }
     let rules: string | null = null
     if (c.rules) rules = rulesDone.get(c.rules) ?? writeBlock(c.rules)
     if (c.rules) rulesDone.set(c.rules, rules!)
-    out.push({ client: c.name, mcp, instructions: rules && c.rules ? c.rules + ' · ' + rules : null, detail })
+    out.push({
+      client: c.name,
+      mcp,
+      instructions: rules && c.rules ? c.rules + ' · ' + rules : null,
+      ...(hooks && { hooks: c.hooks + ' · ' + hooks }),
+      detail,
+    })
   }
   return out
 }

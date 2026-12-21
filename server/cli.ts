@@ -1,9 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { hookCommand, installHooks, removeHooks } from './agents-install.js'
+import { detachSelf, hook } from './cli-hook.js'
 import { detectClient } from './client-env.js'
 import { home } from './connection.js'
 import type { Brief } from './store-support.js'
@@ -14,7 +17,7 @@ import { version } from './version.js'
  * CLI para hooks, statusline e automações: fala com o MCP local do app pela
  * chave pessoal e só chama ações já registradas. Nenhuma regra vive aqui.
  */
-export const commands = ['brief', 'note', 'release', 'help'] as const
+export const commands = ['brief', 'note', 'release', 'open', 'hook', 'hooks', 'help'] as const
 type Env = Record<string, string | undefined>
 type Call = <T>(name: string, args: object) => Promise<T>
 
@@ -23,6 +26,9 @@ const help = `nexo ${version}: o Nexo para hooks, statusline e automações
   nexo brief   [--short]            próxima tarefa do agente e ação sugerida
   nexo note    <texto | ->          nota na tarefa em andamento (- lê a entrada padrão)
   nexo release                      libera a sessão da tarefa em andamento
+  nexo open    <NEX-12 | NEX>       abre a tarefa ou o quadro no app
+  nexo hooks   <install | remove>   grava ou tira os hooks do Claude Code
+  nexo hook                         uso interno dos hooks: lê o evento na entrada padrão
 
 Opções
   --agent <nome>     nome do agente no projeto (ou NEXO_AGENT)
@@ -142,11 +148,44 @@ export async function cli(
       json: { type: 'boolean' },
       short: { type: 'boolean' },
       analysis: { type: 'boolean' },
+      detached: { type: 'boolean' },
     },
   })
   const command = argv[0] as (typeof commands)[number]
   if (command === 'help') {
     print(help)
+    return 0
+  }
+  if (command === 'open') {
+    // Só o formato do deep link passa adiante; o app valida de novo.
+    const ref = positionals[0] ?? ''
+    const task = /^([A-Za-z0-9]{2,8})-0*([1-9][0-9]{0,8})$/.exec(ref)
+    const link = task
+      ? `task/${task[1].toUpperCase()}-${task[2]}`
+      : /^[A-Za-z0-9]{2,8}$/.test(ref)
+        ? 'project/' + ref.toUpperCase()
+        : undefined
+    if (!link) throw new Refused('Informe a chave da tarefa (NEX-12) ou do projeto (NEX).')
+    const url = 'nexo://' + link
+    if (!env.NEXO_OPEN_DRY_RUN) execFileSync('/usr/bin/open', [url], { stdio: 'ignore', timeout: 10000 })
+    print(values.json ? JSON.stringify({ url }) : 'Aberto: ' + url)
+    return 0
+  }
+  if (command === 'hooks') {
+    const action = positionals[0]
+    if (action !== 'install' && action !== 'remove') throw new Refused('Use: nexo hooks install | remove')
+    const file = join(env.HOME || homedir(), '.claude', 'settings.json')
+    const result = action === 'install' ? installHooks(file, hookCommand()) : removeHooks(file)
+    print(values.json ? JSON.stringify({ file, result }) : `Hooks do Claude Code: ${result} · ${file}`)
+    return 0
+  }
+  if (command === 'hook') {
+    const input = values.detached ? (env.NEXO_HOOK_INPUT ?? '') : readFileSync(0, 'utf8').slice(0, 65536)
+    await hook(
+      input,
+      { connect: () => connect(env), repository, print, detach: detachSelf },
+      !!values.detached,
+    )
     return 0
   }
   const agent = values.agent || env.NEXO_AGENT
