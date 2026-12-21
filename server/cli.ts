@@ -18,7 +18,7 @@ import { version } from './version.js'
  * CLI para hooks, statusline e automações: fala com o MCP local do app pela
  * chave pessoal e só chama ações já registradas. Nenhuma regra vive aqui.
  */
-export const commands = ['brief', 'note', 'release', 'open', 'hook', 'hooks', 'help'] as const
+export const commands = ['brief', 'note', 'release', 'link', 'open', 'hook', 'hooks', 'help'] as const
 type Env = Record<string, string | undefined>
 type Call = <T>(name: string, args: object) => Promise<T>
 function hookClient(value: string | undefined) {
@@ -32,6 +32,7 @@ const help = `nexo ${version}: o Nexo para hooks, statusline e automações
   nexo brief   [--short]            próxima tarefa do agente e ação sugerida
   nexo note    <texto | ->          nota na tarefa em andamento (- lê a entrada padrão)
   nexo release                      libera a sessão da tarefa em andamento
+  nexo link    [sha | URL]          põe o commit (HEAD por padrão), PR ou issue no rastro da tarefa
   nexo open    <NEX-12 | NEX>       abre a tarefa ou o quadro no app
   nexo hooks   <install | remove>   grava ou tira os hooks do Claude Code (--client codex: do Codex)
   nexo hook                         uso interno dos hooks: lê o evento na entrada padrão
@@ -39,7 +40,8 @@ const help = `nexo ${version}: o Nexo para hooks, statusline e automações
 Opções
   --agent <nome>     nome do agente no projeto (ou NEXO_AGENT)
   --project <chave>  chave ou id do projeto (ou NEXO_PROJECT); sem isso, usa o repositório git atual
-  --task <NEX-12>    tarefa de note e release; sem isso, a tarefa em andamento do agente
+  --task <NEX-12>    tarefa de note, release e link; sem isso, a tarefa em andamento do agente
+                     (link usa antes a chave citada na mensagem do commit)
   --analysis         em note, registra como análise interna
   --json             saída em JSON
 
@@ -94,6 +96,29 @@ async function connect(env: Env) {
   }
 }
 
+/** URL do commit no GitHub, aceitando só um SHA completo ou abreviado. */
+export function commitUrl(repo: string, sha: string) {
+  const id = sha.trim().toLowerCase()
+  if (!/^[0-9a-f]{7,40}$/.test(id)) throw new Refused('Commit inválido: ' + sha.trim().slice(0, 60))
+  return 'https://github.com/' + repo + '/commit/' + id
+}
+/** Números de tarefa citados num texto com a chave do projeto, sem repetir. */
+export function citedTasks(text: string, key: string) {
+  const found = text.matchAll(new RegExp('(?<![A-Za-z0-9])' + key + '-0*([1-9][0-9]{0,8})(?![0-9])', 'gi'))
+  return [...new Set([...found].map((m) => Number(m[1])))]
+}
+function git(cwd: string, args: string[]) {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    }).trim()
+  } catch {
+    throw new Refused('Não deu para ler o commit com git ' + args[0] + ' nesta pasta.')
+  }
+}
 function repository(cwd: string) {
   try {
     const remote = execFileSync('git', ['remote', 'get-url', 'origin'], {
@@ -256,9 +281,25 @@ export async function cli(
       }
       return 0
     }
+    // Em link, o alvo é uma URL do repositório ou um commit local já enviado ao GitHub.
+    let linkUrl = ''
+    let cited: number | undefined
+    if (command === 'link') {
+      const ref = positionals[0] || 'HEAD'
+      if (/^https:\/\//.test(ref)) linkUrl = ref
+      else {
+        if (!project.repo) throw new Refused(`O projeto ${project.key} não tem repositório vinculado.`)
+        if (!/^[A-Za-z0-9._\/~^-]{1,120}$/.test(ref) || ref.startsWith('-'))
+          throw new Refused('Commit inválido: ' + ref.slice(0, 60))
+        const sha = git(cwd, ['rev-parse', '--verify', ref + '^{commit}'])
+        linkUrl = commitUrl(project.repo, sha)
+        cited = citedTasks(git(cwd, ['log', '-1', '--format=%B', sha]), project.key)[0]
+      }
+    }
     // Sem --task, note e release valem para a tarefa que o agente está executando.
     let task: Pick<Task, 'id' | 'number'>
     if (taskRef) task = await findTask(call, project, taskRef)
+    else if (cited) task = await findTask(call, project, String(cited))
     else {
       const current = (await brief()).task
       if (!current || current.status !== 'doing' || current.assignee !== agent || current.handoffPending)
@@ -279,6 +320,19 @@ export async function cli(
         ...(clientSessionId && { clientSessionId }),
       })
       print(values.json ? JSON.stringify(note) : `Nota registrada em ${label(task.number)}.`)
+      return 0
+    }
+    if (command === 'link') {
+      const event = await call<{ kind: string; ref: string; url: string }>('github_link', {
+        taskId: task.id,
+        actor: agent,
+        url: linkUrl,
+      })
+      print(
+        values.json
+          ? JSON.stringify({ ...event, task: label(task.number) })
+          : `${event.ref} no rastro de ${label(task.number)}.`,
+      )
       return 0
     }
     const released = await call<{ released: boolean }>('release_session', {

@@ -250,6 +250,9 @@ test(
       assert.match(asked.out, /pergunte ao dono, no chat/)
       assert.match(asked.out, /Projetos sem repositório: CLI /)
       assert.match(asked.out, /update_project com projectId e repo "exemplo\/instalador"/)
+      // A preferência ligada depois de a conexão nascer chega junto do brief, sem reconectar o MCP.
+      const hinted = JSON.parse((await nexo(['brief', '--json', '--project', project.key, ...ana])).out)
+      assert.match(hinted.askProject, /pergunte ao dono, no chat/)
       assert.deepEqual(await event('SessionStart', 'conversa-3', home), { code: 0, out: '', err: '' })
       assert.deepEqual(await event('SessionEnd', 'conversa-3'), { code: 0, out: '', err: '' })
       await store.updateProject({ projectId: project.id, repo: 'exemplo/instalador' })

@@ -321,4 +321,9 @@ function Guest() {
     </>
   )
 }
+// O portal acompanha o tema do sistema de quem abre o convite.
+const scheme = window.matchMedia('(prefers-color-scheme: light)')
+const paint = () => (document.body.dataset.theme = scheme.matches ? 'light' : 'dark')
+paint()
+scheme.addEventListener('change', paint)
 createRoot(document.getElementById('root')!).render(<Guest />)

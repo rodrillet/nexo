@@ -150,7 +150,7 @@ async function serve(
           undefined,
           undefined,
           undefined,
-          asksProject(home),
+          () => asksProject(home),
         )
         let closing: Promise<void> | undefined
         const close = () =>

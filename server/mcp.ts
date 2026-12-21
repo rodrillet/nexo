@@ -58,7 +58,7 @@ async function start() {
     // O que o hook da conversa gravou vale mais que o ambiente de quando o processo nasceu.
     process.env.NEXO_CLIENT_SESSION_ID?.trim() ? undefined : () => bound(home),
     () => boundRecord(home),
-    asksProject(home),
+    () => asksProject(home),
   )
   let stopped = false
   const stop = async () => {
