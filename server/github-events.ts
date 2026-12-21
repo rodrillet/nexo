@@ -14,7 +14,11 @@ export type GitMetadata = {
   requested: string[]
   updatedAt: string
   stateAt: string
+  /** O corpo do PR registra os testes feitos. Vale quando o repositório não tem verificações. */
+  tests?: boolean
 }
+/** Resultado agregado das verificações do commit mais recente do PR. */
+export type Checks = 'pass' | 'fail' | 'pending'
 export type GitEvent = {
   id: string
   taskId: string
@@ -26,6 +30,7 @@ export type GitEvent = {
   state: string | null
   createdAt: string
   metadata?: GitMetadata | null
+  checks?: Checks | null
   history?: { state: string; at: string }[]
 }
 type Details = Omit<GitEvent, 'id' | 'taskId'> & { remoteUpdatedAt?: string }
@@ -62,6 +67,7 @@ CREATE TABLE IF NOT EXISTS nexo_github_events (
 );
 ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS metadata jsonb;
 ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS "remoteUpdatedAt" timestamptz;
+ALTER TABLE nexo_github_events ADD COLUMN IF NOT EXISTS checks text;
 CREATE TABLE IF NOT EXISTS nexo_github_deliveries (
   "projectId" uuid NOT NULL REFERENCES nexo_projects(id) ON DELETE CASCADE,
   delivery uuid NOT NULL,
@@ -137,6 +143,20 @@ const reviewSpec = z.object({
   submitted_at: time.nullish(),
   html_url: z.string(),
 })
+const checkRuns = z.object({
+  check_runs: z.array(z.object({ status: z.string(), conclusion: z.string().nullish() })),
+})
+const statuses = z.object({ statuses: z.array(z.object({ state: z.string() })) })
+const failures = new Set(['failure', 'error', 'timed_out', 'action_required', 'startup_failure', 'cancelled'])
+const waiting = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested'])
+/** Resume os estados de check runs e status de um commit. Sem nenhum, não há sinal. */
+export function rollup(states: string[]): Checks | null {
+  if (!states.length) return null
+  if (states.some((s) => failures.has(s))) return 'fail'
+  return states.some((s) => waiting.has(s)) ? 'pending' : 'pass'
+}
+// Seção de testes com conteúdo no corpo do PR, como "## Como testar".
+const tested = /^#{1,6}[ \t]*(como testar|testes|test plan|testing)\b[^\n]*\n+[ \t]*\S/imu
 const signature = z.object({ name: z.string(), date: time })
 const commitSpec = z.object({
   sha: z.string().regex(/^[a-f0-9]{40}$/i),
@@ -177,6 +197,7 @@ function issue(repo: string, item: z.infer<typeof issueSpec> | z.infer<typeof pr
         requested: pr ? (item.requested_reviewers?.map((r) => r.login).sort() ?? []) : [],
         updatedAt: item.updated_at,
         stateAt: (pr && item.merged_at) || item.closed_at || item.updated_at,
+        ...(pr && tested.test(item.body ?? '') ? { tests: true } : {}),
       },
     },
     text: [item.title, item.body, pr ? item.head.ref : ''].join('\n'),
@@ -845,7 +866,8 @@ export class GithubEvents {
       )
       const start = new Date()
       const since = Math.max(start.getTime() - 30 * day, (cursor?.checkpoint.getTime() ?? 0) - 5 * 60000)
-      const found = await recent(await githubApi(), project.repo, since)
+      const api = await githubApi()
+      const found = await recent(api, project.repo, since)
       // Janela incompleta: avança só até o último item lido para retomar na próxima sync,
       // sempre um pouco além do checkpoint anterior para não repetir a mesma janela.
       const checkpoint =
@@ -855,6 +877,7 @@ export class GithubEvents {
       const actor = this.store.currentActor()
       if (!found.items.length) {
         const { added, updated } = await this.save(project, [], checkpoint, undefined, actor)
+        await this.verify(project, api)
         return { added, updated }
       }
       // A API já respondeu: vínculos, pendências e checkpoint entram juntos ou nada entra.
@@ -862,8 +885,46 @@ export class GithubEvents {
         this.ingest(project, tasks, found.items, checkpoint, client, actor),
       )
       await this.advance(project, moves)
+      await this.verify(project, api)
       return { added, updated }
     })
+  }
+
+  // As verificações mudam sem alterar o PR, então cada sync relê as dos PRs abertos
+  // vinculados (até 10), com ETag para não gastar cota quando nada mudou. O resultado
+  // fica fora do histórico: não vira atividade.
+  private async verify(project: Project, api: Api) {
+    const { rows } = await this.pool.query<{ sha: string }>(
+      `SELECT e.metadata->>'sha' AS sha FROM nexo_github_events e JOIN nexo_tasks t ON t.id=e."taskId"
+       WHERE t."projectId"=$1 AND t."deletedAt" IS NULL AND e.kind='pr' AND e.state='open'
+         AND e.metadata->>'sha' ~ '^[a-f0-9]{40}$'
+         AND lower(split_part(e.url,'/',4)||'/'||split_part(e.url,'/',5))=lower($2)
+       GROUP BY 1 ORDER BY max(e."createdAt") DESC LIMIT 10`,
+      [project.id, project.repo],
+    )
+    let changed = 0
+    try {
+      for (const { sha } of rows) {
+        const path = `repos/${project.repo}/commits/${sha}/`
+        const runs = await api.read(path + 'check-runs?filter=latest&per_page=100', checkRuns, true)
+        const status = await api.read(path + 'status?per_page=100', statuses, true)
+        const result = rollup([
+          ...runs.data.check_runs.map((c) => c.conclusion || c.status),
+          ...status.data.statuses.map((s) => s.state),
+        ])
+        const update = await this.pool.query(
+          `UPDATE nexo_github_events e SET checks=$3 FROM nexo_tasks t
+           WHERE t.id=e."taskId" AND t."projectId"=$1 AND e.kind='pr' AND e.metadata->>'sha'=$2
+             AND e.checks IS DISTINCT FROM $3`,
+          [project.id, sha, result],
+        )
+        changed += update.rowCount ?? 0
+      }
+    } catch (error) {
+      // Sem permissão, limite da API ou falha de rede: o cartão fica sem o sinal até a próxima sync.
+      console.warn('[nexo] verificações do GitHub indisponíveis em %s: %s', project.repo, String(error))
+    }
+    if (changed) await this.pool.query("SELECT pg_notify('nexo_change',$1)", [project.id])
   }
 
   async link({ taskId, url }: { taskId: string; url: string }): Promise<GitEvent> {

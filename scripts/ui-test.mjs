@@ -158,6 +158,41 @@ try {
     await post('purge_task', { taskId: overdue.id, version: binned.version, confirm: true })
     await page.locator('[data-card]').filter({ hasText: overdue.title }).waitFor({ state: 'detached' })
     console.log('Atrasadas: coluna derivada, contador e saída ao concluir OK')
+    // Sinal de verificação do PR no cartão: resultado dos checks ou testes registrados no PR.
+    const db = new pg.Client({ connectionString: process.env.NEXO_TEST_DATABASE_URL })
+    await db.connect()
+    try {
+      const title = 'Implementar webhooks de pagamento'
+      const card = page.locator('[data-card]').filter({ hasText: title })
+      const { rows } = await db.query(
+        `SELECT t.id,p.repo FROM nexo_tasks t JOIN nexo_projects p ON p.id=t."projectId"
+         WHERE p.id=$1 AND t.title=$2`,
+        [projectId, title],
+      )
+      const refresh = () => db.query("SELECT pg_notify('nexo_change',$1)", [projectId])
+      await db.query('UPDATE nexo_projects SET repo=$2 WHERE id=$1', [projectId, 'org/orbit'])
+      await db.query(
+        `INSERT INTO nexo_github_events ("taskId",kind,title,url,ref,author,state,"createdAt",metadata,checks)
+         VALUES ($1,'pr','Webhooks','https://github.com/org/orbit/pull/7','#7','maia','open',now(),'{"draft":false}','fail')`,
+        [rows[0].id],
+      )
+      await refresh()
+      await card.getByRole('img', { name: 'Verificações falharam' }).waitFor()
+      await shot('checks')
+      await db.query(
+        `UPDATE nexo_github_events SET checks=NULL,metadata='{"draft":false,"tests":true}' WHERE "taskId"=$1`,
+        [rows[0].id],
+      )
+      await refresh()
+      await card.getByRole('img', { name: 'Testes registrados no PR' }).waitFor()
+      await db.query('DELETE FROM nexo_github_events WHERE "taskId"=$1 AND ref=$2', [rows[0].id, '#7'])
+      await db.query('UPDATE nexo_projects SET repo=$2 WHERE id=$1', [projectId, rows[0].repo])
+      await refresh()
+      await card.getByText('PR aberto').waitFor({ state: 'detached' })
+      console.log('Cartão: verificações do PR e testes registrados OK')
+    } finally {
+      await db.end()
+    }
   }
   {
     // Deep link nexo://, entregue pelo app como evento nexo-open.
