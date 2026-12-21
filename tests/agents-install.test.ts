@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -9,10 +18,13 @@ import {
   installAgents,
   installHooks,
   instructions,
+  removeAgents,
   removeHooks,
   withBlock,
   withEnvVars,
   withHooks,
+  withoutBlock,
+  withServer,
 } from '../server/agents-install.js'
 
 test('o bloco de instrução entra uma vez e preserva o texto do usuário', () => {
@@ -312,4 +324,124 @@ test('instalar no Claude Code grava os hooks e segue mesmo com settings.json que
   assert.match(failed.detail!, /^hooks: /)
   assert.match(failed.instructions!, /CLAUDE\.md/)
   assert.equal(readFileSync(file, 'utf8'), '{ quebrado')
+})
+
+test('Claude Desktop e Antigravity IDE recebem o servidor sem perder a configuração', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'nexo-desktop-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { home, path: '/usr/bin:/bin' }
+  const server = { command: '/app/node', args: ['/app/mcp.cjs'] }
+  const by = (list: Awaited<ReturnType<typeof installAgents>>, name: string) =>
+    list.find((r) => r.client === name)!
+
+  // Sem os apps, nada é criado.
+  const absent = await installAgents(server, env)
+  assert.equal(by(absent, 'Claude Desktop').mcp, 'missing')
+  assert.equal(by(absent, 'Antigravity IDE').mcp, 'missing')
+  assert.ok(!existsSync(join(home, 'Library')))
+  assert.ok(!existsSync(join(home, '.gemini')))
+
+  const desktopDir = join(home, 'Library', 'Application Support', 'Claude')
+  const desktop = join(desktopDir, 'claude_desktop_config.json')
+  mkdirSync(desktopDir, { recursive: true })
+  const prefs = { coworkUserFilesPath: '/Users/x/Claude', preferences: { sidebarMode: 'chat', n: 1.5 } }
+  // Como o app grava: sem quebra de linha no fim.
+  const desktopBefore = JSON.stringify(prefs, null, 2)
+  writeFileSync(desktop, desktopBefore)
+  chmodSync(desktop, 0o600)
+  const ideDir = join(home, '.gemini', 'config')
+  const ide = join(ideDir, 'mcp_config.json')
+  mkdirSync(ideDir, { recursive: true })
+  // Entrada antiga, de outro caminho, que a pessoa deixou desativada.
+  const ideBefore = {
+    mcpServers: {
+      outro: { command: 'npx', args: ['-y', 'x'], env: { A: '1' } },
+      nexo: { args: ['/velho/mcp.cjs'], command: '/velho/node', disabled: true },
+    },
+  }
+  writeFileSync(ide, JSON.stringify(ideBefore, null, 4) + '\n')
+
+  const first = await installAgents(server, env)
+  assert.equal(by(first, 'Claude Desktop').mcp, 'installed')
+  assert.match(by(first, 'Claude Desktop').detail!, /feche e abra o Claude Desktop/)
+  assert.equal(by(first, 'Claude Desktop').instructions, null)
+  assert.equal(by(first, 'Antigravity IDE').mcp, 'installed')
+  assert.deepEqual(JSON.parse(readFileSync(desktop, 'utf8')), { ...prefs, mcpServers: { nexo: server } })
+  assert.equal(statSync(desktop).mode & 0o777, 0o600)
+  const ideText = readFileSync(ide, 'utf8')
+  assert.match(ideText, /^\{\n {4}"mcpServers"/)
+  assert.deepEqual(JSON.parse(ideText).mcpServers, {
+    outro: ideBefore.mcpServers.outro,
+    nexo: { args: server.args, command: server.command, disabled: true },
+  })
+
+  const second = await installAgents(server, env)
+  assert.equal(by(second, 'Claude Desktop').mcp, 'current')
+  assert.equal(by(second, 'Claude Desktop').detail, undefined)
+  assert.equal(by(second, 'Antigravity IDE').mcp, 'current')
+  assert.equal(readFileSync(ide, 'utf8'), ideText)
+
+  // Arquivo quebrado fica intocado e não derruba os outros clientes.
+  writeFileSync(ide, '{ "mcpServers": ')
+  const broken = await installAgents(server, env)
+  assert.equal(by(broken, 'Antigravity IDE').mcp, 'failed')
+  assert.equal(by(broken, 'Claude Desktop').mcp, 'current')
+  assert.equal(readFileSync(ide, 'utf8'), '{ "mcpServers": ')
+  writeFileSync(ide, ideText)
+
+  const removed = await removeAgents(env)
+  assert.equal(by(removed, 'Claude Desktop').mcp, 'removed')
+  assert.equal(by(removed, 'Antigravity IDE').mcp, 'removed')
+  assert.equal(by(removed, 'Cursor').mcp, 'missing')
+  assert.equal(readFileSync(desktop, 'utf8'), desktopBefore)
+  assert.deepEqual(JSON.parse(readFileSync(ide, 'utf8')), {
+    mcpServers: { outro: ideBefore.mcpServers.outro },
+  })
+  assert.equal(by(await removeAgents(env), 'Claude Desktop').mcp, 'current')
+
+  for (const bad of ['[]', '{"mcpServers": []}', '"x"']) assert.throws(() => withServer(bad, server))
+  assert.equal(withServer('', server), JSON.stringify({ mcpServers: { nexo: server } }, null, 2) + '\n')
+})
+
+test('desinstalar tira registro, hooks e instrução do Claude Code e preserva o resto', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'nexo-uninstall-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  mkdirSync(join(home, '.claude'))
+  const state = join(home, 'claude-state')
+  writeFileSync(
+    join(bin, 'claude'),
+    `#!/bin/bash\nif [ "$2" = get ]; then cat "${state}" 2>/dev/null; exit 0; fi\nif [ "$2" = add ]; then echo "nexo $*" > "${state}"; fi\nif [ "$2" = remove ]; then rm -f "${state}"; fi\n`,
+  )
+  chmodSync(join(bin, 'claude'), 0o755)
+  const rules = join(home, '.claude', 'CLAUDE.md')
+  writeFileSync(rules, '# Preferências\n\nResponda curto.\n')
+  const settings = join(home, '.claude', 'settings.json')
+  const kept = JSON.stringify(
+    { hooks: { Stop: [{ hooks: [{ type: 'command', command: '/bin/fim' }] }] } },
+    null,
+    2,
+  )
+  writeFileSync(settings, kept + '\n')
+  const env = { home, path: bin + ':/usr/bin:/bin' }
+  await installAgents({ command: '/app/node', args: ['/app/mcp.cjs'] }, env)
+  assert.ok(readFileSync(rules, 'utf8').includes(instructions))
+
+  const claude = (await removeAgents(env)).find((r) => r.client === 'Claude Code')!
+  assert.equal(claude.mcp, 'removed')
+  assert.equal(claude.hooks, settings + ' · updated')
+  assert.equal(claude.instructions, rules + ' · updated')
+  assert.ok(!existsSync(state))
+  assert.equal(readFileSync(rules, 'utf8'), '# Preferências\n\nResponda curto.\n')
+  assert.equal(readFileSync(settings, 'utf8'), kept + '\n')
+  const again = (await removeAgents(env)).find((r) => r.client === 'Claude Code')!
+  assert.deepEqual(
+    [again.mcp, again.hooks, again.instructions],
+    ['current', settings + ' · current', rules + ' · current'],
+  )
+
+  assert.equal(withoutBlock(instructions + '\n'), '')
+  assert.equal(withoutBlock('a\n\n' + instructions + '\n\nb\n'), 'a\n\nb\n')
+  assert.equal(withoutBlock('sem bloco\n'), 'sem bloco\n')
 })

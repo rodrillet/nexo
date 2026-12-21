@@ -19,7 +19,7 @@ export type Server = { command: string; args: string[] }
 export type Outcome = {
   client: string
   /** installed: registrou agora; current: já estava igual; missing: cliente ausente; failed: erro. */
-  mcp: 'installed' | 'current' | 'missing' | 'failed'
+  mcp: 'installed' | 'current' | 'missing' | 'failed' | 'removed'
   instructions: string | null
   /** Arquivo de hooks e o que houve com ele; só em clientes com hooks. */
   hooks?: string
@@ -48,9 +48,19 @@ export function withBlock(current: string, block = instructions) {
   return (current.trimEnd() ? current.trimEnd() + '\n\n' : '') + block + '\n'
 }
 
-function writeBlock(file: string) {
+/** Tira o bloco gerenciado e a linha em branco que o separava do texto do usuário. */
+export function withoutBlock(current: string) {
+  const i = current.indexOf(start)
+  const j = current.indexOf(end)
+  if (i < 0 || j < i) return current
+  const before = current.slice(0, i).trimEnd()
+  const after = current.slice(j + end.length).replace(/^\n+/, '')
+  return before + (before ? '\n' : '') + (before && after ? '\n' : '') + after
+}
+
+function writeBlock(file: string, remove = false) {
   const current = existsSync(file) ? readFileSync(file, 'utf8') : ''
-  const next = withBlock(current)
+  const next = remove ? withoutBlock(current) : withBlock(current)
   if (next === current) return 'current'
   mkdirSync(dirname(file), { recursive: true })
   const temp = file + '.nexo-tmp'
@@ -92,6 +102,8 @@ type Client = {
   /** Arquivo JSON que recebe os hooks de início e fim de sessão. */
   hooks?: string
   hookClient?: HookClient
+  /** O que a pessoa precisa fazer no cliente depois de uma mudança. */
+  note?: string
 }
 const home = () => override.home ?? homedir()
 const codexHome = () =>
@@ -135,6 +147,20 @@ const clients = (): Client[] => [
   },
   // Cursor guarda regras globais no próprio banco: só o servidor MCP é configurável por arquivo.
   { name: 'Cursor', dir: join(home(), '.cursor'), json: join(home(), '.cursor', 'mcp.json') },
+  {
+    name: 'Claude Desktop',
+    dir: join(home(), 'Library', 'Application Support', 'Claude'),
+    json: join(home(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json'),
+    // O app só lê o arquivo ao abrir e pode regravá-lo com o que tinha em memória.
+    note: 'feche e abra o Claude Desktop',
+  },
+  {
+    // Mesmo arquivo global do Antigravity CLI; aqui ele vale sem o comando agy.
+    name: 'Antigravity IDE',
+    dir: join(home(), '.gemini', 'config'),
+    json: join(home(), '.gemini', 'config', 'mcp_config.json'),
+    note: 'atualize os servidores MCP no Antigravity',
+  },
 ]
 
 /**
@@ -192,6 +218,12 @@ function replaceFile(link: string, text: string) {
   renameSync(temp, file)
 }
 
+/** JSON com a indentação e o fim de linha do arquivo original, para a diferença ficar só no que mudou. */
+function render(original: string, value: unknown) {
+  const indent = /^\{\r?\n([ \t]+)"/.exec(original)?.[1] ?? '  '
+  return JSON.stringify(value, null, indent) + (original.trim() && !original.endsWith('\n') ? '' : '\n')
+}
+
 // Hooks do Claude Code (settings.json) e do Codex (hooks.json): mesmo formato nos dois.
 // O marcador no fim do comando identifica os que são do Nexo.
 const hookMark = '# nexo-hooks'
@@ -238,9 +270,7 @@ export function withHooks(text: string, command?: string) {
   const result: Settings = { ...settings }
   if (Object.keys(next).length) result.hooks = next
   else delete result.hooks
-  // Mesma indentação do arquivo, para a diferença ficar só nos hooks.
-  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  '
-  return JSON.stringify(result, null, indent) + '\n'
+  return render(text, result)
 }
 
 function writeHooks(file: string, command?: string) {
@@ -262,15 +292,40 @@ function writeHooks(file: string, command?: string) {
 export const installHooks = (file: string, command: string) => writeHooks(file, command)
 export const removeHooks = (file: string) => writeHooks(file)
 
-function mergeJson(file: string, s: Server): Outcome['mcp'] {
-  const data = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {}
-  const servers = (data.mcpServers ?? {}) as Record<string, unknown>
-  const want = { command: s.command, args: s.args }
-  if (JSON.stringify(servers.nexo) === JSON.stringify(want)) return 'current'
-  const temp = file + '.nexo-tmp'
-  writeFileSync(temp, JSON.stringify({ ...data, mcpServers: { ...servers, nexo: want } }, null, 2) + '\n')
-  renameSync(temp, file)
-  return 'installed'
+/**
+ * Põe (ou, sem s, tira) a entrada nexo em mcpServers. O resto do arquivo fica como
+ * está, com a mesma indentação e o mesmo modo; campos extras da entrada, como
+ * `disabled`, são mantidos. Um arquivo que não é um objeto JSON não é alterado.
+ */
+export function withServer(text: string, s?: Server) {
+  const data = (text.trim() ? JSON.parse(text) : {}) as Record<string, unknown>
+  const object = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value)
+  if (!object(data)) throw Error('O arquivo não é um objeto JSON.')
+  if (data.mcpServers !== undefined && !object(data.mcpServers))
+    throw Error('O campo mcpServers tem formato inesperado.')
+  const servers = { ...(data.mcpServers as Record<string, unknown> | undefined) }
+  const old = object(servers.nexo) ? (servers.nexo as Record<string, unknown>) : undefined
+  if (s) {
+    if (old && old.command === s.command && JSON.stringify(old.args) === JSON.stringify(s.args)) return text
+    servers.nexo = { ...old, command: s.command, args: s.args }
+  } else {
+    if (!('nexo' in servers)) return text
+    delete servers.nexo
+  }
+  const next = { ...data, mcpServers: servers }
+  // Sem servidor nenhum, a seção que o Nexo criou sai junto.
+  if (!s && !Object.keys(servers).length) delete (next as Record<string, unknown>).mcpServers
+  return render(text, next)
+}
+
+function mergeJson(file: string, s?: Server): Outcome['mcp'] {
+  const current = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const next = withServer(current, s)
+  if (next === current) return 'current'
+  mkdirSync(dirname(file), { recursive: true })
+  if (existsSync(file)) replaceFile(file, next)
+  else writeFileSync(file, next, { mode: 0o600 })
+  return s ? 'installed' : 'removed'
 }
 
 /**
@@ -295,8 +350,10 @@ export async function installAgents(
     let mcp: Outcome['mcp'] = 'failed'
     let detail: string | undefined
     try {
-      if (c.json) mcp = mergeJson(c.json, server)
-      else {
+      if (c.json) {
+        mcp = mergeJson(c.json, server)
+        if (mcp === 'installed') detail = c.note
+      } else {
         const listed = await cli(bin!, c.list!).catch(() => '')
         const target = server.args.at(-1)!
         if (/\bnexo\b/.test(listed) && listed.includes(target) && listed.includes(server.command))
@@ -333,6 +390,57 @@ export async function installAgents(
     }
     let rules: string | null = null
     if (c.rules) rules = rulesDone.get(c.rules) ?? writeBlock(c.rules)
+    if (c.rules) rulesDone.set(c.rules, rules!)
+    out.push({
+      client: c.name,
+      mcp,
+      instructions: rules && c.rules ? c.rules + ' · ' + rules : null,
+      ...(hooks && { hooks: c.hooks + ' · ' + hooks }),
+      detail,
+    })
+  }
+  return out
+}
+
+/**
+ * Desfaz installAgents: tira o servidor nexo, os hooks e o bloco de instrução de
+ * cada cliente presente. O que não é do Nexo fica como está.
+ */
+export async function removeAgents(env: { home?: string; path?: string } = {}): Promise<Outcome[]> {
+  override = env
+  const rulesDone = new Map<string, string>()
+  const out: Outcome[] = []
+  for (const c of clients()) {
+    const bin = c.bin ? await locate(c.bin) : undefined
+    const present = c.bin ? !!bin : !!c.dir && existsSync(c.dir)
+    if (!present) {
+      out.push({ client: c.name, mcp: 'missing', instructions: null })
+      continue
+    }
+    let mcp: Outcome['mcp'] = 'failed'
+    let detail: string | undefined
+    try {
+      if (c.json) {
+        mcp = mergeJson(c.json)
+        if (mcp === 'removed') detail = c.note
+      } else if (/\bnexo\b/.test(await cli(bin!, c.list!).catch(() => ''))) {
+        await cli(bin!, c.remove!)
+        mcp = 'removed'
+      } else mcp = 'current'
+    } catch (error) {
+      detail = (error as Error).message.split('\n')[0].slice(0, 200)
+    }
+    let hooks: string | undefined
+    if (c.hooks) {
+      try {
+        hooks = removeHooks(c.hooks)
+      } catch (error) {
+        hooks = 'failed'
+        detail ??= 'hooks: ' + (error as Error).message.split('\n')[0].slice(0, 160)
+      }
+    }
+    let rules: string | null = null
+    if (c.rules) rules = rulesDone.get(c.rules) ?? writeBlock(c.rules, true)
     if (c.rules) rulesDone.set(c.rules, rules!)
     out.push({
       client: c.name,
