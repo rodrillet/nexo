@@ -18,12 +18,16 @@ async function waitForChange(db: Postgres, projectId: string) {
   assert.fail('A conexão fechou antes da notificação da tarefa.')
 }
 
-async function session<T>(url: string, run: (client: Client) => Promise<T>) {
+async function session<T>(
+  url: string,
+  run: (client: Client) => Promise<T>,
+  env: Record<string, string> = {},
+) {
   const client = new Client({ name: 'nexo-integration-test', version: '1.0.0' })
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['--import', 'tsx', 'server/mcp.ts'],
-    env: { NEXO_DATABASE_URL: url, NEXO_SSH_HOST: '' },
+    env: { NEXO_DATABASE_URL: url, NEXO_SSH_HOST: '', ...env },
   })
   try {
     await client.connect(transport)
@@ -117,6 +121,27 @@ test(
         return { projectId, taskId: task.id, version: saved.version, nextId: second.id }
       })
 
+      // Claude Code dentro do Orca repassa estas variáveis ao processo stdio.
+      await session(
+        url.href,
+        async (client) => {
+          await call(client, 'add_note', { taskId: nextId, author: 'Nexo Dev', body: 'Anotação do worker.' })
+          const [noted] = await call<Session[]>(client, 'list_sessions', { projectId, taskId: nextId })
+          assert.equal(noted.externalId, 'claude-sessao-001')
+          assert.equal(noted.environment, 'Orca')
+          await assert.rejects(
+            call(client, 'add_note', {
+              taskId: nextId,
+              author: 'Nexo Dev',
+              body: 'Outro ID.',
+              clientSessionId: 'orca-worker-001',
+            }),
+            /outra sessão/,
+          )
+        },
+        { CLAUDE_CODE_SESSION_ID: 'claude-sessao-001', ORCA_AGENT_SESSION_ID: 'orca-worker-001' },
+      )
+
       await session(url.href, async (client) => {
         const projects = await call<Project[]>(client, 'list_projects', {})
         assert.deepEqual(
@@ -150,6 +175,7 @@ test(
         assert.ok(live.active)
         assert.notEqual(live.processId, closed[0].processId)
         assert.equal(live.externalId, null)
+        assert.equal(live.environment, null)
         assert.equal(resumed.startedSessionId, closed[0].id)
         await assert.rejects(
           call(client, 'update_task', { taskId, version: version - 1, status: 'done' }),

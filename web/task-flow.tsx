@@ -656,7 +656,7 @@ export function Runs({ t, rows }: { t: Task; rows: Session[] }) {
             <Logo name={s.agent} />
             <strong>{s.agent}</strong>
             <small>
-              {s.client} · {s.model || 'Modelo não informado'}
+              {[s.client, s.environment].filter(Boolean).join(' · ')} · {s.model || 'Modelo não informado'}
             </small>
             <span className={'run-state end ' + (s.active ? 'done' : '')}>
               {s.active ? 'Em execução' : 'Inativa'}

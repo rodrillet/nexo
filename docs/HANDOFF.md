@@ -55,7 +55,7 @@ Quando já tiver o contexto, envie `compact: true` em `claim_next`, `accept_hand
 
 ## Autoria, modelo e privacidade
 
-Use `clientSessionId` apenas quando o cliente expuser o identificador da conversa. Em stdio, o Nexo também aceita `NEXO_CLIENT_SESSION_ID` ou `CODEX_THREAD_ID`. O identificador interno da execução continua independente.
+Use `clientSessionId` apenas quando o cliente expuser o identificador da conversa. Em stdio, o Nexo também aceita `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` ou `CLAUDE_CODE_SESSION_ID`; nesse caso omita `clientSessionId`, porque um valor diferente na mesma conexão é recusado. O identificador interno da execução continua independente.
 
 O campo opcional `model` recebe o identificador real informado pelo cliente. Em stdio, `NEXO_MODEL` define o padrão desse processo. Em uma conexão HTTP, informe o modelo na chamada. Na ausência de novo valor, o registro usa o último modelo declarado naquela execução, se houver. Ao trocar de modelo, envie o novo valor na próxima ação. Eventos antigos mantêm o modelo registrado no momento de cada ação. O Nexo não tenta descobrir o modelo pelo nome do provedor.
 

@@ -102,6 +102,7 @@ export class Store implements Storage {
         authenticated: z.boolean().optional(),
         model: person.regex(/^[^\x00-\x1f\x7f]+$/).optional(),
         externalId: z.string().trim().min(1).max(256).nullable(),
+        environment: z.string().trim().min(1).max(64).nullish(),
       }),
       identity,
     )

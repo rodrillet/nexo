@@ -225,7 +225,7 @@ Para economizar tokens quando o agente já conhece a tarefa, envie `compact: tru
 <details>
 <summary>Como identificar sessões, presença e transferências</summary>
 
-Na aba **Sessões** do cartão, `processId` identifica a conexão MCP, `id` identifica a execução daquela tarefa e `externalId` guarda o identificador real da conversa quando disponível. Informe esse dado em `clientSessionId` ao usar `claim_next`, `create_task`, `update_task` ou `add_note`. No stdio, o Nexo também consulta `NEXO_CLIENT_SESSION_ID` e `CODEX_THREAD_ID`. Se o cliente não fornecer o identificador, omita o campo.
+Na aba **Sessões** do cartão, `processId` identifica a conexão MCP, `id` identifica a execução daquela tarefa e `externalId` guarda o identificador real da conversa quando disponível. Informe esse dado em `clientSessionId` ao usar `claim_next`, `create_task`, `update_task` ou `add_note`. No stdio, o Nexo também consulta `NEXO_CLIENT_SESSION_ID`, `CODEX_THREAD_ID` e `CLAUDE_CODE_SESSION_ID`; quando uma delas chega ao processo, omita `clientSessionId`. Se o cliente não fornecer o identificador, omita o campo. O ambiente da sessão (Orca, T3 Code, Claude Desktop ou Terminal) aparece ao lado do cliente.
 
 O sinal de presença é renovado a cada 20 segundos. A reserva expira após 75 segundos sem sinal. Em HTTP, dois minutos sem requisições interrompem a renovação. A presença indica uma conexão recente. A tarefa e o histórico permanecem no banco depois que a conexão termina.
 

@@ -22,7 +22,7 @@ const clientSessionId = z
   .max(256)
   .optional()
   .describe(
-    'ID real da sessão ou thread informado pelo cliente MCP, se disponível. Não invente um identificador.',
+    'ID real da sessão ou thread do cliente MCP. Omita quando o ambiente já fornece o ID (ex.: Claude Code): outro valor na mesma conexão é recusado. Não invente um identificador.',
   )
 const model = name
   .regex(/^[^\x00-\x1f\x7f]+$/)
@@ -146,7 +146,7 @@ export const actions = {
     (store, x) => listRecipients(store.pool, x.projectId),
   ),
   list_sessions: define(
-    'Consulte as execuções MCP, por projeto ou tarefa. externalId vem do cliente e processId identifica a conexão local do Nexo.',
+    'Consulte as execuções MCP, por projeto ou tarefa. externalId vem do cliente, environment diz onde o agente roda e processId identifica a conexão local do Nexo.',
     { ...projectId, taskId: id.optional() },
     true,
     (store, x) => store.listSessions(x),
