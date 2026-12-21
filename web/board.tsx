@@ -33,7 +33,7 @@ import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
 import { AgentsLive } from './agents-live'
 import { NeedsYou } from './needs-you'
-import { TaskCard, needs, requested, completion, type CardPull } from './task-card'
+import { TaskCard, needs, requested, completion, trails, type CardPull } from './task-card'
 import { useStageMotion } from './stage-motion'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
@@ -119,6 +119,7 @@ export function Board({
     if (!seen || (s.active && !seen.active) || (s.active === seen.active && s.lastSeenAt > seen.lastSeenAt))
       origins.set(s.taskId, s)
   }
+  const paths = trails(sessions)
   const counts = new Map<string, number>()
   const pulls = new Map<string, CardPull & { at: string }>()
   for (const e of git) {
@@ -692,6 +693,7 @@ export function Board({
                         notes={noteCounts[t.id] || 0}
                         origin={origins.get(t.id)?.environment || origins.get(t.id)?.client}
                         gitEvents={counts.get(t.id)}
+                        trail={paths.get(t.id)}
                         pull={pulls.get(t.id)}
                         bookmarked={bookmarks.includes(t.id)}
                         picked={picked.includes(t.id)}

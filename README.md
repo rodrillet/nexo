@@ -284,12 +284,12 @@ Para transferir uma execução ainda ativa com autorização explícita, use o M
 
 ### Ferramentas MCP
 
-O [catálogo do servidor](server/actions.ts) registra **51 ferramentas** no MCP pessoal. Um agente com convite pode usar as **26** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
+O [catálogo do servidor](server/actions.ts) registra **52 ferramentas** no MCP pessoal. Um agente com convite pode usar as **26** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
 
 | Finalidade | Agente convidado e MCP pessoal | Somente MCP pessoal |
 | --- | --- | --- |
 | Projetos | `list_projects` | `create_project`, `update_project` |
-| Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent`, `record_usage` |
+| Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent`, `identify_session`, `record_usage` |
 | Contexto e fila | `get_brief`, `get_context`, `claim_next` | — |
 | Regras do projeto | `add_rule`, `remove_rule` | — |
 | Transferências | `handoff_task`, `accept_handoff` | — |

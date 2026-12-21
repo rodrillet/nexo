@@ -25,6 +25,8 @@ export type Session = {
   model?: string | null
   externalId: string | null
   environment?: string | null
+  /** Provedor do modelo, quando o agente o declarou. */
+  provider?: string | null
   /** Tokens e custo estimado, quando o cliente informou. */
   usage?: SessionUsage | null
   startedAt: string

@@ -21,6 +21,29 @@ function environmentOf(env: Env, value: (name: string) => string | undefined) {
   // 0.1.16, mas falta verificar se a variável chega ao processo MCP.
   if (value('T3CODE_THREAD_ID')) return 'T3 Code'
   if (value('CLAUDE_CODE_ENTRYPOINT') === 'claude-desktop') return 'Claude Desktop'
+  // Terminal integrado do Cursor. Não confirmado em execução neste Mac.
+  if (value('CURSOR_TRACE_ID')) return 'Cursor'
   if (value('TERM_PROGRAM')) return 'Terminal'
   return undefined
+}
+
+/**
+ * App de origem pelo nome que o cliente MCP declara em `initialize`.
+ * Só nomes que identificam o app; `claude-code` e `codex-mcp-client` rodam em
+ * vários lugares e dependem do ambiente.
+ */
+export function appOf(client: string): string | undefined {
+  const name = client.toLowerCase()
+  if (name.includes('cursor')) return 'Cursor'
+  if (name.includes('chatgpt') || name.includes('openai-mcp')) return 'ChatGPT'
+  if (name === 'claude-ai' || /claude[ ._-]?desktop/.test(name)) return 'Claude Desktop'
+  if (/(^|[ ._-])(antigravity|agy)($|[ ._-])/.test(name)) return 'Antigravity'
+  if (/t3[ ._-]?code/.test(name)) return 'T3 Code'
+  if (name.includes('orca')) return 'Orca'
+  return undefined
+}
+
+/** Origem da sessão: o ambiente específico vale mais; "Terminal" cede ao app do cliente. */
+export function originOf(client: string, environment?: string) {
+  return environment && environment !== 'Terminal' ? environment : (appOf(client) ?? environment)
 }

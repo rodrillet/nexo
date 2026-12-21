@@ -157,6 +157,24 @@ export const actions = {
     false,
     (store, x) => store.releaseSession(x),
   ),
+  identify_session: define(
+    'Identifique esta conexão quando claim_next, accept_handoff ou get_brief devolverem identify. Informe só valores reais desta conversa: provedor do modelo, ID do modelo e app onde você roda. Omita o que não souber. Não estime nem invente.',
+    {
+      provider: z.string().trim().min(1).max(64).optional().describe('Ex.: Anthropic, OpenAI, Google.'),
+      model: z.string().trim().min(1).max(120).optional().describe('ID real do modelo.'),
+      origin: z
+        .string()
+        .trim()
+        .min(1)
+        .max(64)
+        .optional()
+        .describe(
+          'App de origem: Claude Desktop, Claude Code, Cursor, Orca, T3 Code, ChatGPT, Codex, Antigravity.',
+        ),
+    },
+    false,
+    (store, x) => store.identifySession(x),
+  ),
   record_usage: define(
     'Uso da linha de comando do Nexo: grava tokens e custo estimado de uma execução, lidos do registro local do cliente no fim da conversa. Agentes não devem chamar nem estimar valores.',
     {

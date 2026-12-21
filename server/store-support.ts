@@ -27,6 +27,7 @@ export type ClientIdentity = {
   client: string
   externalId: string | null
   environment?: string | null
+  provider?: string | null
   operation?: string
   actor?: string
   authenticated?: boolean

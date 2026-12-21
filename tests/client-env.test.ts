@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { detectClient } from '../server/client-env.js'
+import { appOf, detectClient, originOf } from '../server/client-env.js'
 
 test('ID da sessão segue a ordem NEXO, Codex, Claude Code', () => {
   const all = { NEXO_CLIENT_SESSION_ID: ' nexo ', CODEX_THREAD_ID: 'codex', CLAUDE_CODE_SESSION_ID: 'claude' }
@@ -28,4 +28,27 @@ test('ambiente da sessão', () => {
     [{ NEXO_ENVIRONMENT: 'x'.repeat(80) }, 'x'.repeat(64)],
   ]
   for (const [env, expected] of cases) assert.equal(detectClient(env).environment, expected)
+})
+
+test('o nome do cliente MCP identifica o app de origem', () => {
+  const cases: [string, string | undefined][] = [
+    ['cursor-vscode', 'Cursor'],
+    ['Cursor', 'Cursor'],
+    ['openai-mcp', 'ChatGPT'],
+    ['ChatGPT', 'ChatGPT'],
+    ['claude-ai', 'Claude Desktop'],
+    ['antigravity-client', 'Antigravity'],
+    ['t3-code', 'T3 Code'],
+    // Rodam em vários apps: só o ambiente ou o próprio agente dizem a origem.
+    ['claude-code', undefined],
+    ['codex-mcp-client', undefined],
+    ['gemini-cli-mcp-client', undefined],
+  ]
+  for (const [name, expected] of cases) assert.equal(appOf(name), expected, name)
+  assert.equal(detectClient({ CURSOR_TRACE_ID: 'x', TERM_PROGRAM: 'vscode' }).environment, 'Cursor')
+  // O ambiente específico vale mais que o nome; "Terminal" cede ao app.
+  assert.equal(originOf('claude-code', 'Orca'), 'Orca')
+  assert.equal(originOf('cursor-vscode', 'Terminal'), 'Cursor')
+  assert.equal(originOf('claude-code', 'Terminal'), 'Terminal')
+  assert.equal(originOf('codex-mcp-client', undefined), undefined)
 })

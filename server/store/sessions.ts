@@ -36,6 +36,42 @@ export async function listSessions(
  * Grava os tokens e o custo estimado de uma execução. Vale para a conversa que a
  * abriu (mesmo externalId); gravar de novo substitui, porque o cliente manda o total.
  */
+/**
+ * Identificação declarada pelo agente (ou pela pessoa, por elicitação): vale
+ * para as execuções abertas da conexão. A origem detectada pelo ambiente não é
+ * sobrescrita; modelo e provedor declarados valem mais que o valor anterior.
+ */
+export async function identify(
+  pool: Pool,
+  processId: string | undefined,
+  input: { provider?: string; model?: string; origin?: string },
+) {
+  const text = z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[^\x00-\x1f\x7f]+$/)
+  const { provider, model, origin } = parse(
+    z
+      .object({ provider: text.optional(), model: text.max(120).optional(), origin: text.optional() })
+      .refine((x) => x.provider || x.model || x.origin, 'Informe provider, model ou origin.'),
+    input,
+  )
+  parse(uuid, processId)
+  const { rows } = await pool.query<{ id: string }>(
+    `WITH changed AS (
+      UPDATE nexo_sessions s SET model=COALESCE($2,model),provider=COALESCE($3,provider),
+        environment=COALESCE(environment,$4)
+      WHERE "processId"=$1 AND "endedAt" IS NULL RETURNING id,"taskId"
+    ), told AS (
+      SELECT pg_notify('nexo_change',t."projectId"::text) FROM changed c JOIN nexo_tasks t ON t.id=c."taskId"
+    ) SELECT id FROM changed, (SELECT count(*) FROM told) n`,
+    [processId, model ?? null, provider ?? null, origin ?? null],
+  )
+  return { recorded: { provider, model, origin }, sessions: rows.length }
+}
+
 export async function recordUsage(
   pool: Pool,
   input: { sessionId: string; source: SessionUsage['source']; models: ModelUsage[] },
@@ -206,8 +242,9 @@ export async function track(
     await c.query(
       `UPDATE nexo_sessions SET "lastSeenAt"=statement_timestamp(),
       "externalId"=COALESCE("externalId",$2),environment=COALESCE(environment,$4),
+      provider=COALESCE(provider,$5),
       "endedAt"=CASE WHEN $3::boolean THEN NULL ELSE statement_timestamp() END WHERE id=$1`,
-      [sessionId, externalId, running || operation === 'note', environment],
+      [sessionId, externalId, running || operation === 'note', environment, identity.provider ?? null],
     )
   } else if (
     operation === 'note' &&
@@ -232,8 +269,8 @@ export async function track(
       await one<{ id: string }>(
         c,
         `INSERT INTO nexo_sessions
-      ("processId","taskId",agent,client,"externalId",model,environment,"startedAt","lastSeenAt","endedAt")
-      VALUES ($1,$2,$3,$4,$5,$7,$8,statement_timestamp(),statement_timestamp(),
+      ("processId","taskId",agent,client,"externalId",model,environment,provider,"startedAt","lastSeenAt","endedAt")
+      VALUES ($1,$2,$3,$4,$5,$7,$8,$9,statement_timestamp(),statement_timestamp(),
         CASE WHEN $6::boolean THEN NULL ELSE statement_timestamp() END) RETURNING id`,
         [
           processId,
@@ -244,6 +281,7 @@ export async function track(
           running && operation !== 'note',
           identity.model,
           environment,
+          identity.provider ?? null,
         ],
       )
     ).id
