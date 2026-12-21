@@ -2,6 +2,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { database } from './connection.js'
 import { createMcpServer } from './mcp-tools.js'
 import { installAgents } from './agents-install.js'
+import { detectClient } from './client-env.js'
 import { join } from 'node:path'
 
 /** `mcp.cjs install`: registra o Nexo em todos os agentes deste Mac e sai. */
@@ -32,13 +33,14 @@ async function start() {
     })
     return connection
   }
-  const externalId = process.env.NEXO_CLIENT_SESSION_ID?.trim() || process.env.CODEX_THREAD_ID?.trim()
+  const { externalId, environment } = detectClient(process.env)
   const { server, dispose } = createMcpServer(
     connect,
     externalId,
     undefined,
     undefined,
     process.env.NEXO_MODEL?.trim() || undefined,
+    environment,
   )
   let stopped = false
   const stop = async () => {

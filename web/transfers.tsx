@@ -138,7 +138,7 @@ export function TaskAudit({
                     </summary>
                     {s && (
                       <>
-                        <small>Cliente · {s.client}</small>
+                        <small>Cliente · {[s.client, s.environment].filter(Boolean).join(' · ')}</small>
                         {s.externalId && <code>Sessão · {s.externalId}</code>}
                         <code>Conexão · {s.processId}</code>
                       </>
@@ -213,7 +213,8 @@ export function Transfers({
       </div>
       {active && (
         <small>
-          {active.client} · {active.model || 'Modelo não informado'}
+          {[active.client, active.environment].filter(Boolean).join(' · ')} ·{' '}
+          {active.model || 'Modelo não informado'}
         </small>
       )}
       {t.handoffPending && (

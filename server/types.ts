@@ -22,6 +22,7 @@ export type Session = {
   client: string
   model?: string | null
   externalId: string | null
+  environment?: string | null
   startedAt: string
   lastSeenAt: string
   endedAt: string | null

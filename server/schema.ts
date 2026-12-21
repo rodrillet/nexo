@@ -178,6 +178,8 @@ BEGIN
       ADD COLUMN changes text[] NOT NULL DEFAULT '{}';
   END IF;
 END $handoff$;
+-- Onde o agente roda (Orca, T3 Code, terminal), separado do provedor. Sessões antigas ficam sem valor.
+ALTER TABLE nexo_sessions ADD COLUMN IF NOT EXISTS environment text;
 DO $archive$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='nexo_projects'::regclass AND attname='archived' AND NOT attisdropped) THEN

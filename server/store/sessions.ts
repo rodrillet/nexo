@@ -130,6 +130,7 @@ export async function track(
   }
 
   const { processId, client, externalId } = identity
+  const environment = identity.environment ?? null
   const { rows } = await c.query<{ session: Session }>(
     `SELECT ${sessionJson} AS session FROM nexo_sessions s
     WHERE "taskId"=$1 AND "endedAt" IS NULL FOR UPDATE`,
@@ -159,9 +160,9 @@ export async function track(
     sessionId = current.id
     await c.query(
       `UPDATE nexo_sessions SET "lastSeenAt"=statement_timestamp(),
-      "externalId"=COALESCE("externalId",$2),
+      "externalId"=COALESCE("externalId",$2),environment=COALESCE(environment,$4),
       "endedAt"=CASE WHEN $3::boolean THEN NULL ELSE statement_timestamp() END WHERE id=$1`,
-      [sessionId, externalId, running || operation === 'note'],
+      [sessionId, externalId, running || operation === 'note', environment],
     )
   } else {
     if (current && operation !== 'note') {
@@ -176,10 +177,19 @@ export async function track(
       await one<{ id: string }>(
         c,
         `INSERT INTO nexo_sessions
-      ("processId","taskId",agent,client,"externalId",model,"startedAt","lastSeenAt","endedAt")
-      VALUES ($1,$2,$3,$4,$5,$7,statement_timestamp(),statement_timestamp(),
+      ("processId","taskId",agent,client,"externalId",model,environment,"startedAt","lastSeenAt","endedAt")
+      VALUES ($1,$2,$3,$4,$5,$7,$8,statement_timestamp(),statement_timestamp(),
         CASE WHEN $6::boolean THEN NULL ELSE statement_timestamp() END) RETURNING id`,
-        [processId, taskId, actor, client, externalId, running && operation !== 'note', identity.model],
+        [
+          processId,
+          taskId,
+          actor,
+          client,
+          externalId,
+          running && operation !== 'note',
+          identity.model,
+          environment,
+        ],
       )
     ).id
   }
