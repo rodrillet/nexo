@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.15.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.15.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.15.1 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.15.1) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -42,7 +42,17 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.15.0
+## Novidades da versão 0.15.1
+
+- **Link `nexo://` com o app oculto** traz a janela para a frente no macOS 14 ou posterior.
+- **Detalhe editado no lugar**: título, descrição e etiquetas, além de etapa, responsável, prioridade e prazo.
+- **Caixa de entrada em lote**: selecione itens do mesmo tipo para resolver pedidos (com confirmação), adiar ou dispensar. O sino antigo sai do cabeçalho.
+- **Cartão mostra "Aguardando você"** sempre que há pedido aberto, mesmo sem sessão viva.
+- **Quadro**: recolher fica guardado em qualquer agrupamento, a coluna Atrasadas aparece em todos, a barra cabe numa linha com filtro e a janela pequena mostra mais cartões.
+- **Teclado e paleta**: D e L abrem prazo e etiqueta do cartão em foco; a paleta vale para o cartão em foco e ganha "Abrir PR".
+- **Avisos dentro do diálogo aberto**, incluindo o desfazer, e esqueleto da janela na abertura lenta.
+
+### Versão 0.15.0
 
 - **Superfícies em camadas e cabeçalho de uma linha**: escada de cinza por profundidade, painel de conteúdo recuado, contraste alto opcional e o primeiro cartão mais perto do topo.
 - **Opções de exibição**: agrupe o quadro por etapa, responsável, prioridade, origem ou situação do agente, escolha o que aparece no cartão e filtre as concluídas.
@@ -140,14 +150,14 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.15.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.15.1, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.15.0/install.sh
-  echo '5f2c3f3e6795dfcd2f99d6338cf90fa24e53142cf31c7766c7b996932b7f85de  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.15.1/install.sh
+  echo 'ba457134de20131a50be7c467a7291e2ebd3ea84670b7eb5d9b09d9f5bb39862  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -156,8 +166,8 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.15.0-arm64.zip` e `Nexo-0.15.0-arm64.zip.sha256` na [página da versão 0.15.0](https://github.com/rodrillet/nexo/releases/tag/v0.15.0).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.15.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.15.1-arm64.zip` e `Nexo-0.15.1-arm64.zip.sha256` na [página da versão 0.15.1](https://github.com/rodrillet/nexo/releases/tag/v0.15.1).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.15.1-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
