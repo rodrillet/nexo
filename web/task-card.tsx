@@ -4,6 +4,9 @@ import {
   Bookmark,
   CalendarDays,
   CircleAlert,
+  CircleCheck,
+  CircleX,
+  Clock3,
   Ellipsis,
   GitBranch,
   GitMerge,
@@ -61,7 +64,14 @@ export function Trail({ hops }: { hops: Hop[] }) {
 }
 
 /** Pull request mais recente vinculado à tarefa. */
-export type CardPull = { ref: string; state: string; by?: string }
+export type CardPull = { ref: string; state: string; by?: string; checks?: keyof typeof verified }
+// Sinal de verificação do PR. "local" vale quando só há testes registrados no corpo do PR.
+const verified = {
+  pass: ['Verificações passaram', 'green', CircleCheck],
+  fail: ['Verificações falharam', 'red', CircleX],
+  pending: ['Verificações em andamento', 'amber', Clock3],
+  local: ['Testes registrados no PR', 'muted', ListChecks],
+} as const
 const pulls: Record<string, [label: string, tone: string]> = {
   open: ['PR aberto', 'green'],
   draft: ['PR em rascunho', 'muted'],
@@ -130,6 +140,8 @@ export function TaskCard({
     done = t.steps.filter((x) => x.done).length,
     live = running.has(t.id),
     pr = pull && (pulls[pull.state] || [pull.state, 'muted']),
+    check = pull?.checks && verified[pull.checks],
+    Check = check && check[2],
     others = [...new Set(trail.map((h) => h.agent))].filter((a) => a !== t.assignee && a !== last)
   return (
     <div className="slot">
@@ -233,6 +245,16 @@ export function TaskCard({
               >
                 {pull.state === 'merged' ? <GitMerge size={13} /> : <GitPullRequest size={13} />}
                 {pr[0]}
+                {check && Check && (
+                  <span
+                    className={'pull-checks ' + check[1]}
+                    role="img"
+                    aria-label={check[0]}
+                    title={check[0]}
+                  >
+                    <Check size={13} />
+                  </span>
+                )}
               </small>
             ) : (
               gitEvents !== undefined && (

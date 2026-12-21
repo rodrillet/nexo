@@ -1242,6 +1242,20 @@ input:not([type='file']),
 .card-info .pull.red {
   color: var(--red);
 }
+.card-info .pull-checks {
+  display: inline-flex;
+  margin-left: 2px;
+  color: var(--muted);
+}
+.card-info .pull-checks.green {
+  color: var(--green);
+}
+.card-info .pull-checks.red {
+  color: var(--red);
+}
+.card-info .pull-checks.amber {
+  color: var(--yellow);
+}
 .step-ratio.complete > svg {
   color: var(--green);
 }

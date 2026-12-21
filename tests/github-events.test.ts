@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { Pool } from 'pg'
-import { GithubEvents } from '../server/github-events.js'
+import { GithubEvents, rollup } from '../server/github-events.js'
 import { Store } from '../server/store.js'
 
 const connectionString = process.env.NEXO_TEST_DATABASE_URL
@@ -244,6 +244,40 @@ test(
           })
         },
       )
+
+      await t.test('Verificações do PR aberto chegam ao evento sem virar atividade', async () => {
+        const sha = 'd'.repeat(40)
+        const now = new Date().toISOString()
+        const body = 'Resumo\n\n## Como testar\n- npm test: ok'
+        responses.set('issues', [])
+        responses.set('commits', [])
+        responses.set('issues/comments', [])
+        responses.set('pulls/comments', [])
+        responses.set('pulls', [{ ...pr, updated_at: now, body, head: { ...pr.head, sha } }])
+        responses.set('commits/' + sha + '/check-runs', {
+          check_runs: [
+            { status: 'completed', conclusion: 'success' },
+            { status: 'in_progress', conclusion: null },
+          ],
+        })
+        responses.set('commits/' + sha + '/status', { statuses: [] })
+        const event = async () => (await github.list({ projectId })).find((r) => r.ref === '#84')
+        await github.sync({ projectId })
+        assert.equal((await event())?.checks, 'pending')
+        assert.equal((await event())?.metadata?.tests, true)
+        const feed = async () => (await store.snapshot()).activity.filter((a) => a.actor === 'GitHub').length
+        const before = await feed()
+        responses.set('commits/' + sha + '/status', { statuses: [{ state: 'failure' }] })
+        await github.sync({ projectId })
+        assert.equal((await event())?.checks, 'fail')
+        assert.equal(await feed(), before)
+        // Falha ao ler verificações não derruba a sync nem apaga o último sinal.
+        responses.set('commits/' + sha + '/check-runs', Response.json({}, { status: 500 }))
+        await github.sync({ projectId })
+        assert.equal((await event())?.checks, 'fail')
+        assert.equal(rollup([]), null)
+        assert.equal(rollup(['success', 'skipped', 'neutral']), 'pass')
+      })
     } finally {
       observer.release(true)
     }

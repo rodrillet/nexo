@@ -138,6 +138,7 @@ export function Board({
         )?.agent,
         ref: e.ref,
         state: e.metadata?.draft && e.state === 'open' ? 'draft' : e.state,
+        checks: e.checks ?? (e.metadata?.tests ? 'local' : undefined),
         at: e.createdAt,
       })
   }

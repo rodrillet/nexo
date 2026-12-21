@@ -33,7 +33,7 @@ export async function manageTest(page, shot, url, browser) {
   await dialog.getByRole('button', { name: /Plano de trabalho/ }).click()
   await page.getByPlaceholder('Ex. Preciso da aprovação do orçamento').fill('Revisar a documentação')
   await by('Criar tarefa', dialog).click()
-  await page.getByText('Verificar retorno do time', { exact: true }).waitFor()
+  await page.getByText('Verificar retorno do time', { exact: true }).first().waitFor()
   await page.locator('nav button').filter({ hasText: 'Minhas tarefas' }).click()
   await page.locator('.task-title').filter({ hasText: 'Verificar retorno do time' }).click()
   await by('Marcar como resolvida').click()
