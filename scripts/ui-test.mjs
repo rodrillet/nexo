@@ -70,8 +70,15 @@ try {
     await agentsNow.getByText('nenhum em execução').waitFor()
     const away = agentsNow.locator('li[data-state="away"]').filter({ hasText: 'Atlas' })
     await away.getByText(/Desconectado/).waitFor()
-    assert.ok((await agentsNow.locator('li[data-state="idle"]').count()) > 0)
+    // Ociosos vêm agrupados num resumo e só aparecem ao expandir; a escolha fica lembrada.
+    assert.equal(await agentsNow.locator('li[data-state="idle"]').count(), 0)
     await shot('agents-away')
+    await agentsNow.getByRole('button', { name: /^\+\d+ ocioso/ }).click()
+    assert.ok((await agentsNow.locator('li[data-state="idle"]').count()) > 0)
+    assert.equal(await page.evaluate(() => localStorage.getItem('nexo-agents-idle')), 'open')
+    await shot('agents-idle')
+    await agentsNow.getByRole('button', { name: 'Ocultar ociosos' }).click()
+    assert.equal(await agentsNow.locator('li[data-state="idle"]').count(), 0)
     await away.getByRole('button').click()
     await page.locator('dialog[open]').waitFor()
     await page.keyboard.press('Escape')
@@ -80,7 +87,7 @@ try {
     assert.equal(await agentsNow.locator('li').count(), 0)
     await agentsNow.getByRole('button', { name: /Agentes agora/ }).click()
     await agentsNow.locator('li').first().waitFor()
-    console.log('Agentes agora: desconectado, ocioso, abrir tarefa e recolher OK')
+    console.log('Agentes agora: desconectado, ociosos agrupados, abrir tarefa e recolher OK')
   }
   {
     const rules = page.locator('.rules-box')

@@ -5,6 +5,7 @@ import { Logo, titleKey } from './ui'
 import type { Project, Task } from '../server/types'
 
 const storeKey = 'nexo-agents-live'
+const idleKey = 'nexo-agents-idle'
 /** Tempo desde o início da sessão, em texto curto. */
 function elapsed(from: string, now: number) {
   const minutes = Math.max(1, Math.round((now - Date.parse(from)) / 60000))
@@ -20,6 +21,7 @@ function elapsed(from: string, now: number) {
 export function AgentsLive({ p, tasks, open }: { p: Project; tasks: Task[]; open: (t: Task) => void }) {
   const { agents, sessions } = useWorkspace()
   const [shown, setShown] = useState(() => localStorage.getItem(storeKey) !== 'closed')
+  const [idleShown, setIdleShown] = useState(() => localStorage.getItem(idleKey) === 'open')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
@@ -44,6 +46,13 @@ export function AgentsLive({ p, tasks, open }: { p: Project; tasks: Task[]; open
     localStorage.setItem(storeKey, shown ? 'closed' : 'open')
     setShown(!shown)
   }
+  // Ociosos ficam agrupados num resumo; a faixa mostra primeiro quem tem trabalho.
+  const idle = rows.filter((r) => r.state === 'idle').length
+  const visible = idleShown ? rows : rows.filter((r) => r.state !== 'idle')
+  const toggleIdle = () => {
+    localStorage.setItem(idleKey, idleShown ? 'closed' : 'open')
+    setIdleShown(!idleShown)
+  }
   return (
     <section className="agents-live" aria-label="Agentes agora">
       <button className="agents-live-head" aria-expanded={shown} onClick={toggle}>
@@ -53,7 +62,7 @@ export function AgentsLive({ p, tasks, open }: { p: Project; tasks: Task[]; open
       </button>
       {shown && (
         <ul>
-          {rows.map(({ a, session, task, state }) => {
+          {visible.map(({ a, session, task, state }) => {
             const step = task?.steps.find((s) => !s.done)?.title
             const label = state === 'live' ? 'Em execução' : state === 'away' ? 'Desconectado' : 'Ocioso'
             const details = session
@@ -91,6 +100,13 @@ export function AgentsLive({ p, tasks, open }: { p: Project; tasks: Task[]; open
               </li>
             )
           })}
+          {idle > 0 && (
+            <li className="agents-live-idle">
+              <button aria-expanded={idleShown} onClick={toggleIdle}>
+                {idleShown ? 'Ocultar ociosos' : '+' + idle + (idle === 1 ? ' ocioso' : ' ociosos')}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>
