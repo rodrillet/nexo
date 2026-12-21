@@ -62,6 +62,7 @@ import type { GitEvent } from '../server/github-events'
 import { Board } from './board'
 import { useShortcuts } from './shortcuts'
 import { Sidebar } from './sidebar'
+import './tokens.css'
 import './style.css'
 import './workspace.css'
 

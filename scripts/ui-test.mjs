@@ -276,8 +276,22 @@ try {
       const card = page.getByText(created.title, { exact: true })
       await card.waitFor()
       await card.click()
+      // Conta as animações de cartão: assumir a tarefa muda a etapa e dispara a transição.
+      await page.evaluate(() => {
+        const animate = Element.prototype.animate
+        window.cardMoves = 0
+        Element.prototype.animate = function (...args) {
+          if (this.matches('[data-card]')) window.cardMoves++
+          return animate.apply(this, args)
+        }
+      })
       await invoke('claim_next', { projectId, agent: 'Agente', clientSessionId: 'test-session-1' })
       await page.locator('.task-origin').getByText('Sessão ativa').waitFor()
+      const moved = page.locator(`[data-lane="doing"] [data-card="${created.id}"]`)
+      await moved.waitFor()
+      assert(await page.evaluate(() => window.cardMoves > 0))
+      // O cartão mostra a origem da sessão ao lado do agente.
+      assert((await moved.locator('.origin').innerText()).trim())
       // Uso que a CLI grava no fim da conversa: aparece na sessão, no cartão e nas métricas.
       const [execution] = await invoke('list_sessions', { projectId, taskId: created.id })
       await invoke('record_usage', {

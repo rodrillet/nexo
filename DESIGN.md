@@ -1,222 +1,222 @@
 ---
-name: "Nexo"
-description: "Aplicativo de projetos e tarefas para macOS, com agentes conectados por MCP."
+name: 'Nexo'
+description: 'Aplicativo de projetos e tarefas para macOS, com agentes conectados por MCP.'
 colors:
-  base: "#0e0f11"
-  side: "#131416"
-  card: "#1c1d21"
-  raised: "#24252a"
-  hover: "#2a2b31"
-  item: "#26272d"
-  edge: "#25262b"
-  border: "#303137"
-  strong: "#4f5059"
-  ink: "#f4f4f6"
-  text: "#cdcfd6"
-  muted: "#a3a5b0"
-  dim: "#8d8f9b"
-  primary: "#7760eb"
-  selected: "#2b2740"
-  accent: "#b09dff"
-  green: "#53d89e"
-  yellow: "#f3b751"
-  red: "#fe8386"
-  blue: "#80aefd"
-  pink: "#ee93c3"
-  teal: "#61d6cc"
-  light-base: "#f7f8fa"
-  light-side: "#f0f1f5"
-  light-card: "#fff"
-  light-item: "#e6e7ed"
-  light-raised: "#fff"
-  light-hover: "#e8e9f0"
-  light-edge: "#e2e3e9"
-  light-border: "#d9dae2"
-  light-strong: "#b0b1bf"
-  light-ink: "#18181f"
-  light-text: "#3f4050"
-  light-muted: "#5f6170"
-  light-dim: "#686a78"
-  light-primary: "#674dda"
-  light-selected: "#e6e1fa"
-  light-accent: "#6244ce"
-  light-green: "#128056"
-  light-yellow: "#9d6304"
-  light-red: "#c34743"
-  light-blue: "#2b65b5"
-  light-pink: "#b33779"
-  light-teal: "#007c78"
-  primary-hover: "#6d50de"
-  light-primary-hover: "#5b41cc"
-  surface: "#16171a"
-  light-surface: "#eef0f4"
-  card-edge: "#2c2d33"
-  light-card-edge: "#dfe0e7"
-  white: "#fff"
-  high: "#ff9464"
-  light-high: "#c05524"
+  base: '#0a0a0a'
+  side: '#0d0d0d'
+  card: '#171717'
+  raised: '#1e1e1e'
+  hover: '#242424'
+  item: '#202020'
+  edge: '#1c1c1c'
+  border: '#2c2c2c'
+  strong: '#4d4d4d'
+  ink: '#ededed'
+  text: '#c6c6c6'
+  muted: '#a0a0a0'
+  dim: '#8f8f8f'
+  primary: '#ededed'
+  selected: '#242424'
+  accent: '#b09dff'
+  green: '#53d89e'
+  yellow: '#f3b751'
+  red: '#fe8386'
+  blue: '#80aefd'
+  pink: '#ee93c3'
+  teal: '#61d6cc'
+  light-base: '#fafafa'
+  light-side: '#f4f4f4'
+  light-card: '#fff'
+  light-item: '#e9e9e9'
+  light-raised: '#fff'
+  light-hover: '#ececec'
+  light-edge: '#e6e6e6'
+  light-border: '#dadada'
+  light-strong: '#b0b0b0'
+  light-ink: '#171717'
+  light-text: '#404040'
+  light-muted: '#5e5e5e'
+  light-dim: '#626262'
+  light-primary: '#171717'
+  light-selected: '#e7e7e7'
+  light-accent: '#6244ce'
+  light-green: '#0c6b47'
+  light-yellow: '#855403'
+  light-red: '#b03633'
+  light-blue: '#2b65b5'
+  light-pink: '#b33779'
+  light-teal: '#006965'
+  primary-hover: '#d6d6d6'
+  light-primary-hover: '#303030'
+  surface: '#101010'
+  light-surface: '#f1f1f1'
+  card-edge: '#262626'
+  light-card-edge: '#e0e0e0'
+  on-primary: '#0a0a0a'
+  light-on-primary: '#fafafa'
+  high: '#ff9464'
+  light-high: '#a3451a'
 typography:
   headline:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "26px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '26px'
     fontWeight: 620
     lineHeight: 1.3
-    letterSpacing: "-.038em"
+    letterSpacing: '-.038em'
   dialog:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "17px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '17px'
     fontWeight: 590
     lineHeight: 1.45
-    letterSpacing: "-.025em"
+    letterSpacing: '-.025em'
   detail:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "22px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '22px'
     fontWeight: 620
     lineHeight: 1.3
-    letterSpacing: "-.03em"
+    letterSpacing: '-.03em'
   title:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "14.5px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '14.5px'
     fontWeight: 520
     lineHeight: 1.4
-    letterSpacing: "-.018em"
+    letterSpacing: '-.018em'
   body:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "13px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '13px'
     fontWeight: 400
     lineHeight: 1.45
-    letterSpacing: "-.012em"
+    letterSpacing: '-.012em'
   description:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "13.5px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '13.5px'
     fontWeight: 400
     lineHeight: 1.65
-    letterSpacing: "-.012em"
+    letterSpacing: '-.012em'
   label:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "11.5px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '11.5px'
     fontWeight: 510
-    lineHeight: "21px"
-    letterSpacing: "-.005em"
+    lineHeight: '21px'
+    letterSpacing: '-.005em'
   code:
-    fontFamily: "Geist Mono, monospace"
-    fontSize: "11.5px"
+    fontFamily: 'Geist Mono, monospace'
+    fontSize: '11.5px'
     fontWeight: 450
     lineHeight: 1.45
-    letterSpacing: ".01em"
+    letterSpacing: '.01em'
   metric:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "29px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '29px'
     fontWeight: 560
     lineHeight: 1.45
-    letterSpacing: "-.03em"
+    letterSpacing: '-.03em'
   control:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "12.5px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '12.5px'
     fontWeight: 500
     lineHeight: 1
-    letterSpacing: "-.012em"
+    letterSpacing: '-.012em'
   navigation:
-    fontFamily: "Geist, -apple-system, sans-serif"
-    fontSize: "13.5px"
+    fontFamily: 'Geist, -apple-system, sans-serif'
+    fontSize: '13.5px'
     fontWeight: 460
     lineHeight: 1.3
-    letterSpacing: "-.012em"
+    letterSpacing: '-.012em'
 rounded:
-  tag: "5px"
-  count: "6px"
-  icon: "7px"
-  control: "8px"
-  menu: "11px"
-  card: "11px"
-  lane: "14px"
-  dialog: "16px"
-  avatar: "50%"
+  tag: '6px'
+  count: '6px'
+  icon: '6px'
+  control: '8px'
+  card: '8px'
+  menu: '12px'
+  lane: '16px'
+  dialog: '16px'
+  avatar: '50%'
 spacing:
-  tags: "4px"
-  inline: "7px"
-  row: "9px"
-  stack: "12px"
-  gap: "16px"
-  form: "18px"
-  section: "24px"
-  pad: "30px"
+  tags: '4px'
+  inline: '7px'
+  row: '9px'
+  stack: '12px'
+  gap: '16px'
+  form: '18px'
+  section: '24px'
+  pad: '30px'
 components:
   button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.white}"
-    rounded: "{rounded.control}"
-    height: "32px"
-    padding: "0 11px"
+    backgroundColor: '{colors.primary}'
+    textColor: '{colors.on-primary}'
+    rounded: '{rounded.control}'
+    height: '32px'
+    padding: '0 11px'
   button-primary-hover:
-    backgroundColor: "{colors.primary-hover}"
+    backgroundColor: '{colors.primary-hover}'
   button-new:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.white}"
-    rounded: "{rounded.control}"
-    height: "35px"
-    padding: "0 10px 0 12px"
+    backgroundColor: '{colors.primary}'
+    textColor: '{colors.on-primary}'
+    rounded: '{rounded.control}'
+    height: '35px'
+    padding: '0 10px 0 12px'
   button-secondary:
-    backgroundColor: "{colors.card}"
-    textColor: "{colors.text}"
-    typography: "{typography.control}"
-    rounded: "{rounded.control}"
-    height: "32px"
-    padding: "0 11px"
+    backgroundColor: '{colors.card}'
+    textColor: '{colors.text}'
+    typography: '{typography.control}'
+    rounded: '{rounded.control}'
+    height: '32px'
+    padding: '0 11px'
   button-secondary-hover:
-    backgroundColor: "{colors.hover}"
-    textColor: "{colors.ink}"
+    backgroundColor: '{colors.hover}'
+    textColor: '{colors.ink}'
   button-icon:
-    textColor: "{colors.muted}"
-    rounded: "{rounded.icon}"
-    size: "30px"
+    textColor: '{colors.muted}'
+    rounded: '{rounded.icon}'
+    size: '30px'
   input:
-    backgroundColor: "{colors.base}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "9px 11px"
-    width: "100%"
+    backgroundColor: '{colors.base}'
+    textColor: '{colors.ink}'
+    rounded: '{rounded.control}'
+    padding: '9px 11px'
+    width: '100%'
   navigation:
-    textColor: "{colors.text}"
-    typography: "{typography.navigation}"
-    height: "36px"
-    rounded: "{rounded.control}"
-    padding: "0 11px"
+    textColor: '{colors.text}'
+    typography: '{typography.navigation}'
+    height: '36px'
+    rounded: '{rounded.control}'
+    padding: '0 11px'
   navigation-active:
-    backgroundColor: "{colors.selected}"
-    textColor: "{colors.accent}"
+    backgroundColor: '{colors.selected}'
+    textColor: '{colors.ink}'
   chip:
-    rounded: "{rounded.tag}"
-    typography: "{typography.label}"
-    padding: "0 7px"
-    height: "21px"
+    rounded: '{rounded.tag}'
+    typography: '{typography.label}'
+    padding: '0 7px'
+    height: '21px'
   card:
-    backgroundColor: "{colors.card}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.card}"
-    padding: "11px 12px 10px"
+    backgroundColor: '{colors.card}'
+    textColor: '{colors.ink}'
+    rounded: '{rounded.card}'
+    padding: '12px 12px 11px'
   card-hover:
-    backgroundColor: "{colors.raised}"
+    backgroundColor: '{colors.raised}'
   stage-count:
-    backgroundColor: "{colors.item}"
-    textColor: "{colors.muted}"
-    rounded: "{rounded.count}"
-    height: "21px"
-    padding: "0 5px"
+    textColor: '{colors.muted}'
+    rounded: '{rounded.count}'
+    height: '21px'
+    padding: '0 5px'
   dialog:
-    backgroundColor: "{colors.side}"
-    textColor: "{colors.ink}"
-    width: "506px"
-    rounded: "{rounded.dialog}"
+    backgroundColor: '{colors.side}'
+    textColor: '{colors.ink}'
+    width: '506px'
+    rounded: '{rounded.dialog}'
   drawer:
-    backgroundColor: "{colors.side}"
-    textColor: "{colors.ink}"
-    width: "min(575px, 68vw)"
-    height: "100dvh"
+    backgroundColor: '{colors.side}'
+    textColor: '{colors.ink}'
+    width: 'min(575px, 68vw)'
+    height: '100dvh'
   button-icon-tiny:
-    textColor: "{colors.muted}"
-    rounded: "{rounded.tag}"
-    size: "24px"
+    textColor: '{colors.muted}'
+    rounded: '{rounded.tag}'
+    size: '24px'
 ---
 
 # Design System: Nexo
@@ -231,49 +231,50 @@ O título de cada tarefa recebe o maior contraste do cartão. Código, prioridad
 
 **Key Characteristics:**
 
-- Colunas com cor, nome, símbolo de fase e contagem próprios.
-- Fundo neutro, cartões discretos e ação principal violeta.
+- Colunas neutras com símbolo de fase colorido, nome e contagem.
+- Pretos e cinzas sem matiz, borda de 1 px entre superfícies e ação principal clara.
+- Cor reservada a estado, etiquetas e avatares de agentes.
 - Identificadores monoespaçados e números tabulares.
 - Densidade adaptada à janela do macOS.
 
 ## Colors
 
-A paleta padrão usa grafite frio. O tema claro troca as superfícies por cinzas claros e branco. Os tokens com prefixo `light-` correspondem às mesmas funções em `.app[data-theme=light]` de `web/style.css`.
+A direção é "Grafite neutro": pretos e cinzas sem matiz, separados por borda de 1 px. Todos os tokens ficam em `web/tokens.css`, única fonte de cor, raio, espaço e movimento. O tema claro troca as superfícies por cinzas claros e branco. Os tokens com prefixo `light-` correspondem às mesmas funções em `.app[data-theme=light]`.
 
 ### Primary
 
-- **Violeta** (`primary`) preenche ações principais e as barras de entregas por dia.
-- **Lavanda** (`accent`) indica seleção, foco, links, revisão e o ponto de inserção ao reordenar. O fundo `selected` acompanha a navegação ativa.
+- **Claro sobre escuro** (`primary` com texto `on-primary`) preenche a ação principal. No tema claro, a relação se inverte.
+- **Lavanda** (`accent`) é o único destaque: foco de teclado, links, ponto de inserção ao reordenar e a etapa de revisão. Seleção e navegação ativa usam cinza (`selected`) com texto `ink`.
 
 ### Neutral
 
-- **Grafite** (`base`, `side`, `surface`, `card`, `raised`) sobe em camadas: área de trabalho, barra lateral, coluna, cartão e menus. Cada camada clareia um passo no tema escuro.
-- **Divisórias** (`edge`, `border`, `strong`) separam áreas, delimitam controles e realçam o cartão sob o ponteiro.
-- **Texto** (`ink`, `text`, `muted`, `dim`) diferencia títulos, conteúdo, metadados e ações discretas.
+- **Camadas** (`base`, `side`, `surface`, `card`, `raised`) sobem em passos curtos: área de trabalho, barra lateral, coluna, cartão e menus.
+- **Divisórias** (`edge`, `card-edge`, `border`, `strong`) separam áreas, delimitam cartões e controles e realçam o cartão sob o ponteiro.
+- **Texto** (`ink`, `text`, `muted`, `dim`) diferencia títulos, conteúdo, metadados e ações discretas. Todas as combinações de texto e superfície têm contraste mínimo de 4,5:1 nos dois temas.
 
 ### Estados
 
-| Etapa | Cor | Símbolo |
-| --- | --- | --- |
-| A fazer | Cinza | Círculo tracejado |
-| Em andamento | Âmbar | Meio círculo preenchido |
-| Em revisão | Lavanda | Três quartos preenchidos |
-| Concluído | Verde | Círculo com marca de seleção |
+| Etapa        | Cor     | Símbolo                      |
+| ------------ | ------- | ---------------------------- |
+| A fazer      | Cinza   | Círculo tracejado            |
+| Em andamento | Âmbar   | Meio círculo preenchido      |
+| Em revisão   | Lavanda | Três quartos preenchidos     |
+| Concluído    | Verde   | Círculo com marca de seleção |
 
-Verde também indica conexão ao vivo. O prazo vencido de uma tarefa aberta fica vermelho. O ícone e o texto identificam a prioridade. A seta azul para baixo indica baixa, o sinal de igualdade âmbar indica média, a seta dupla laranja indica alta e a sirene vermelha indica urgência.
+A coluna não recebe fundo, borda nem filete da cor da etapa: a cor aparece só no símbolo. Verde também indica conexão ao vivo, etapas completas e pull request aberto. Lavanda marca pull request integrado. Vermelho marca pull request fechado. O prazo vencido de uma tarefa aberta fica vermelho. O ícone e o texto identificam a prioridade. A seta azul para baixo indica baixa, o sinal de igualdade âmbar indica média, a seta dupla laranja indica alta e a sirene vermelha indica urgência.
 
 ## Typography
 
 As fontes variáveis Geist e Geist Mono da Vercel são carregadas localmente em WOFF2. As alternativas são a fonte do sistema e a família monoespaçada do navegador.
 
-| Uso | Tamanho e peso | Aplicação |
-| --- | --- | --- |
-| Página | 26 px, 620 | Tarefas, Atividade e Métricas |
-| Detalhe | 22 px, 620 | Título completo da tarefa |
-| Cartão | 14 px, 550 | Até duas linhas com entrelinha de 1,35 |
-| Corpo | 13 px, 400 | Controles e dados gerais |
-| Leitura | 13,5 px, 400 | Parágrafos com entrelinha de 1,65 |
-| Código | 11,5 px, 450 | Geist Mono para identificadores como ORB-08 |
+| Uso     | Tamanho e peso | Aplicação                                   |
+| ------- | -------------- | ------------------------------------------- |
+| Página  | 26 px, 620     | Tarefas, Atividade e Métricas               |
+| Detalhe | 22 px, 620     | Título completo da tarefa                   |
+| Cartão  | 14 px, 550     | Até duas linhas com entrelinha de 1,35      |
+| Corpo   | 13 px, 400     | Controles e dados gerais                    |
+| Leitura | 13,5 px, 400   | Parágrafos com entrelinha de 1,65           |
+| Código  | 11,5 px, 450   | Geist Mono para identificadores como ORB-08 |
 
 Geist Mono também diferencia atalhos e configuração MCP. Use números tabulares nos prazos e nas contagens para manter o alinhamento durante as atualizações.
 
@@ -291,7 +292,7 @@ O painel de detalhes entra pela direita em 220 ms. Os diálogos centrais aparece
 
 ## Shapes
 
-Etiquetas têm raio de 5 px, contagens de 6 px e controles de 8 px. O raio cresce para 11 px nos cartões, 14 px nas colunas e 16 px nos diálogos. Os raios ficam nos tokens `--r-*` de `web/style.css`. O painel lateral ocupa a altura da janela e tem cantos retos. Os avatares são circulares. A marca `macos/mark.svg` também fornece a geometria do ícone do aplicativo.
+A escala de raio tem quatro degraus: 6 px em etiquetas, contagens e botões de ícone, 8 px em controles e cartões, 12 px em menus e 16 px em colunas e diálogos. O cartão (8) somado ao respiro da coluna (8) dá o raio da coluna (16). Os raios ficam nos tokens `--r-*` de `web/tokens.css`. O painel lateral ocupa a altura da janela e tem cantos retos. Os avatares são circulares. A marca `macos/mark.svg` também fornece a geometria do ícone do aplicativo.
 
 ## Components
 
@@ -301,11 +302,13 @@ O botão Nova tarefa mede 35 px de altura e exibe o atalho C. Filtrar e Ordenar 
 
 ### Navegação e responsáveis
 
-A página ativa recebe texto lavanda e fundo violeta discreto. O projeto atual mantém seu ícone e um ponto na lateral direita. Avatares exibem o logotipo do agente, as iniciais da pessoa ou um contorno tracejado para tarefas sem responsável.
+A página ativa recebe texto `ink` e fundo cinza. O projeto atual mantém seu ícone e um ponto na lateral direita. Avatares exibem o logotipo do agente, as iniciais da pessoa ou um contorno tracejado para tarefas sem responsável.
 
 ### Cartão e lista
 
-No quadro, o topo reúne o código e a prioridade. O título atravessa o cartão. A área central mostra etiqueta, etapas concluídas, vínculos do GitHub e data de criação, conforme o espaço disponível. O rodapé identifica o responsável, a presença de sessão ativa, as notas e o prazo. Cabeçalho, contorno e fundo da coluna recebem a cor da etapa. O cartão permanece neutro. Uma cor personalizada marca o ponto ao lado da chave e realça a borda sob o ponteiro. A largura da coluna regula a densidade das informações. O menu de contexto atende tanto ao clique direito quanto ao botão de reticências.
+No quadro, o topo reúne a chave e a prioridade. O título atravessa o cartão em até duas linhas. A linha de evidência mostra etiqueta, etapas concluídas no formato 2/5, o estado do pull request vinculado e a contagem de comentários, cada item com ícone. O rodapé identifica o responsável, a origem da sessão (Orca, Terminal, Claude Desktop) e o prazo. Um ponto verde ao lado da origem indica sessão em execução.
+
+Quando o cartão muda de etapa, ele desliza da posição antiga até a nova em 280 ms com `--ease-out`, e os vizinhos acompanham (`web/stage-motion.ts`). Com "reduzir movimento" ativo, o cartão surge no destino com esmaecimento de 160 ms.
 
 Na lista, preserve as etapas e alinhe as colunas de chave, tarefa, prioridade, responsável, data de criação e prazo. Títulos longos podem ocupar duas linhas.
 

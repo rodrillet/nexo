@@ -1,0 +1,100 @@
+/* Tokens do Nexo: única fonte de cor, raio, espaço e movimento.
+   Direção "Grafite neutro": pretos e cinzas sem matiz, borda de 1 px entre
+   superfícies e cor apenas onde ela informa estado. Os componentes usam
+   var(--token); valores hexadecimais ficam só neste arquivo. */
+.app,
+.startup {
+  /* Camadas: base < side < surface (coluna) < card < raised (menus). */
+  --base: #0a0a0a;
+  --side: #0d0d0d;
+  --surface: #101010;
+  --card: #171717;
+  --raised: #1e1e1e;
+  --hover: #242424;
+  --item: #202020;
+  /* Divisórias: edge separa áreas, border delimita controles, strong realça. */
+  --edge: #1c1c1c;
+  --card-edge: #262626;
+  --border: #2c2c2c;
+  --strong: #4d4d4d;
+  /* Texto: título, conteúdo, metadado e ação discreta. */
+  --ink: #ededed;
+  --text: #c6c6c6;
+  --muted: #a0a0a0;
+  --dim: #8f8f8f;
+  /* Ação principal em claro sobre escuro; seleção em cinza. */
+  --primary: #ededed;
+  --primary-hover: #d6d6d6;
+  --on-primary: #0a0a0a;
+  --selected: #242424;
+  /* Destaque raro: foco de teclado, links e ponto de inserção. */
+  --accent: #b09dff;
+  /* Estado. Cada cor tem um significado e vem sempre com ícone ou texto. */
+  --green: #53d89e; /* concluído, ao vivo, verificação aprovada */
+  --yellow: #f3b751; /* em andamento, prioridade média, atenção */
+  --red: #fe8386; /* atrasado, erro, bloqueio */
+  --blue: #80aefd; /* informação, prioridade baixa */
+  --pink: #ee93c3; /* etiqueta */
+  --teal: #61d6cc; /* etiqueta */
+  --high: #ff9464; /* prioridade alta e urgente */
+  --danger: #b9323f; /* ação destrutiva */
+  --review: var(--accent); /* em revisão */
+  --ring: color-mix(in srgb, var(--accent) 80%, transparent);
+  /* Profundidade: sombra só em menus, diálogos e cartão sob o ponteiro. */
+  --shade: rgba(0, 0, 0, 0.5);
+  --edge-light: rgba(255, 255, 255, 0.04);
+  /* Movimento: curto e com saída suave; reduzido pela preferência do sistema. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --t-fast: 120ms;
+  --t-base: 160ms;
+  --t-slow: 220ms;
+  --t-move: 280ms;
+  /* Raios em quatro degraus: 6, 8, 12 e 16 px. Cartão (8) + respiro da
+     coluna (8) = raio da coluna (16). */
+  --r-tag: 6px;
+  --r-count: 6px;
+  --r-icon: 6px;
+  --r-control: 8px;
+  --r-card: 8px;
+  --r-menu: 12px;
+  --r-lane: 16px;
+  --r-dialog: 16px;
+  /* Espaço: múltiplos de 4 px. */
+  --pad: 28px;
+  --gap: 16px;
+  --sidebar: 224px;
+}
+.app[data-theme='light'],
+.startup[data-theme='light'] {
+  color-scheme: light;
+  --base: #fafafa;
+  --side: #f4f4f4;
+  --surface: #f1f1f1;
+  --card: #fff;
+  --item: #e9e9e9;
+  --raised: #fff;
+  --hover: #ececec;
+  --edge: #e6e6e6;
+  --card-edge: #e0e0e0;
+  --border: #dadada;
+  --strong: #b0b0b0;
+  --ink: #171717;
+  --text: #404040;
+  --muted: #5e5e5e;
+  --dim: #626262;
+  --primary: #171717;
+  --primary-hover: #303030;
+  --on-primary: #fafafa;
+  --selected: #e7e7e7;
+  --accent: #6244ce;
+  --green: #0c6b47;
+  --yellow: #855403;
+  --red: #b03633;
+  --blue: #2b65b5;
+  --pink: #b33779;
+  --teal: #006965;
+  --high: #a3451a;
+  --danger: #b9323f;
+  --shade: rgba(0, 0, 0, 0.14);
+  --edge-light: rgba(255, 255, 255, 0.88);
+}

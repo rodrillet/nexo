@@ -13,7 +13,7 @@ import {
   ClipboardList,
   ChevronDown,
 } from './icons'
-import type { Task, Stage, Project, Column } from '../server/types'
+import type { Task, Stage, Project, Column, Session } from '../server/types'
 import {
   Logo,
   Status,
@@ -33,7 +33,8 @@ import { Confirm, TaskActions } from './management'
 import { Rules } from './rules'
 import { AgentsLive } from './agents-live'
 import { NeedsYou } from './needs-you'
-import { TaskCard, needs, requested, completion } from './task-card'
+import { TaskCard, needs, requested, completion, type CardPull } from './task-card'
+import { useStageMotion } from './stage-motion'
 export type BoardProps = {
   /** Mensagem breve da janela, a mesma das demais ações. */
   notify: (text: string, error?: boolean) => void
@@ -107,10 +108,30 @@ export function Board({
     status: Task['status']
     position: number
   }>()
+  const scroller = useRef<HTMLDivElement>(null)
+  useStageMotion(scroller, moved?.id)
   const cards = moved ? tasks.map((t) => (t.id === moved.id ? { ...t, ...moved } : t)) : tasks
   const running = new Map(sessions.filter((s) => s.active).map((s) => [s.taskId, s.agent]))
+  // Origem do cartão: ambiente da sessão ativa ou, sem ela, da mais recente.
+  const origins = new Map<string, Session>()
+  for (const s of sessions) {
+    const seen = origins.get(s.taskId)
+    if (!seen || (s.active && !seen.active) || (s.active === seen.active && s.lastSeenAt > seen.lastSeenAt))
+      origins.set(s.taskId, s)
+  }
   const counts = new Map<string, number>()
-  for (const e of git) counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
+  const pulls = new Map<string, CardPull & { at: string }>()
+  for (const e of git) {
+    counts.set(e.taskId, (counts.get(e.taskId) || 0) + 1)
+    if (e.kind !== 'pr' || !e.state) continue
+    const seen = pulls.get(e.taskId)
+    if (!seen || e.createdAt > seen.at)
+      pulls.set(e.taskId, {
+        ref: e.ref,
+        state: e.metadata?.draft && e.state === 'open' ? 'draft' : e.state,
+        at: e.createdAt,
+      })
+  }
   // Modo e colunas recolhidas voltam por projeto ao trocar de quadro ou reabrir o app.
   const layout = prefs.layouts?.[p.id]
   const [view, setView] = useState<'board' | 'list'>(layout?.view ?? 'board'),
@@ -604,7 +625,11 @@ export function Board({
           </button>
         </Empty>
       ) : (
-        <div className={'board-scroll ' + view} style={{ '--lanes': p.columns.length } as CSSProperties}>
+        <div
+          ref={scroller}
+          className={'board-scroll ' + view}
+          style={{ '--lanes': p.columns.length } as CSSProperties}
+        >
           {view === 'list' && (
             <div className="list-header">
               {['Chave', 'Tarefa', 'Prioridade', 'Responsável', 'Criada em', 'Prazo'].map((v) => (
@@ -662,11 +687,12 @@ export function Board({
                         key={t.id}
                         t={t}
                         p={p}
-                        tone={c.color}
                         isList={view === 'list'}
                         running={running}
                         notes={noteCounts[t.id] || 0}
+                        origin={origins.get(t.id)?.environment || origins.get(t.id)?.client}
                         gitEvents={counts.get(t.id)}
+                        pull={pulls.get(t.id)}
                         bookmarked={bookmarks.includes(t.id)}
                         picked={picked.includes(t.id)}
                         moving={moving?.id === t.id}
