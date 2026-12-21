@@ -42,7 +42,15 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.10.0
+## Novidades da versão 0.11.0
+
+- **ID da conversa pelo hook**: o hook de início informa o ID atual ao servidor MCP, então a sessão certa é liberada e recebe o uso mesmo no Codex e depois de `/clear` ou `/resume`. Ele também avisa quando o servidor da conversa é mais antigo que o app.
+- **Prompts MCP**: `brief` e `handoff` viram comandos no cliente, como `/mcp__nexo__brief` no Claude Code.
+- **Cartão como recurso**: `nexo://task/NEX-12` devolve o cartão em JSON para clientes que leem recursos MCP.
+
+Depois de atualizar, reconecte o servidor em `/mcp` ou abra nova conversa nos agentes que já estavam abertos.
+
+### Versão 0.10.0
 
 - **Tokens e custo**: no fim da conversa do Claude Code, o Nexo soma os tokens por modelo e mostra o total e o custo estimado no cartão e em Métricas, por tarefa, provedor e modelo.
 - **Hooks do Codex**: contexto do projeto no início da sessão e liberação no fim, como no Claude Code. Aprove os hooks no Codex com `/hooks`.
