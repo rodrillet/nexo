@@ -216,3 +216,39 @@ dialog.gh-window {
 .gh-review .gh-entry .gh-state {
   margin-left: auto;
 }
+
+/* Rastro da tarefa no GitHub: passos em ordem, com quem trabalhava nela. */
+.gh-trace {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--edge);
+}
+.gh-trace li {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) auto minmax(0, auto);
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--edge);
+}
+.gh-trace time,
+.gh-trace small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gh-trace a {
+  justify-content: flex-start;
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+}
+.gh-trace small {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
