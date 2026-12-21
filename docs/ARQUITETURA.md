@@ -72,7 +72,7 @@ O aviso do PostgreSQL é transitório. Após desconexão, releia o estado persis
 
 As [ferramentas](../server/actions.ts) compartilham a camada de dados com o aplicativo. Use um nome estável e distinto por agente no projeto. No fluxo pessoal, use `create_project` para iniciar um projeto e `create_agent` para cadastrar o nome e o provedor quando a política permitir. No fluxo por convite, o proprietário prepara o agente no aplicativo antes de convidá-lo.
 
-O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 50 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 26 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
+O cliente descobre as ferramentas por `tools/list`. O MCP pessoal oferece 51 ferramentas tanto por HTTP quanto por stdio. Com um convite de agente, o servidor registra apenas as 26 ferramentas do papel e orienta o cliente a usar a identidade do convite. Cada chamada continua sujeita à validação do projeto, do cartão e dos campos permitidos.
 
 1. Consulte `list_projects` e `list_agents`. Confira a sigla e o repositório. Passe o UUID retornado como `projectId`.
 2. Comece por `get_brief` com `projectId` e `agent`. Se já sabe qual tarefa precisa retomar, inclua `taskId`. Leia o contexto salvo, pendências e notas.

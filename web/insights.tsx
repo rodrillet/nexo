@@ -27,6 +27,7 @@ import {
 import { stages, type Project, type Task, type Activity } from '../server/types'
 import { Select, useWorkspace, saveFile, csv } from './controls'
 import { Logo, Status, date, stageNames, titleKey, today, github, zone, fold, call, type Metrics } from './ui'
+import { breakdown, estimate, tokens, total, usd } from './usage'
 import './insights.css'
 
 type Shared = { p: Project; tasks: Task[]; open: (id: string) => void }
@@ -896,6 +897,42 @@ function Dashboard({ p, tasks, open }: StatsProps) {
             </details>
           ))}
         </section>
+        {!!m?.usage.length && (
+          <section className="in-usage">
+            <div className="in-head">
+              <h2>Tokens e custo</h2>
+              <small title={estimate}>Estimativa em {period} dias</small>
+            </div>
+            <div className="in-usage-row in-usage-head">
+              <span>Provedor e modelo</span>
+              <span>Tarefas</span>
+              <span>Tokens</span>
+              <span>Custo</span>
+            </div>
+            {m.usage.map((u) => (
+              <div className="in-usage-row" key={u.provider + u.model} title={breakdown(u)}>
+                <span>
+                  <strong className="in-line">{u.provider}</strong>
+                  <small className="in-line">{u.model}</small>
+                </span>
+                <span>{u.tasks}</span>
+                <span>{tokens(total(u))}</span>
+                <span>{usd(u.costUsd)}</span>
+              </div>
+            ))}
+            {m.usageByTask.map((u) => (
+              <button className="in-due" key={u.taskId} onClick={() => open(u.taskId)} title={breakdown(u)}>
+                <span>
+                  <code>{p.key + '-' + u.number}</code>
+                  <span className="in-line">{u.title}</span>
+                </span>
+                <span>
+                  {tokens(total(u))} · {usd(u.costUsd)}
+                </span>
+              </button>
+            ))}
+          </section>
+        )}
         {!!aging.length && (
           <section className="in-deadlines">
             <div className="in-head">

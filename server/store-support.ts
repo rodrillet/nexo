@@ -358,4 +358,16 @@ export type Metrics = {
   /** Transferências na janela e espera média até o aceite, em horas. */
   transfers: { handoffs: number; returns: number; acceptHours: number | null }
   byAssignee: { assignee: string | null; total: number; done: number }[]
+  /** Tokens e custo estimado das execuções da janela que informaram uso, por provedor e modelo. */
+  usage: (UsageCount & { provider: string; model: string; tasks: number })[]
+  /** As dez tarefas de maior custo estimado na janela. */
+  usageByTask: (UsageCount & { taskId: string; number: number; title: string })[]
+}
+type UsageCount = {
+  sessions: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  costUsd: number | null
 }

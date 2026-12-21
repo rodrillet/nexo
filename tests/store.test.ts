@@ -277,7 +277,7 @@ test(
         assert.equal(detail.notes.length, 30)
         assert.equal(detail.sessions.length, 30)
         assert.equal(detail.activity.length, 30)
-        assert.deepEqual(detail.totals, { notes: 65, activity: 66, sessions: 65 })
+        assert.deepEqual(detail.totals, { notes: 65, activity: 66, sessions: 65, usage: null })
         const ctx = await store.context({ projectId, taskId })
         assert.equal(ctx.notes.length, 30)
         assert.equal(ctx.queueTotal, 1)

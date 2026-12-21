@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { fail, timerTotal } from '../management.js'
 import { type Session, type Task } from '../types.js'
 import { uuid, parse } from '../store-schemas.js'
+import { summarize, type ModelUsage, type SessionUsage } from '../usage.js'
 import {
   sessionActive,
   sessionJson,
@@ -29,6 +30,47 @@ export async function listSessions(
     [projectId, taskId],
   )
   return rows.map((r) => r.session)
+}
+
+/**
+ * Grava os tokens e o custo estimado de uma execução. Vale para a conversa que a
+ * abriu (mesmo externalId); gravar de novo substitui, porque o cliente manda o total.
+ */
+export async function recordUsage(
+  pool: Pool,
+  input: { sessionId: string; source: SessionUsage['source']; models: ModelUsage[] },
+) {
+  const tokens = z.number().int().min(0).max(1e12)
+  const { sessionId, source, models } = parse(
+    z.object({
+      sessionId: uuid,
+      source: z.enum(['claude-code-transcript']),
+      models: z
+        .array(
+          z.object({
+            model: z.string().regex(/^[\w.[\]:-]{1,120}$/),
+            longContext: z.boolean().optional(),
+            inputTokens: tokens,
+            outputTokens: tokens,
+            cacheReadTokens: tokens,
+            cacheWriteTokens: tokens,
+            cacheWrite1hTokens: tokens.optional(),
+          }),
+        )
+        .min(1)
+        .max(40),
+    }),
+    input,
+  )
+  const externalId =
+    mcp.getStore()?.externalId ?? fail(400, 'Informe clientSessionId, o ID real da conversa.')
+  const usage = summarize(models, source)
+  const { rows } = await pool.query<{ taskId: string }>(
+    `UPDATE nexo_sessions SET usage=$3 WHERE id=$1 AND "externalId"=$2 RETURNING "taskId"`,
+    [sessionId, externalId, JSON.stringify(usage)],
+  )
+  if (!rows[0]) fail(409, 'A execução não pertence a esta conversa.')
+  return { sessionId, taskId: rows[0].taskId, usage }
 }
 
 export async function heartbeat(pool: Pool, processId: string) {

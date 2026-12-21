@@ -935,3 +935,48 @@
   justify-content: flex-end;
   margin-bottom: 12px;
 }
+
+.insights .in-usage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 76px 96px;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.insights .in-usage-row > span:not(:first-child) {
+  text-align: right;
+}
+.insights .in-usage-row strong,
+.insights .in-usage-row small {
+  display: block;
+}
+.insights .in-usage-row strong {
+  font-weight: 560;
+}
+.insights .in-usage-row small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.insights .in-usage-row:not(.in-usage-head) {
+  min-height: 46px;
+}
+.insights .in-usage-head {
+  color: var(--muted);
+  font-size: 12px;
+}
+.insights .in-usage .in-due {
+  min-height: 40px;
+  font-variant-numeric: tabular-nums;
+}
+.insights .in-usage .in-due:first-of-type {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.insights .in-usage .in-due > span:last-child {
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}

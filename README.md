@@ -258,12 +258,12 @@ Para transferir uma execução ainda ativa com autorização explícita, use o M
 
 ### Ferramentas MCP
 
-O [catálogo do servidor](server/actions.ts) registra **50 ferramentas** no MCP pessoal. Um agente com convite pode usar as **26** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
+O [catálogo do servidor](server/actions.ts) registra **51 ferramentas** no MCP pessoal. Um agente com convite pode usar as **26** indicadas na coluna do meio, somente no projeto autorizado. Algumas operações administrativas exigem ativação no Mac.
 
 | Finalidade | Agente convidado e MCP pessoal | Somente MCP pessoal |
 | --- | --- | --- |
 | Projetos | `list_projects` | `create_project`, `update_project` |
-| Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent` |
+| Agentes e sessões | `list_agents`, `list_sessions`, `release_session` | `create_agent`, `record_usage` |
 | Contexto e fila | `get_brief`, `get_context`, `claim_next` | — |
 | Regras do projeto | `add_rule`, `remove_rule` | — |
 | Transferências | `handoff_task`, `accept_handoff` | — |
@@ -314,6 +314,16 @@ nexo hooks install --client codex # hooks do Codex, em ~/.codex/hooks.json
 - **SessionEnd**: libera a sessão que a própria conversa deixou ativa, pelo `session_id` do evento. Responsável e etapas ficam como estão. O trabalho segue em processo solto, porque o Claude Code dá 1,5 s para os hooks de fim de sessão.
 
 O hook `Stop` fica de fora de propósito: ele dispara ao fim de cada resposta e encerraria a sessão no meio do trabalho. Os hooks do Nexo terminam com o marcador `# nexo-hooks`; instalar de novo troca só essas entradas, e `nexo hooks remove` tira só elas. Os demais hooks e ajustes do arquivo são preservados, com a mesma indentação. Se `settings.json` não for um JSON válido, o instalador avisa e não mexe nele. Fora de um projeto do Nexo, com o app fechado ou em qualquer erro, o hook sai em silêncio e não atrasa a conversa.
+
+### Tokens e custo
+
+No fim da conversa, o hook `SessionEnd` do Claude Code lê o registro local da conversa (`transcript_path`, mais os subagentes) e soma os tokens de cada resposta: entrada, saída, leitura e escrita de cache, por modelo. Cada resposta entra na execução do Nexo que estava aberta naquele momento, então o uso fica por tarefa. O que foi gasto fora de uma tarefa não é contado.
+
+- O cartão mostra o total e o uso de cada sessão na aba **Sessões**; `get_task` devolve a soma em `totals.usage` e `list_sessions` traz `usage` por execução.
+- **Métricas** mostra tokens e custo por provedor e modelo e as dez tarefas de maior custo na janela; `metrics` devolve o mesmo em `usage` e `usageByTask`.
+- O custo é uma **estimativa** em dólares pela [tabela pública da API](https://platform.claude.com/docs/en/about-claude/pricing), conferida em 21/12/2026 e guardada em [`server/usage.ts`](server/usage.ts). Não inclui lote, modo rápido nem residência de dados, e em plano por assinatura não é o valor cobrado. Modelo fora da tabela fica com os tokens e sem custo.
+- O uso só é gravado quando a conversa termina e a sessão do Nexo tem o ID dela (`externalId`). Rodar de novo substitui o valor.
+- Codex e Antigravity ainda não entram: falta confirmar uma fonte de uso documentada nesses clientes.
 
 ### Hooks do Codex
 

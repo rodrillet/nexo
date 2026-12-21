@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -298,6 +298,118 @@ test(
         await new Promise((done) => setTimeout(done, 100))
       assert.equal(await running(), 0)
       assert.equal(((await store.getTask({ taskId: created.id })).task as Task).assignee, 'Ana')
+
+      // Com o registro da conversa, o fim grava tokens e custo na execução antes de liberar.
+      assert.ok((await sessions()).every((s) => !s.usage))
+      await agentClient.callTool({ name: 'claim_next', arguments: { projectId: project.id, agent: 'Ana' } })
+      const [again] = (await sessions()).filter((s) => s.active)
+      const transcript = join(home, 'conversa-1.jsonl')
+      const reply = (id: string, model: string, usage: object, at = new Date().toISOString()) =>
+        JSON.stringify({ type: 'assistant', timestamp: at, message: { id, model, usage } })
+      await mkdir(join(home, 'conversa-1', 'subagents'), { recursive: true })
+      await writeFile(
+        transcript,
+        [
+          reply('m1', 'claude-fable-5-2', { input_tokens: 1000, output_tokens: 500 }),
+          reply('m1', 'claude-fable-5-2', { input_tokens: 1000, output_tokens: 500 }),
+          // Antes de qualquer execução: não entra.
+          reply('m0', 'claude-fable-5-2', { input_tokens: 9, output_tokens: 9 }, '2020-01-01T00:00:00Z'),
+          '{"type":"user"}',
+        ].join('\n'),
+      )
+      await writeFile(
+        join(home, 'conversa-1', 'subagents', 'agent-1.jsonl'),
+        reply('s1', 'claude-haiku-4-5', {
+          input_tokens: 2000,
+          output_tokens: 100,
+          cache_read_input_tokens: 50,
+        }),
+      )
+      const ended = JSON.stringify({
+        hook_event_name: 'SessionEnd',
+        session_id: 'conversa-1',
+        cwd: repo,
+        transcript_path: transcript,
+      })
+      assert.deepEqual(await nexo(['hook'], {}, ended), { code: 0, out: '', err: '' })
+      const waited = Date.now()
+      while ((await running()) && Date.now() - waited < 15000)
+        await new Promise((done) => setTimeout(done, 100))
+      const recorded = (await sessions()).find((s) => s.id === again.id)!
+      assert.ok(!recorded.active)
+      assert.equal(recorded.usage?.source, 'claude-code-transcript')
+      assert.deepEqual(
+        [recorded.usage?.inputTokens, recorded.usage?.outputTokens, recorded.usage?.cacheReadTokens],
+        [3000, 600, 50],
+      )
+      // 1000 x 8 + 500 x 40 no Fable; 2000 x 1 + 100 x 5 + 50 x 0,1 no Haiku; por milhão.
+      assert.equal(recorded.usage?.costUsd, 0.030505)
+      assert.deepEqual(
+        recorded.usage?.models.map((m) => [m.model, m.costUsd]),
+        [
+          ['claude-fable-5-2', 0.028],
+          ['claude-haiku-4-5', 0.002505],
+        ],
+      )
+      assert.ok((await sessions()).filter((s) => s.id !== again.id).every((s) => !s.usage))
+      // O cartão soma as execuções; as métricas separam por provedor e modelo.
+      assert.deepEqual((await store.getTask({ taskId: created.id })).totals.usage, {
+        sessions: 1,
+        inputTokens: 3000,
+        outputTokens: 600,
+        cacheReadTokens: 50,
+        cacheWriteTokens: 0,
+        costUsd: 0.030505,
+      })
+      const metrics = await store.metrics({ projectId: project.id })
+      assert.deepEqual(
+        metrics.usage.map((u) => [u.provider, u.model, u.tasks, u.inputTokens, u.costUsd]),
+        [
+          ['Claude', 'claude-fable-5-2', 1, 1000, 0.028],
+          ['Claude', 'claude-haiku-4-5', 1, 2000, 0.002505],
+        ],
+      )
+      assert.deepEqual(
+        metrics.usageByTask.map((u) => [u.number, u.title, u.sessions, u.costUsd]),
+        [[1, 'Publicar o instalador', 1, 0.030505]],
+      )
+      // Outra conversa não grava uso na execução alheia.
+      const foreign = CallToolResultSchema.parse(
+        await agentClient.callTool({
+          name: 'record_usage',
+          arguments: {
+            sessionId: live.id,
+            clientSessionId: 'conversa-1',
+            source: 'claude-code-transcript',
+            models: [
+              { model: 'x', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            ],
+          },
+        }),
+      )
+      assert.ok(!foreign.isError)
+      const stranger2 = new Client({ name: 'outro', version: '1.0.0' })
+      await stranger2.connect(
+        new StreamableHTTPClientTransport(new URL(endpoint.url), {
+          requestInit: { headers: { authorization: 'Bearer ' + endpoint.token } },
+        }),
+      )
+      const refused = CallToolResultSchema.parse(
+        await stranger2.callTool({
+          name: 'record_usage',
+          arguments: {
+            sessionId: again.id,
+            clientSessionId: 'conversa-2',
+            source: 'claude-code-transcript',
+            models: [
+              { model: 'x', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            ],
+          },
+        }),
+      )
+      await stranger2.close()
+      assert.ok(refused.isError)
+      assert.match(JSON.stringify(refused.content), /não pertence a esta conversa/)
     } finally {
       await agentClient.close().catch(() => {})
       await endpoint.close()

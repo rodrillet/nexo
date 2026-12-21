@@ -278,8 +278,28 @@ try {
       await card.click()
       await invoke('claim_next', { projectId, agent: 'Agente', clientSessionId: 'test-session-1' })
       await page.locator('.task-origin').getByText('Sessão ativa').waitFor()
+      // Uso que a CLI grava no fim da conversa: aparece na sessão, no cartão e nas métricas.
+      const [execution] = await invoke('list_sessions', { projectId, taskId: created.id })
+      await invoke('record_usage', {
+        sessionId: execution.id,
+        clientSessionId: 'test-session-1',
+        source: 'claude-code-transcript',
+        models: [
+          {
+            model: 'claude-fable-5-2',
+            inputTokens: 1200,
+            outputTokens: 34000,
+            cacheReadTokens: 2500000,
+            cacheWriteTokens: 80000,
+          },
+        ],
+      })
       await page.locator('.detail .tabs button').filter({ hasText: 'Sessões' }).click()
       await page.getByText('test-session-1', { exact: true }).first().waitFor()
+      const runs = page.locator('.runs')
+      await runs.getByText('Tokens e custo estimado').waitFor()
+      assert.equal(await runs.locator('.usage-line').count(), 2)
+      assert.match(await runs.locator('.usage-line').first().innerText(), /2,6\smi tokens[\s\S]*US\$ 2,67/)
       await shot('session')
       await page.keyboard.press('Escape')
       // A sessão viva aparece na faixa de agentes, com o ambiente lido do processo MCP.
@@ -305,7 +325,19 @@ try {
       await page.getByText('Teste completo', { exact: true }).waitFor()
       await page.keyboard.press('Escape')
       await page.getByText('2 de 2 concluídas').waitFor()
-      console.log('MCP compilado, cartão e detalhe em tempo real OK')
+      await button('Métricas').click()
+      const spend = page.locator('.in-usage')
+      await spend.getByText('Tokens e custo').waitFor()
+      await spend.getByText('claude-fable-5-2').waitFor()
+      await spend.getByText('US$ 2,67').first().waitFor()
+      await spend.getByText(created.title).waitFor()
+      await shot('usage')
+      await page
+        .getByRole('button', { name: /^Tarefas/ })
+        .first()
+        .click()
+      await page.getByText('2 de 2 concluídas').waitFor()
+      console.log('MCP compilado, cartão, detalhe em tempo real e tokens com custo OK')
     } finally {
       await client.close()
     }

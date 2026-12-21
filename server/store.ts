@@ -131,6 +131,9 @@ export class Store implements Storage {
   releaseSession(...args: Args<typeof sessions.releaseSession>) {
     return sessions.releaseSession(this.pool, ...args)
   }
+  recordUsage(...args: Args<typeof sessions.recordUsage>) {
+    return sessions.recordUsage(this.pool, ...args)
+  }
 
   // A session advisory lock spans GitHub requests without keeping a database
   // transaction open. Reserve at least one pool slot for reads and writes.

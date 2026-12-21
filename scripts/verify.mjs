@@ -20,7 +20,7 @@ try {
   assert.equal(version, expected)
   console.log('MCP', version, 'pronto em', Date.now() - start, 'ms')
   const { tools } = await client.listTools()
-  assert.equal(tools.length, 50)
+  assert.equal(tools.length, 51)
   const provider = tools.find((t) => t.name === 'create_agent')?.inputSchema.properties?.provider
   assert.ok(provider?.enum?.includes('Antigravity'))
   assert.ok(

@@ -2072,3 +2072,10 @@ input:not([type='file']),
 .toolbar .board-search:not(:placeholder-shown) {
   width: 220px;
 }
+
+.usage-line {
+  font-variant-numeric: tabular-nums;
+}
+.usage-line small {
+  color: var(--muted);
+}

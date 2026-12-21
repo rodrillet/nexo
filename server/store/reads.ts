@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 import { z } from 'zod'
+import type { UsageTotal } from '../usage.js'
 import { fail, columnOrder, laneOrder } from '../management.js'
 import {
   stages,
@@ -318,7 +319,7 @@ export async function getTask(pool: Pool, input: { taskId: string }) {
     notes: Note[]
     activity: Activity[]
     sessions: Session[]
-    totals: { notes: number; activity: number; sessions: number }
+    totals: { notes: number; activity: number; sessions: number; usage: UsageTotal | null }
   }>(
     `
     SELECT ${taskJson} AS task,
@@ -332,7 +333,15 @@ export async function getTask(pool: Pool, input: { taskId: string }) {
       json_build_object(
         'notes',(SELECT count(*) FROM nexo_notes WHERE "taskId"=$1),
         'activity',(SELECT count(*) FROM nexo_activity WHERE "taskId"=$1),
-        'sessions',(SELECT count(*) FROM nexo_sessions WHERE "taskId"=$1)) AS totals
+        'sessions',(SELECT count(*) FROM nexo_sessions WHERE "taskId"=$1),
+        'usage',(SELECT CASE WHEN count(*)=0 THEN NULL ELSE json_build_object(
+            'sessions',count(*),
+            'inputTokens',sum((usage->>'inputTokens')::bigint),
+            'outputTokens',sum((usage->>'outputTokens')::bigint),
+            'cacheReadTokens',sum((usage->>'cacheReadTokens')::bigint),
+            'cacheWriteTokens',sum((usage->>'cacheWriteTokens')::bigint),
+            'costUsd',round(sum((usage->>'costUsd')::numeric),6)::float8) END
+          FROM nexo_sessions WHERE "taskId"=$1 AND usage IS NOT NULL)) AS totals
     FROM nexo_tasks t WHERE t.id=$1 AND t."deletedAt" IS NULL AND EXISTS(SELECT 1 FROM nexo_projects p WHERE p.id=t."projectId" AND p."deletedAt" IS NULL)`,
     [taskId],
   )

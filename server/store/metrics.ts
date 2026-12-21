@@ -2,7 +2,7 @@ import type { Pool } from 'pg'
 import { z } from 'zod'
 import { fail } from '../management.js'
 import { uuid, parse } from '../store-schemas.js'
-import { sessionActive, Metrics } from '../store-support.js'
+import { providerFor, sessionActive, Metrics } from '../store-support.js'
 
 export async function metrics(
   pool: Pool,
@@ -28,10 +28,10 @@ export async function metrics(
     }),
     input,
   )
-  const query = pool.query<Metrics>(
+  const query = pool.query<Metrics & { usage: (Metrics['usage'][number] & { client: string })[] }>(
     `
     WITH tasks AS (
-      SELECT id,status,priority,assignee,"dueDate","completedAt","startedAt","createdAt",steps,"columnId",
+      SELECT id,number,title,status,priority,assignee,"dueDate","completedAt","startedAt","createdAt",steps,"columnId",
         "completedBy","reopenCount",
         ("completedAt" AT TIME ZONE $2)::date AS completed,
         extract(epoch FROM "completedAt"-"startedAt")/3600 AS cycle
@@ -112,7 +112,32 @@ export async function metrics(
         SELECT who AS assignee,count(*)::int AS total,count(*) FILTER (WHERE status='done')::int AS done
         FROM (SELECT CASE WHEN status='done' THEN COALESCE("completedBy",assignee) ELSE assignee END AS who,status FROM tasks) x
         GROUP BY who ORDER BY total DESC,who
-      ) a),'[]') AS "byAssignee"
+      ) a),'[]') AS "byAssignee",
+      COALESCE((SELECT json_agg(u) FROM (
+        -- Uso informado pelas execuções iniciadas na janela, por cliente e modelo.
+        SELECT s.client,m->>'model' AS model,count(DISTINCT s.id)::int AS sessions,count(DISTINCT s."taskId")::int AS tasks,
+          sum((m->>'inputTokens')::bigint)::float8 AS "inputTokens",
+          sum((m->>'outputTokens')::bigint)::float8 AS "outputTokens",
+          sum((m->>'cacheReadTokens')::bigint)::float8 AS "cacheReadTokens",
+          sum((m->>'cacheWriteTokens')::bigint)::float8 AS "cacheWriteTokens",
+          round(sum((m->>'costUsd')::numeric),6)::float8 AS "costUsd"
+        FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId"
+          CROSS JOIN LATERAL jsonb_array_elements(s.usage->'models') m
+        WHERE s."startedAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
+        GROUP BY s.client,m->>'model'
+      ) u),'[]') AS usage,
+      COALESCE((SELECT json_agg(u) FROM (
+        SELECT t.id AS "taskId",t.number,t.title,count(*)::int AS sessions,
+          sum((s.usage->>'inputTokens')::bigint)::float8 AS "inputTokens",
+          sum((s.usage->>'outputTokens')::bigint)::float8 AS "outputTokens",
+          sum((s.usage->>'cacheReadTokens')::bigint)::float8 AS "cacheReadTokens",
+          sum((s.usage->>'cacheWriteTokens')::bigint)::float8 AS "cacheWriteTokens",
+          round(sum((s.usage->>'costUsd')::numeric),6)::float8 AS "costUsd"
+        FROM nexo_sessions s JOIN tasks t ON t.id=s."taskId"
+        WHERE s.usage IS NOT NULL AND s."startedAt" >= (SELECT min(day) FROM calendar)::timestamp AT TIME ZONE $2
+        GROUP BY t.id,t.number,t.title
+        ORDER BY "costUsd" DESC NULLS LAST,sum((s.usage->>'outputTokens')::bigint) DESC LIMIT 10
+      ) u),'[]') AS "usageByTask"
     FROM stats WHERE EXISTS (SELECT 1 FROM nexo_projects WHERE id=$1 AND "deletedAt" IS NULL)`,
     [projectId, timeZone, days],
   )
@@ -121,5 +146,32 @@ export async function metrics(
   const { rows } = await query.catch((error: { code?: string }) =>
     error.code === '22023' ? fail(400, 'Fuso horário desconhecido: ' + timeZone) : Promise.reject(error),
   )
-  return rows[0] ?? fail(404, 'Projeto não encontrado.')
+  const found = rows[0] ?? fail(404, 'Projeto não encontrado.')
+  // O cliente MCP vira provedor aqui; clientes do mesmo provedor somam na mesma linha.
+  const usage = new Map<string, Metrics['usage'][number]>()
+  for (const { client, ...row } of found.usage) {
+    const provider = providerFor(client) === 'Outro' ? client : providerFor(client)
+    const key = provider + '\n' + row.model
+    const total = usage.get(key)
+    if (!total) usage.set(key, { ...row, provider })
+    else {
+      for (const field of [
+        'sessions',
+        'inputTokens',
+        'outputTokens',
+        'cacheReadTokens',
+        'cacheWriteTokens',
+      ] as const)
+        total[field] += row[field]
+      // Tarefas de clientes distintos do mesmo provedor podem se repetir: fica o maior, sem inflar.
+      total.tasks = Math.max(total.tasks, row.tasks)
+      if (row.costUsd !== null) total.costUsd = Math.round(((total.costUsd ?? 0) + row.costUsd) * 1e6) / 1e6
+    }
+  }
+  return {
+    ...found,
+    usage: [...usage.values()].sort(
+      (a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.outputTokens - a.outputTokens,
+    ),
+  }
 }
