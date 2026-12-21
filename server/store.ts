@@ -32,8 +32,10 @@ export class Store implements Storage {
    * Leituras que declaram o agente (get_brief, get_context) respeitam allowedAgents e
    * allowedProviders. No MCP local a identidade é declarada pelo cliente: é uma
    * convenção cooperativa, não um limite de segurança. Para isolar, use convites.
+   * Com convite, client fica de fora, como nas escritas (checkBoard): vale o provedor
+   * do cadastro do agente, não o nome que o cliente MCP declara.
    */
-  async checkRead(input: { projectId?: string; taskId?: string; agent?: string }, client: string) {
+  async checkRead(input: { projectId?: string; taskId?: string; agent?: string }, client?: string) {
     if (!input?.agent) return
     const c = await this.pool.connect()
     try {

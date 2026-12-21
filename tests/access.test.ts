@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client as Postgres } from 'pg'
 import type { Access } from '../server/access.js'
+import type { Brief, Context } from '../server/store-support.js'
 import type { Project, Task, Note, Rule } from '../server/types.js'
 
 const uri = process.env.NEXO_MCP_TEST_URL
@@ -301,9 +302,13 @@ test(
               ),
               /negado/,
             )
-            assert.deepEqual((await store.brief({ projectId: p.id, agent: 'Alba' })).rules, [
+            // Leitura segue a regra das escritas: o projeto só aceita Claude e o cliente
+            // MCP tem outro nome, mas vale o provedor do cadastro do convite.
+            const read = { projectId: p.id, agent: 'Alba' }
+            assert.deepEqual((await invoke<Brief>('get_brief', read)).rules, [
               { id: rule.id, body: rule.body },
             ])
+            assert.equal((await invoke<Context>('get_context', read)).project.id, p.id)
             await gateFor(db, editor.member)('remove_rule', ruleInput, (x) =>
               actions.remove_rule.run(store, x as never),
             )
