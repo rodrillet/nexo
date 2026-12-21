@@ -22,6 +22,7 @@ export const shortcuts: [name: string, keys: string][] = [
   ['Ir para Atividade', 'G A'],
   ['Ir para Métricas', 'G M'],
   ['Minhas tarefas', 'G I ou ⌘ ⇧ F'],
+  ['Caixa de entrada', 'G E'],
   ['Tarefas, atividade e métricas', '⌘ 1 · 2 · 3'],
   ['Nova tarefa', '⌘ N ou C'],
   ['Novo projeto', '⌘ ⇧ N'],
@@ -45,7 +46,13 @@ export const shortcuts: [name: string, keys: string][] = [
 export const keysOf = (name: string) => shortcuts.find((s) => s[0] === name)?.[1]
 
 /** Segunda tecla das sequências iniciadas por G. */
-export const sequences = { t: 'Tarefas', a: 'Atividade', m: 'Métricas', i: 'Minhas tarefas' } as const
+export const sequences = {
+  t: 'Tarefas',
+  a: 'Atividade',
+  m: 'Métricas',
+  i: 'Minhas tarefas',
+  e: 'Caixa de entrada',
+} as const
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 

@@ -1,4 +1,5 @@
 import { useInbox, RequestMenu } from './inbox'
+import { AttentionBox, urgent } from './attention'
 import { parseLink, taskLink, projectLink, nativeNotice } from './links'
 import type { PendingRequest } from '../server/attention'
 import { ContextMenu, type Anchor } from './context-menu'
@@ -87,7 +88,7 @@ type Dialog =
   | 'keys'
   | 'connection'
   | ''
-type Page = 'Tarefas' | 'Atividade' | 'Métricas'
+type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Caixa de entrada'
 function App() {
   const [init, setInit] = useState<Init>(),
     [prefs, setPrefs] = useState<Prefs>({}),
@@ -291,7 +292,9 @@ function App() {
       if (jump.current?.projectId === project) {
         const pending = jump.current
         jump.current = undefined
-        const target = info.tasks.find((t) => t.id === pending.taskId && t.requestId === pending.id)
+        const target = info.tasks.find(
+          (t) => t.id === pending.taskId && (!pending.id || t.requestId === pending.id),
+        )
         if (target && !document.querySelector('dialog[open]')) open(target)
         else message('O pedido mudou ou foi resolvido. Confira as pendências.')
       }
@@ -758,6 +761,7 @@ function App() {
     nav('Atividade', () => page('Atividade'), keysOf('Ir para Atividade'), 'histórico linha do tempo')
     nav('Métricas', () => page('Métricas'), keysOf('Ir para Métricas'), 'tokens custo ciclo')
     nav('Minhas tarefas', () => page('Tarefas', true), 'G I', 'pedidos para mim')
+    nav('Caixa de entrada', () => page('Caixa de entrada'), 'G E', 'atenção pendências adiar inbox')
     nav('Configurações', () => show('settings'), keysOf('Configurações'), 'preferências tema')
     nav('Agentes MCP', () => show('mcp'), keysOf('Agentes MCP'), 'conectar agente')
     nav('Ocultos e lixeira', () => show('library'), keysOf('Ocultos e lixeira'), 'arquivo')
@@ -1026,6 +1030,7 @@ function App() {
             agent={agent}
             setAgent={setAgent}
             tasks={tasks}
+            inbox={box.items.filter(urgent).length}
             actor={actor}
             desktopId={data.desktopId}
             projects={projects}
@@ -1290,6 +1295,18 @@ function App() {
                   }}
                   tasks={tasks}
                   fail={(s) => message(s, true)}
+                />
+              )}
+              {page === 'Caixa de entrada' && (
+                <AttentionBox
+                  items={box.items}
+                  mark={(input) => box.mark(input).catch((e: Error) => message(e.message, true))}
+                  run={run}
+                  actor={actor}
+                  refresh={() => void box.check().catch(() => {})}
+                  open={(item) =>
+                    void openRequest({ ...item, id: item.kind === 'request' ? item.signal : '' })
+                  }
                 />
               )}
               {page === 'Atividade' && (

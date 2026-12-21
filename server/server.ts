@@ -1,4 +1,4 @@
-import { desktopIdentity, inbox, listRecipients } from './attention.js'
+import { attention, attentionMark, desktopIdentity, inbox, listRecipients } from './attention.js'
 import { addWebhook, listWebhooks, removeWebhook } from './webhooks.js'
 import { draftRequest, submitDraft } from './drafts.js'
 import { storageRequest } from './storage.js'
@@ -285,6 +285,15 @@ async function start() {
       if ((op === 'create_task' || op === 'update_task') && data?.draftId)
         return end(200, await submitDraft(db.store, op, data))
       if (op === 'inbox') return end(200, await inbox(db.pool, desktopId))
+      if (op === 'attention' || op === 'attention_mark') {
+        const today = new Date().toLocaleDateString('sv-SE')
+        return end(
+          200,
+          op === 'attention'
+            ? await attention(db.pool, desktopId, today)
+            : await attentionMark(db.pool, desktopId, today, data),
+        )
+      }
       if (op === 'app_permissions') return end(200, appPermissions(db.pool, data))
       if (op.startsWith('storage_')) return end(200, await storageRequest(db.store, op, data))
       if (op === 'health') return end(200, await health(db, mcp?.url))
