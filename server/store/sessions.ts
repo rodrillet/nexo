@@ -54,6 +54,8 @@ export async function endSessions(pool: Pool, processId: string, taskId?: string
   return rowCount ?? 0
 }
 
+// A sessão pertence à conexão que a abriu ou a outra conexão da mesma conversa
+// (mesmo externalId), como a CLI chamada por um hook. Liberar nunca assume tarefa.
 export async function releaseSession(pool: Pool, input: { taskId: string }) {
   const { taskId } = parse(z.object({ taskId: uuid }), input)
   const client = mcp.getStore() ?? fail(400, 'A liberação exige a própria conexão MCP.')
@@ -62,7 +64,8 @@ export async function releaseSession(pool: Pool, input: { taskId: string }) {
     const { rows } = await c.query<{ id: string; agent: string; number: number }>(
       `UPDATE nexo_sessions s SET "endedAt"=statement_timestamp(),"lastSeenAt"=statement_timestamp(),
         "externalId"=COALESCE("externalId",$3)
-       FROM nexo_tasks t WHERE t.id=s."taskId" AND s."taskId"=$1 AND s."processId"=$2 AND ${sessionActive}
+       FROM nexo_tasks t WHERE t.id=s."taskId" AND s."taskId"=$1 AND ${sessionActive}
+         AND (s."processId"=$2 OR ($3::text IS NOT NULL AND s."externalId"=$3))
        RETURNING s.id,s.agent,t.number`,
       [taskId, client.processId, client.externalId],
     )
@@ -164,6 +167,16 @@ export async function track(
       "endedAt"=CASE WHEN $3::boolean THEN NULL ELSE statement_timestamp() END WHERE id=$1`,
       [sessionId, externalId, running || operation === 'note', environment],
     )
+  } else if (
+    operation === 'note' &&
+    current?.active &&
+    externalId &&
+    current.externalId === externalId &&
+    actor === current.agent
+  ) {
+    // Outra conexão da mesma conversa, como a CLI de um hook: a nota entra na
+    // execução viva, sem abrir outra sessão nem renovar a reserva.
+    sessionId = current.id
   } else {
     if (current && operation !== 'note') {
       await c.query(
