@@ -29,7 +29,8 @@ export async function draftsTest(page, shot, url) {
   const card = page.locator('[data-card]').filter({ hasText: 'Conferir formulário' })
   const edit = async () => {
     await card.click()
-    await button('Editar').click()
+    await button('Mais ações').click()
+    await button('Editar tudo').click()
     await editor.waitFor()
   }
   try {

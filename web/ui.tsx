@@ -62,6 +62,8 @@ export type Prefs = {
   photo?: string | null
   density?: 'normal' | 'compact'
   contrast?: 'normal' | 'high'
+  /** Como o detalhe da tarefa abre: painel lateral, diálogo central ou página inteira. */
+  detail?: DetailMode
   autoSync?: boolean
   /** Agentes perguntam se devem criar ou vincular um projeto num repositório sem projeto. */
   askProject?: boolean
@@ -92,6 +94,7 @@ export type Connection = {
   ssh: string
 }
 export type GH = { connected: boolean; login?: string }
+export type DetailMode = 'drawer' | 'dialog' | 'page'
 export const stageNames = { todo: 'A fazer', doing: 'Em andamento', review: 'Em revisão', done: 'Concluído' }
 export const priorities = { urgent: 'Urgente', high: 'Alta', medium: 'Média', low: 'Baixa' }
 export const sample = (p: Project) =>
@@ -333,12 +336,15 @@ export function Overlay({
   kind = '',
   locked = false,
   title,
+  tools,
 }: {
   children: ReactNode
   close: () => void
   kind?: string
   locked?: boolean
   title: string
+  /** Controles do cabeçalho, antes do botão de fechar. */
+  tools?: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -364,6 +370,7 @@ export function Overlay({
       <section className="dialog-body">
         <header>
           <h2>{title}</h2>
+          {tools && <div className="row header-tools">{tools}</div>}
           <button className="icon" aria-label="Fechar" disabled={locked} onClick={close}>
             <X />
           </button>
@@ -397,6 +404,8 @@ export function Pop({
     }
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        // Dentro de um diálogo, Esc fecha só o menu.
+        e.preventDefault()
         set(false)
         root.current?.querySelector('button')?.focus()
       }
