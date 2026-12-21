@@ -174,6 +174,50 @@ export async function queueStatus(pool: Pool, input: { projectId: string; agent:
   }
 }
 
+/**
+ * Explica a distribuição depois de um claim: a regra que escolheu a tarefa, o que
+ * ficou para trás e por quê, e a carga aberta do agente. Contagens zeradas não vêm.
+ */
+export async function distribution(pool: Pool, input: { projectId: string; agent: string; taskId: string }) {
+  const data = parse(z.object({ projectId: uuid, agent: person, taskId: uuid }), input)
+  const { rows } = await pool.query<{
+    last: string | null
+    urgent: boolean
+    locked: number
+    intervention: number
+    dependencies: number
+    assigned: number
+    load: number
+    remaining: number
+  }>(
+    `SELECT
+      (SELECT a."eventKind" FROM nexo_activity a WHERE a."taskId"=$3 ORDER BY a."createdAt" DESC,a.id DESC LIMIT 1) AS last,
+      COALESCE(bool_or(t.id=$3 AND t.priority='urgent'),false) AS urgent,
+      (count(*) FILTER (WHERE t.status='todo' AND t.locked))::int AS locked,
+      (count(*) FILTER (WHERE t.status='todo' AND NOT t.locked AND t.intervention IS NOT NULL))::int AS intervention,
+      (count(*) FILTER (WHERE t.status='todo' AND NOT t.locked AND t.intervention IS NULL AND NOT (${eligible})))::int AS dependencies,
+      (count(*) FILTER (WHERE t.status='todo' AND (${eligible}) AND t.assignee IS NOT NULL AND t.assignee<>$2))::int AS assigned,
+      (count(*) FILTER (WHERE t.assignee=$2 AND t.status IN ('doing','review')))::int AS load,
+      (count(*) FILTER (WHERE t.status='todo' AND (${eligible}) AND (t.assignee IS NULL OR t.assignee=$2)))::int AS remaining
+    FROM nexo_tasks t WHERE t."projectId"=$1 AND t."deletedAt" IS NULL`,
+    [data.projectId, data.agent, data.taskId],
+  )
+  const { last, urgent, load, remaining, ...skipped } = rows[0]
+  return {
+    rule:
+      last === 'resume'
+        ? 'Retomada: você já executava esta tarefa.'
+        : last === 'accept'
+          ? 'Transferência destinada a você.'
+          : urgent
+            ? 'Urgente: passa à frente da fila.'
+            : 'Primeira elegível na ordem das colunas e da posição manual.',
+    skipped: Object.fromEntries(Object.entries(skipped).filter(([, n]) => n > 0)),
+    load,
+    remaining,
+  }
+}
+
 export async function claimNext(
   pool: Pool,
   input: { projectId: string; agent: string; replaceSessionId?: string },

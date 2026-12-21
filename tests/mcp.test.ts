@@ -12,6 +12,10 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client as Postgres } from 'pg'
 import type { Note, Project, Task, Session } from '../server/types.js'
 
+// As escritas pelo MCP respondem curto por padrão; estes testes conferem o cartão inteiro.
+const full = (name: string, args: object): Record<string, unknown> =>
+  ['create_task', 'update_task', 'handoff_task'].includes(name) ? { compact: false, ...args } : { ...args }
+
 const uri = process.env.NEXO_MCP_TEST_URL
 
 // NOTIFY usa um canal comum mesmo se outras suítes testarem esquemas isolados.
@@ -44,7 +48,7 @@ async function session<T>(
 }
 
 async function call<T>(client: Client, name: string, args: Record<string, unknown>) {
-  const response = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }))
+  const response = CallToolResultSchema.parse(await client.callTool({ name, arguments: full(name, args) }))
   const result = response.content[0]
   assert.equal(result?.type, 'text')
   if (response.isError) throw new Error(result.text)

@@ -12,6 +12,10 @@ import type { Access } from '../server/access.js'
 import type { Brief, Context } from '../server/store-support.js'
 import type { Project, Task, Note, Rule } from '../server/types.js'
 
+// As escritas pelo MCP respondem curto por padrão; estes testes conferem o cartão inteiro.
+const full = (name: string, args: object): Record<string, unknown> =>
+  ['create_task', 'update_task', 'handoff_task'].includes(name) ? { compact: false, ...args } : { ...args }
+
 const uri = process.env.NEXO_MCP_TEST_URL
 
 test(
@@ -223,7 +227,7 @@ test(
             requestInit: { headers: { Authorization: 'Bearer ' + agent.key } },
           })
           const invoke = async <T>(name: string, args: object) => {
-            const r = CallToolResultSchema.parse(await client.callTool({ name, arguments: { ...args } }))
+            const r = CallToolResultSchema.parse(await client.callTool({ name, arguments: full(name, args) }))
             const first = r.content[0]
             assert.equal(first.type, 'text')
             if (r.isError) throw Error(first.text)

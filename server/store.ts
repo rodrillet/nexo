@@ -274,6 +274,9 @@ export class Store implements Storage {
   queueStatus(...args: Args<typeof handoff.queueStatus>) {
     return handoff.queueStatus(this.pool, ...args)
   }
+  distribution(...args: Args<typeof handoff.distribution>) {
+    return handoff.distribution(this.pool, ...args)
+  }
   claimNext(...args: Args<typeof handoff.claimNext>) {
     return handoff.claimNext(this.pool, ...args)
   }

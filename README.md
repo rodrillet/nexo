@@ -271,7 +271,7 @@ Abra uma sessão e peça ao agente para listar os projetos do servidor `nexo`. A
 5. **Transferir.** Na sessão ativa, chame `handoff_task` com `taskId`, `version`, `agent`, `toAgent` e `handoff`. O cronômetro pausa e o responsável de destino precisa aceitar. Para devolver, use `handoffFrom` como destino.
 6. **Encerrar.** Envie `review` ou `done` em `status` conforme o resultado. Para interromper e retomar depois, salve o contexto, pare o cronômetro se estiver contando tempo e use `release_session` na mesma conexão. Liberar a sessão por si só mantém o cronômetro em andamento.
 
-Para economizar tokens quando o agente já conhece a tarefa, envie `compact: true` em `claim_next`, `create_task`, `update_task`, `handoff_task` ou `accept_handoff`. A resposta mantém o identificador, a versão e o estado do cartão. Confira o ID recebido antes de agir, pois a fila pode mudar entre a consulta e a reserva.
+No MCP, `create_task`, `update_task` e `handoff_task` respondem curto por padrão: identificador, versão, estado, título e próxima etapa (cerca de 90% menos texto que o cartão inteiro numa tarefa com handoff). Envie `compact: false` para receber o cartão. Em `claim_next` e `accept_handoff` o cartão inteiro é o padrão; envie `compact: true` quando já conhecer a tarefa. `get_brief` traz também `pending`, com o que o agente deixou aberto, e `stalled`, com as tarefas paradas do projeto. `claim_next` explica a escolha em `distribution`. Confira o ID recebido antes de agir, pois a fila pode mudar entre a consulta e a reserva.
 
 <details>
 <summary>Como identificar sessões, presença e transferências</summary>

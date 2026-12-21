@@ -306,6 +306,23 @@ export type Brief = {
       })
     | null
   projectLocked: boolean
+  /** Outras tarefas deste agente em andamento ou revisão: termine ou libere antes de assumir mais. */
+  pending: {
+    key: string
+    title: string
+    status: Stage
+    stepsDone: number
+    stepsTotal: number
+    nextStep: string | null
+  }[]
+  /** Tarefas paradas do projeto: sem sessão viva, sem atualização ou esquecidas em revisão. */
+  stalled: {
+    key: string
+    title: string
+    assignee: string | null
+    reason: 'no_session' | 'idle' | 'review_idle'
+    idleHours: number
+  }[]
   rules: Pick<Rule, 'id' | 'body'>[]
   nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
 }

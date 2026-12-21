@@ -34,6 +34,14 @@ const compact = z
   .boolean()
   .optional()
   .describe('Devolva só identificação, versão, estado, título e próxima etapa.')
+// Quem escreve a tarefa já tem o conteúdo: no MCP a resposta curta é o padrão
+// (o servidor MCP aplica; o app continua recebendo o cartão inteiro).
+const compactWrite = z
+  .boolean()
+  .optional()
+  .describe(
+    'Padrão true no MCP: devolve só identificação, versão, estado, título e próxima etapa. Use false para o cartão inteiro.',
+  )
 async function taskResult(result: Promise<Task | null>, compact = false) {
   const task = await result
   if (!compact || !task) return task
@@ -69,7 +77,7 @@ const project = {
 const task = {
   ...z.object(taskOptions).partial().shape,
   ...execution,
-  compact,
+  compact: compactWrite,
   ...z.object(taskBase).partial().shape,
   title: taskBase.title,
   template: z
@@ -204,7 +212,13 @@ export const actions = {
   ),
   handoff_task: define(
     'Transfira sua execução a outro agente cadastrado. Inclua decisões, pendências e próximo passo. Para devolver, use o handoffFrom como destino.',
-    { ...taskChange, compact, agent: name, toAgent: name, handoff: z.string().trim().min(1).max(4000) },
+    {
+      ...taskChange,
+      compact: compactWrite,
+      agent: name,
+      toAgent: name,
+      handoff: z.string().trim().min(1).max(4000),
+    },
     false,
     (store, x) => taskResult(store.handoffTask(x), x.compact),
   ),
@@ -215,7 +229,7 @@ export const actions = {
     (store, x) => taskResult(store.acceptHandoff(x), x.compact),
   ),
   get_brief: define(
-    'Resumo curto da próxima tarefa ou de uma tarefa específica, com versão, próximo passo, ação sugerida e as regras do projeto (rules), que valem para todo trabalho nele.',
+    'Resumo curto da próxima tarefa ou de uma tarefa específica, com versão, próximo passo, ação sugerida e as regras do projeto (rules), que valem para todo trabalho nele. pending lista o que você deixou aberto: termine ou libere antes de assumir mais. stalled lista tarefas paradas do projeto.',
     { ...projectId, agent: name, taskId: id.optional() },
     true,
     (store, x) => store.brief(x),
@@ -359,7 +373,7 @@ export const actions = {
     (store, x) => store.manageProject('purge', x),
   ),
   claim_next: define(
-    'Retome uma execução, aceite uma transferência ou assuma a próxima tarefa elegível. Use um nome estável e exclusivo por agente.',
+    'Retome uma execução, aceite uma transferência ou assuma a próxima tarefa elegível. Use um nome estável e exclusivo por agente. distribution explica a regra da escolha, o que ficou para trás e a sua carga.',
     {
       ...projectId,
       agent: name,
@@ -372,7 +386,11 @@ export const actions = {
         ),
     },
     false,
-    async (store, x) => (await taskResult(store.claimNext(x), x.compact)) ?? store.queueStatus(x),
+    async (store, x) => {
+      const task = await taskResult(store.claimNext(x), x.compact)
+      if (!task) return store.queueStatus(x)
+      return { ...task, distribution: await store.distribution({ ...x, taskId: task.id }) }
+    },
   ),
   add_note: define(
     'Registre comentário ou análise interna. Nenhuma publicação externa.',

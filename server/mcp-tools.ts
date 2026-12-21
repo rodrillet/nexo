@@ -163,8 +163,12 @@ export function createMcpServer(
       })
   }
 
+  // Quem escreve a tarefa já tem o conteúdo: sem pedido em contrário, a resposta é a curta.
+  const compactByDefault = new Set(['create_task', 'update_task', 'handoff_task'])
   async function invoke(name: keyof typeof actions, input: unknown) {
     lastCall = Date.now()
+    if (compactByDefault.has(name) && input && typeof input === 'object' && !('compact' in input))
+      input = { ...input, compact: true }
     const connection = await connect()
     if (stopped) throw Error('Conexão encerrada.')
     const tool = actions[name]

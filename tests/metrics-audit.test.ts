@@ -167,6 +167,12 @@ test(
         }),
     )
     assert.ok(moved.timerStartedAt)
+    // E abre a execução, como o claim: sessão viva do agente na tarefa.
+    const runs = await store.listSessions({ projectId, taskId: mine.id })
+    assert.deepEqual(
+      runs.map((s) => [s.agent, s.active]),
+      [['Dev', true]],
+    )
     const manual = await store.createTask({ projectId, title: 'Movida no app' })
     const dragged = await store.updateTask({ taskId: manual.id, version: manual.version, status: 'doing' })
     assert.equal(dragged.timerStartedAt, null)

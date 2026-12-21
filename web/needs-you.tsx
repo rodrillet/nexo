@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Check } from './icons'
+import { Bell, Check, ChevronRight, Clock3 as Clock } from './icons'
 import { useWorkspace } from './controls'
 import { requested } from './task-card'
 import { titleKey, type Run } from './ui'
@@ -38,6 +38,60 @@ export function NeedsYou({
         ))}
       </ul>
     </section>
+  )
+}
+
+const hour = 3600_000
+/**
+ * Tarefas paradas, pelos mesmos critérios do brief dos agentes: em andamento sem
+ * sessão viva há 30 minutos ou sem atualização há 4 horas, e em revisão sem
+ * movimento há 24 horas (com aviso quando não há pull request vinculado).
+ */
+export function Stalled({ p, tasks, open }: { p: Project; tasks: Task[]; open: (t: Task) => void }) {
+  const { sessions, git } = useWorkspace()
+  const now = Date.now()
+  const rows = tasks.flatMap((t) => {
+    if (t.intervention || t.handoffPending || (t.status !== 'doing' && t.status !== 'review')) return []
+    const runs = sessions.filter((s) => s.taskId === t.id)
+    const idle = now - Date.parse(t.updatedAt)
+    const seen = Math.max(Date.parse(t.updatedAt), ...runs.map((s) => Date.parse(s.lastSeenAt)))
+    const why =
+      t.status === 'doing'
+        ? !runs.some((s) => s.active) && now - seen > hour / 2
+          ? 'sem sessão ativa'
+          : idle > 4 * hour
+            ? 'sem atualização'
+            : ''
+        : idle > 24 * hour
+          ? git.some((e) => e.taskId === t.id && e.kind === 'pr')
+            ? 'em revisão'
+            : 'em revisão sem pull request'
+          : ''
+    return why ? [{ t, why, hours: Math.max(1, Math.round((now - seen) / hour)) }] : []
+  })
+  if (!rows.length) return null
+  const span = (h: number) => (h < 48 ? h + ' h' : Math.round(h / 24) + ' d')
+  return (
+    <details className="stalled">
+      <summary>
+        <ChevronRight size={13} />
+        <Clock size={14} />
+        {rows.length === 1 ? '1 tarefa parada' : rows.length + ' tarefas paradas'}
+      </summary>
+      <ul>
+        {rows.map(({ t, why, hours }) => (
+          <li key={t.id}>
+            <button onClick={() => open(t)} title="Abrir a tarefa">
+              <small>{titleKey(p, t)}</small>
+              <strong>{t.title}</strong>
+              <span>
+                {t.assignee || 'Sem responsável'} · {why} há {span(hours)}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
