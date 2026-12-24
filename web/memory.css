@@ -1,0 +1,174 @@
+.memory .in-filters {
+  margin-bottom: 18px;
+}
+.memory-panes {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.memory-panes nav > small,
+.memory-hint {
+  color: var(--muted);
+}
+.memory-panes ul,
+.memory-import {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.memory-panes li button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: var(--r-control);
+  color: var(--text);
+}
+.memory-panes li button:hover {
+  background: var(--hover);
+}
+.memory-panes li button[aria-current] {
+  background: var(--selected);
+}
+.memory-panes li strong {
+  color: var(--ink);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.memory-panes li span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.memory-panes li small {
+  color: var(--muted);
+}
+.memory-panes article {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 76ch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.memory-panes article header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.memory-panes article h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.memory-panes article h3 {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.memory-facts,
+.memory-links,
+.memory-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--muted);
+}
+.memory-facts code {
+  overflow-wrap: anywhere;
+}
+.memory-links .btn,
+.memory-notice .btn {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  text-align: left;
+}
+.memory-panes details summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.memory-panes details .memory-links {
+  margin-top: 10px;
+}
+.memory-notice {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  color: var(--text);
+}
+.memory-summary {
+  color: var(--muted);
+  margin: 0;
+}
+.memory-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--ink);
+  user-select: text;
+}
+.memory-body button {
+  display: inline;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: normal;
+}
+.memory-body span {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.memory-error {
+  color: var(--red);
+  margin: 0;
+}
+.memory-import {
+  max-height: 44vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+}
+.memory-import li + li {
+  border-top: 1px solid var(--edge);
+}
+.form .memory-import label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.memory-import input {
+  flex: none;
+  margin-top: 3px;
+}
+.memory-import label > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.memory-import small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.memory-import small.memory-warn {
+  color: var(--yellow);
+}

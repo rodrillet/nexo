@@ -65,6 +65,7 @@ import { Settings as Preferences, Setup } from './setup'
 import { Workspace, native, copy } from './controls'
 import { AgentForm } from './task-flow'
 import { Stats, Timeline } from './insights'
+import { MemoryPage } from './memory'
 import type { GitEvent } from '../server/github-events'
 import { Board } from './board'
 import { useShortcuts } from './shortcuts'
@@ -91,7 +92,7 @@ type Dialog =
   | 'keys'
   | 'connection'
   | ''
-type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Caixa de entrada'
+type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Memória' | 'Caixa de entrada'
 function App() {
   const [init, setInit] = useState<Init>(),
     [prefs, setPrefs] = useState<Prefs>({}),
@@ -833,6 +834,7 @@ function App() {
     nav('Tarefas', () => page('Tarefas'), keysOf('Ir para Tarefas'), 'quadro kanban lista')
     nav('Atividade', () => page('Atividade'), keysOf('Ir para Atividade'), 'histórico linha do tempo')
     nav('Métricas', () => page('Métricas'), keysOf('Ir para Métricas'), 'tokens custo ciclo')
+    nav('Memória', () => page('Memória'), keysOf('Ir para Memória'), 'notas decisões contexto procedimentos')
     nav('Minhas tarefas', () => page('Tarefas', true), 'G I', 'pedidos para mim')
     nav('Caixa de entrada', () => page('Caixa de entrada'), 'G E', 'atenção pendências adiar inbox')
     nav('Configurações', () => show('settings'), keysOf('Configurações'), 'preferências tema')
@@ -1391,6 +1393,20 @@ function App() {
                   open={(item) =>
                     void openRequest({ ...item, id: item.kind === 'request' ? item.signal : '' })
                   }
+                />
+              )}
+              {page === 'Memória' && (
+                <MemoryPage
+                  key={p.id}
+                  p={p}
+                  run={run}
+                  actor={actor}
+                  signal={data.activity[0]?.id}
+                  notify={message}
+                  openTask={(id) => {
+                    const task = tasks.find((t) => t.id === id)
+                    if (task) open(task)
+                  }}
                 />
               )}
               {page === 'Atividade' && (

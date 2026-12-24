@@ -2,6 +2,7 @@ import { attention, attentionMark, desktopIdentity, inbox, listRecipients } from
 import { addWebhook, listWebhooks, removeWebhook } from './webhooks.js'
 import { draftRequest, submitDraft } from './drafts.js'
 import { storageRequest } from './storage.js'
+import { memoryRequest } from './memory-import.js'
 import { appPermissions } from './admin-permissions.js'
 import { manageAccess } from './access.js'
 import { health } from './health.js'
@@ -327,6 +328,7 @@ async function start() {
       }
       if (op === 'app_permissions') return end(200, appPermissions(db.pool, data))
       if (op.startsWith('storage_')) return end(200, await storageRequest(db.store, op, data))
+      if (op.startsWith('memory_')) return end(200, await memoryRequest(db.store, op, data))
       if (op === 'health') return end(200, await health(db, mcp?.url))
       if (['members', 'invite', 'revoke'].includes(op)) return end(200, await manageAccess(db, op, data))
       if (op === 'task_page') return end(200, await db.store.detailPage(data))

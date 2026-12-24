@@ -119,6 +119,62 @@ try {
     console.log('Regras do projeto: adicionar, contar e remover OK')
   }
   {
+    await button('Memória').click()
+    await page.getByRole('heading', { name: 'Nenhuma memória ainda' }).waitFor()
+    const add = async (title, body) => {
+      await button('Nova memória').click()
+      const form = page.locator('dialog[open]')
+      await form.getByLabel('Título').fill(title)
+      await form.getByLabel('Resumo').fill('Vale para toda publicação')
+      await form.getByLabel('Texto').fill(body)
+      await form.getByRole('button', { name: 'Salvar memória' }).click()
+      await page.getByRole('article', { name: title }).waitFor()
+    }
+    await add('Backup diário', 'Roda às 3h na VPS.')
+    await add('Deploy na VPS', 'Confira [[backup-diario]] antes. Depois, [[ainda-nao-existe]].')
+    // Resumo igual não basta para o aviso de nota parecida.
+    assert.equal(await page.getByText('Já há notas parecidas').count(), 0)
+    await shot('memory')
+    await page.evaluate(() => (document.querySelector('.app').dataset.theme = 'light'))
+    await shot('memory-light')
+    await page.evaluate(() => (document.querySelector('.app').dataset.theme = 'dark'))
+    await page.setViewportSize({ width: 780, height: 560 })
+    await shot('memory-mini')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByLabel('Buscar na memória').fill('publicacao deploy')
+    await page.getByRole('navigation', { name: 'Memórias' }).getByText('Deploy na VPS').click()
+    await page.getByRole('article').getByRole('button', { name: 'backup-diario' }).click()
+    const note = page.getByRole('article', { name: 'Backup diário' })
+    await note.getByText('Citada em').waitFor()
+    await note.getByRole('button', { name: 'Editar memória' }).click()
+    await page.locator('dialog[open]').getByLabel('Texto').fill('Roda às 4h na VPS.')
+    await page.locator('dialog[open]').getByRole('button', { name: 'Salvar memória' }).click()
+    await note.getByText('Roda às 4h na VPS.').waitFor()
+    await note.getByText('Versões anteriores · 1').click()
+    await note.getByRole('button', { name: /^Versão 1/ }).click()
+    await note.getByText('Roda às 3h na VPS.').waitFor()
+    await note.getByRole('button', { name: 'Restaurar esta' }).click()
+    await note.getByText('Versões anteriores · 2').waitFor()
+    await button('Importar').click()
+    await page.getByText('Nenhuma memória do Claude Code encontrada neste Mac.').waitFor()
+    await page.keyboard.press('Escape')
+    for (const name of ['Backup diário', 'Deploy na VPS']) {
+      await page.getByLabel('Buscar na memória').fill(name)
+      await page.getByRole('navigation', { name: 'Memórias' }).getByText(name, { exact: true }).click()
+      await page.getByRole('article', { name }).getByRole('button', { name: 'Apagar memória' }).click()
+      await page.locator('dialog[open]').getByRole('button', { name: 'Apagar memória' }).click()
+      await page.getByRole('article').waitFor({ state: 'detached' })
+    }
+    await page.getByLabel('Buscar na memória').fill('')
+    await page.getByRole('heading', { name: 'Nenhuma memória ainda' }).waitFor()
+    await page
+      .locator('.nav-item')
+      .filter({ hasText: /^Tarefas/ })
+      .click()
+    await page.locator('[data-card]').first().waitFor()
+    console.log('Memória: criar, ligar, buscar, versões, restaurar e apagar OK')
+  }
+  {
     // Pedido de intervenção aparece na faixa do quadro e na barra lateral, sem mudar de etapa.
     const post = async (op, data = {}) => {
       const r = await page.request.post(url + op, { data })

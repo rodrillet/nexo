@@ -4,6 +4,7 @@ import {
   Bell,
   Cable,
   ChartNoAxesColumn,
+  ClipboardList,
   Command,
   Ellipsis,
   HardDrive,
@@ -22,7 +23,7 @@ import { Logo, ProjectIcon, titleKey } from './ui'
 import './agents.css'
 import { needs, requested } from './task-card'
 
-type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Caixa de entrada'
+type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Memória' | 'Caixa de entrada'
 
 export interface SidebarProps {
   /** Gaveta em telas estreitas: um clique num botão fecha a navegação. */
@@ -128,6 +129,7 @@ export function Sidebar({
             ['Tarefas', SquareKanban],
             ['Atividade', Activity],
             ['Métricas', ChartNoAxesColumn],
+            ['Memória', ClipboardList],
           ] as const
         ).map(([name, Icon]) => (
           <button

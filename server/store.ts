@@ -14,6 +14,7 @@ import * as tasks from './store/tasks.js'
 import * as handoff from './store/handoff.js'
 import * as views from './store/views.js'
 import * as rules from './store/rules.js'
+import * as memories from './store/memories.js'
 import * as metrics from './store/metrics.js'
 
 export { uniqueMessage } from './store/db.js'
@@ -86,6 +87,7 @@ export class Store implements Storage {
       CREATE INDEX IF NOT EXISTS nexo_tasks_completed ON nexo_tasks ("projectId","completedAt")
         WHERE "deletedAt" IS NULL AND "completedAt" IS NOT NULL;`,
     )
+    await applyMigration(this.pool, '007-memories', memories.memoriesSchema)
   }
 
   // Scope the caller to one request, including concurrent Streamable HTTP
@@ -279,6 +281,20 @@ export class Store implements Storage {
   }
   claimNext(...args: Args<typeof handoff.claimNext>) {
     return handoff.claimNext(this.pool, ...args)
+  }
+
+  // Memória do projeto
+  searchMemories(...args: Args<typeof memories.searchMemories>) {
+    return memories.searchMemories(this.pool, ...args)
+  }
+  readMemory(...args: Args<typeof memories.readMemory>) {
+    return memories.readMemory(this.pool, ...args)
+  }
+  writeMemory(...args: Args<typeof memories.writeMemory>) {
+    return memories.writeMemory(this.pool, ...args)
+  }
+  deleteMemory(...args: Args<typeof memories.deleteMemory>) {
+    return memories.deleteMemory(this.pool, ...args)
   }
 
   // Visões do agente

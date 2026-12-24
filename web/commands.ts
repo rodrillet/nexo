@@ -21,6 +21,7 @@ export const shortcuts: [name: string, keys: string][] = [
   ['Ir para Tarefas', 'G T'],
   ['Ir para Atividade', 'G A'],
   ['Ir para Métricas', 'G M'],
+  ['Ir para Memória', 'G N'],
   ['Minhas tarefas', 'G I ou ⌘ ⇧ F'],
   ['Caixa de entrada', 'G E'],
   ['Tarefas, atividade e métricas', '⌘ 1 · 2 · 3'],
@@ -51,6 +52,7 @@ export const sequences = {
   t: 'Tarefas',
   a: 'Atividade',
   m: 'Métricas',
+  n: 'Memória',
   i: 'Minhas tarefas',
   e: 'Caixa de entrada',
 } as const
