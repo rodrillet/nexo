@@ -40,7 +40,7 @@ async function session<T>(
   try {
     await client.connect(transport)
     assert.equal(client.getServerVersion()?.name, 'nexo')
-    assert.equal(client.getServerVersion()?.version, '0.15.1')
+    assert.equal(client.getServerVersion()?.version, '0.16.0')
     return await run(client)
   } finally {
     await client.close()

@@ -4,7 +4,7 @@
 
 **Um Kanban para pessoas e agentes que trabalham no mesmo projeto.** Defina a ordem das tarefas no Mac, acompanhe as mudanças ao vivo e retome o trabalho em outra sessão. O PostgreSQL guarda o que foi decidido, quem está trabalhando e qual é o próximo passo.
 
-[**Baixar v0.15.1 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.15.1) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
+[**Baixar v0.16.0 para Apple Silicon**](https://github.com/rodrillet/nexo/releases/tag/v0.16.0) · [Instalação](#instalar-no-macos) · [Agentes MCP](#conectar-agentes) · [GitHub](#github) · [Acessos](#compartilhar-um-projeto) · [Guia de recursos](docs/RECURSOS.md)
 
 ![Quadro do Nexo com cartões em ordem de trabalho, etapas e responsáveis](docs/board.png)
 
@@ -42,7 +42,15 @@ O Nexo compartilha o que as pessoas e os agentes registram no projeto. As conver
 
 </details>
 
-## Novidades da versão 0.15.1
+## Novidades da versão 0.16.0
+
+- **Memória do projeto**: decisões, contexto e procedimentos ficam num lugar que todo agente consulta pelo MCP, com busca, ligações `[[nome-da-nota]]` e versões anteriores.
+- **Índice no início da conversa**: `get_brief`, `get_context` e o hook levam só nome e resumo das notas; o texto é lido sob demanda.
+- **Página Memória (G N)** para buscar, escrever, editar, restaurar uma versão e apagar.
+- **Importar do Claude Code**: traz as notas guardadas neste Mac, com prévia. As que parecem ter senha vêm desmarcadas.
+- **Quatro ferramentas novas**: `search_memories`, `read_memory`, `write_memory` e `delete_memory`.
+
+### Versão 0.15.1
 
 - **Link `nexo://` com o app oculto** traz a janela para a frente no macOS 14 ou posterior.
 - **Detalhe editado no lugar**: título, descrição e etiquetas, além de etapa, responsável, prioridade e prazo.
@@ -150,14 +158,14 @@ O pacote para **Apple Silicon** requer **macOS 13.5 ou posterior**. O aplicativo
 
 ### Instalação rápida pelo Terminal
 
-Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.15.1, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
+Com PostgreSQL 15 a 18 ou [Homebrew](https://brew.sh/pt-br/) no Mac, cole o bloco inteiro. Ele verifica o instalador da versão 0.16.0, baixa e confere o app, cria um banco isolado neste Mac e abre o Nexo. A opção `--install-postgres` permite instalar PostgreSQL 17 pelo Homebrew se necessário.
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.15.1/install.sh
-  echo 'ba457134de20131a50be7c467a7291e2ebd3ea84670b7eb5d9b09d9f5bb39862  install.sh' | shasum -a 256 -c -
+  curl -q -fsSL --proto '=https' --proto-redir '=https' -o install.sh https://github.com/rodrillet/nexo/releases/download/v0.16.0/install.sh
+  echo 'ce6a01396dd487ccf0abdafd5d8156fc586db8dd1c3c13483cbe45fe92bada3e  install.sh' | shasum -a 256 -c -
   bash install.sh local --install-postgres
 )
 ```
@@ -166,8 +174,8 @@ Para uma **VPS por SSH**, substitua a última linha de comando por `bash install
 
 ### Instalação manual ou atualização
 
-1. Baixe `Nexo-0.15.1-arm64.zip` e `Nexo-0.15.1-arm64.zip.sha256` na [página da versão 0.15.1](https://github.com/rodrillet/nexo/releases/tag/v0.15.1).
-2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.15.1-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
+1. Baixe `Nexo-0.16.0-arm64.zip` e `Nexo-0.16.0-arm64.zip.sha256` na [página da versão 0.16.0](https://github.com/rodrillet/nexo/releases/tag/v0.16.0).
+2. No Terminal, abra a pasta dos dois arquivos e execute `shasum -a 256 -c Nexo-0.16.0-arm64.zip.sha256`. Prossiga se o resultado for `OK`.
 3. Se estiver atualizando, faça um [backup](#dados-e-backup), salve o trabalho dos agentes e encerre o Nexo com **⌘Q**. Descompacte o ZIP e arraste `Nexo.app` para **Aplicativos**.
 4. Abra o Nexo e escolha uma conexão. As capturas desta página usam dados de exemplo. Uma instalação nova começa no assistente de conexão.
 
