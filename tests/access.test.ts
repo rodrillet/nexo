@@ -257,13 +257,16 @@ test(
               'list_sessions',
               'list_tasks',
               'metrics',
+              'read_memory',
               'release_session',
               'remove_rule',
+              'search_memories',
               'search_tasks',
               'start_timer',
               'stop_timer',
               'task_page',
               'update_task',
+              'write_memory',
             ])
             assert.match(client.getInstructions() ?? '', /convite/)
             assert.doesNotMatch(client.getInstructions() ?? '', /create_agent/)
@@ -304,6 +307,25 @@ test(
               gateFor(db, guest2.member)('remove_rule', ruleInput, (x) =>
                 actions.remove_rule.run(store, x as never),
               ),
+              /negado/,
+            )
+            // Memória: mesma fronteira das regras. Apagar fica fora do convite.
+            const note1 = { projectId: p.id, slug: 'publicacao', title: 'Publicação', body: 'Espera o ok.' }
+            await invoke('write_memory', { ...note1, actor: 'Outro nome' })
+            const kept = await invoke<{ author: string }>('read_memory', {
+              projectId: p.id,
+              slug: note1.slug,
+            })
+            assert.equal(kept.author, 'Alba')
+            await assert.rejects(invoke('write_memory', { ...note1, projectId: q.id }), /negado/)
+            await assert.rejects(invoke('search_memories', { projectId: q.id }), /negado/)
+            await assert.rejects(
+              gateFor(db, viewer.member)('write_memory', note1, async () => assert.fail('Ação executada')),
+              /negado/,
+            )
+            const erase = { projectId: p.id, slug: note1.slug, version: 1, confirm: true }
+            await assert.rejects(
+              gateFor(db, agent.member)('delete_memory', erase, async () => assert.fail('Ação executada')),
               /negado/,
             )
             // Leitura segue a regra das escritas: o projeto só aceita Claude e o cliente

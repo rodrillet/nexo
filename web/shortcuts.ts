@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from 'react'
 import type { Project } from '../server/types'
 import { sequences } from './commands'
 
-type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Caixa de entrada'
+type Page = 'Tarefas' | 'Atividade' | 'Métricas' | 'Memória' | 'Caixa de entrada'
 
 export interface Shortcuts {
   /** Só responde depois do primeiro snapshot. */

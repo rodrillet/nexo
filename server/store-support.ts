@@ -11,6 +11,7 @@ import {
   type Activity,
   type Note,
   type Project,
+  type MemoryIndex,
   type Rule,
   type Stage,
   type Task,
@@ -324,6 +325,8 @@ export type Brief = {
     idleHours: number
   }[]
   rules: Pick<Rule, 'id' | 'body'>[]
+  /** Índice das memórias mais recentes; o texto vem de read_memory. */
+  memories: MemoryIndex
   nextAction: 'claim_next' | 'accept_handoff' | 'get_task' | null
 }
 export type Context = {
@@ -340,6 +343,7 @@ export type Context = {
   agents: Agent[]
   sessions: Session[]
   rules: Pick<Rule, 'id' | 'body' | 'author' | 'createdAt'>[]
+  memories: MemoryIndex
 }
 export type Metrics = {
   total: number

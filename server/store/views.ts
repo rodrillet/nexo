@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { fail, eligible, laneOrder, stalledReason } from '../management.js'
 import { uuid, person, taskJson, detailLimit, queueLimit, briefInput, parse } from '../store-schemas.js'
 import { sessionActive, sessionJson, nextEligible, Brief, Context } from '../store-support.js'
+import { memoryIndex } from './memories.js'
 
 // Reuse claim_next ordering and limit text before it crosses the database
 // connection. Notes and full activity are only loaded on explicit request.
@@ -13,6 +14,7 @@ export async function brief(pool: Pool, input: z.input<typeof briefInput>): Prom
     SELECT p.locked AS "projectLocked",
     COALESCE((SELECT json_agg(json_build_object('id',r.id,'body',r.body) ORDER BY r."createdAt",r.id)
       FROM nexo_rules r WHERE r."projectId"=p.id),'[]') AS rules,
+    ${memoryIndex('p.id')} AS memories,
     CASE WHEN t.id IS NOT NULL THEN json_build_object(
       'id',t.id,'key',p.key || '-' || t.number,'version',t.version,'title',t.title,'status',t.status,
       'assignee',t.assignee,'handoffFrom',t."handoffFrom",'handoffPending',t."handoffPending",
@@ -93,7 +95,8 @@ export async function context(
         FROM nexo_activity WHERE "projectId"=$1 ORDER BY "createdAt" DESC LIMIT 15
       ) a),'[]') AS activity,
       COALESCE((SELECT json_agg(json_build_object('id',r.id,'body',r.body,'author',r.author,'createdAt',r."createdAt")
-        ORDER BY r."createdAt",r.id) FROM nexo_rules r WHERE r."projectId"=$1),'[]') AS rules
+        ORDER BY r."createdAt",r.id) FROM nexo_rules r WHERE r."projectId"=$1),'[]') AS rules,
+      ${memoryIndex('p.id')} AS memories
     FROM nexo_projects p WHERE id=$1 AND p."deletedAt" IS NULL`,
     [projectId, agent, taskId],
   )

@@ -166,6 +166,45 @@ export type DetailPage = {
   sessions: Session[]
   next: DetailCursor | null
 }
+export const memoryKinds = ['decision', 'context', 'howto', 'reference'] as const
+export type MemoryKind = (typeof memoryKinds)[number]
+/** Nota duradoura do projeto. O slug é o nome usado em ligações [[slug]]. */
+export type Memory = {
+  id: string
+  projectId: string
+  slug: string
+  kind: MemoryKind
+  title: string
+  summary: string
+  body: string
+  author: string
+  /** Tarefa que deu origem à nota. */
+  taskId: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+export type MemoryHit = Pick<
+  Memory,
+  'slug' | 'kind' | 'title' | 'summary' | 'author' | 'version' | 'updatedAt'
+> & { snippet: string | null }
+export type MemoryDetail = Memory & {
+  taskKey: string | null
+  /** title nulo: a ligação aponta para uma nota que ainda não existe. */
+  links: { slug: string; title: string | null }[]
+  backlinks: { slug: string; title: string }[]
+  versions: { version: number; author: string; createdAt: string }[]
+  /** Presente quando o conteúdo é o de uma versão anterior. */
+  revision?: number
+}
+export type MemoryIndex = { total: number; items: Pick<Memory, 'slug' | 'kind' | 'title' | 'summary'>[] }
+export type ImportSource = { id: string; label: string; files: number; suggested: boolean }
+export type ImportItem = Pick<Memory, 'title' | 'summary' | 'kind'> & {
+  file: string
+  state: 'new' | 'changed' | 'same' | 'blocked'
+  problem?: string
+  sensitive: boolean
+}
 export type Snapshot = {
   noteCounts?: Record<string, number>
   recipients?: import('./attention.js').Recipient[]

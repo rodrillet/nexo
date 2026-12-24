@@ -83,6 +83,8 @@ const reads = new Set<Op>([
   'github_events',
   'list_sessions',
   'search_tasks',
+  'search_memories',
+  'read_memory',
 ])
 const writes = new Set<Op>([
   'create_task',
@@ -93,6 +95,7 @@ const writes = new Set<Op>([
   'github_link',
   'add_rule',
   'remove_rule',
+  'write_memory',
 ])
 const agentOps = new Set<Op>(['claim_next', 'release_session', 'handoff_task', 'accept_handoff'])
 export function canUseTool(role: Access['role'], name: Op) {

@@ -40,7 +40,7 @@ async function session<T>(
   try {
     await client.connect(transport)
     assert.equal(client.getServerVersion()?.name, 'nexo')
-    assert.equal(client.getServerVersion()?.version, '0.15.1')
+    assert.equal(client.getServerVersion()?.version, '0.16.0')
     return await run(client)
   } finally {
     await client.close()
@@ -80,7 +80,7 @@ test(
       const body = 'A análise encontrou dois tipos de planilha.'
       const { projectId, taskId, version, nextId } = await session(url.href, async (client) => {
         const { tools } = await client.listTools()
-        assert.equal(tools.length, 52)
+        assert.equal(tools.length, 56)
         assert.match(client.getInstructions() ?? '', /create_agent/)
         assert.ok(tools.some((tool) => tool.name === 'create_agent'))
         assert.equal(tools.find((tool) => tool.name === 'get_context')?.annotations?.readOnlyHint, true)
